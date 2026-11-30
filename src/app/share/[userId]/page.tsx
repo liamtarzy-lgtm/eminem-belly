@@ -9,7 +9,7 @@ import { SongImage } from "../../_components/SongImage";
 
 export const dynamic = "force-dynamic";
 
-type View = "top10" | "full" | "tiers";
+type View = "list" | "tiers";
 
 const TIERS = [
   { letter: "S", minPct: 0.0, maxPct: 0.1, label: "Untouchable", color: "#facc15" },
@@ -80,14 +80,15 @@ export default async function SharePage({
   searchParams,
 }: {
   params: Promise<{ userId: string }>;
-  searchParams: Promise<{ view?: string; list?: string }>;
+  searchParams: Promise<{ view?: string; list?: string; all?: string }>;
 }) {
   const { userId } = await params;
   const sp = await searchParams;
   const [list, eminemKey] = await Promise.all([resolveList(sp.list), getEminemListKey()]);
   const q = listQuery(list, eminemKey);
-  const view: View =
-    sp.view === "full" ? "full" : sp.view === "tiers" ? "tiers" : "top10";
+  const view: View = sp.view === "tiers" ? "tiers" : "list";
+  // Old "?view=full" links open with everything shown.
+  const showAll = sp.all === "1" || sp.view === "full";
 
   const user = await db
     .select({ name: schema.users.name, image: schema.users.image })
@@ -99,18 +100,6 @@ export default async function SharePage({
   const ranking = await getRanking(userId, list.key);
   const total = ranking.length;
   const ranked = withDisplayRanks(ranking);
-
-  const slug = `${user.name ?? "my"}-${list.kind === "all" ? "all" : list.label}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-");
-  const ogParams = [view === "top10" ? "" : `view=${view}`, q].filter(Boolean).join("&");
-  const downloadUrl = `/api/og/${userId}${ogParams ? `?${ogParams}` : ""}`;
-  const downloadName =
-    view === "top10"
-      ? `${slug}-top-10.png`
-      : view === "full"
-        ? `${slug}-full-ranking.png`
-        : `${slug}-tiers.png`;
 
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
@@ -135,27 +124,26 @@ export default async function SharePage({
         <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-10 text-center text-(--muted)">
           {user.name ?? "This user"} hasn&apos;t ranked any songs yet.
         </div>
-      ) : view === "top10" ? (
-        <Top10View ranked={ranked} total={total} />
-      ) : view === "full" ? (
-        <FullView ranked={ranked} total={total} />
+      ) : view === "list" ? (
+        <>
+          <Top10View ranked={ranked} total={total} />
+          {total > 10 &&
+            (showAll ? (
+              <div id="rest" className="mt-2">
+                <FullView ranked={ranked.slice(10)} total={total} />
+              </div>
+            ) : (
+              <Link
+                href={`/share/${userId}?${[q, "all=1"].filter(Boolean).join("&")}#rest`}
+                scroll={false}
+                className="mt-4 flex w-full items-center justify-center rounded-xl border border-(--border) bg-(--surface) py-3 text-sm font-semibold text-(--accent-soft) hover:border-(--accent-soft)"
+              >
+                Show all {total} songs ↓
+              </Link>
+            ))}
+        </>
       ) : (
         <TiersView ranked={ranked} total={total} />
-      )}
-
-      {ranked.length > 0 && (
-        <div className="mt-8 flex flex-col items-center gap-3">
-          <a
-            href={downloadUrl}
-            download={downloadName}
-            className="rounded-lg bg-(--accent) px-5 py-2.5 text-sm font-semibold text-white hover:bg-(--accent-soft)"
-          >
-            ↓ download {view === "top10" ? "top 10" : view === "full" ? "full list" : "tier list"} as image
-          </a>
-          <div className="text-[11px] text-center text-(--muted)">
-            Or paste this page&apos;s link into iMessage / Twitter / etc. — the preview renders automatically.
-          </div>
-        </div>
       )}
 
       <footer className="mt-10 text-center text-xs text-(--muted)">
@@ -171,15 +159,14 @@ export default async function SharePage({
 
 function ShareTabs({ userId, active, q }: { userId: string; active: View; q: string }) {
   const tabs: { view: View; label: string }[] = [
-    { view: "top10", label: "Top 10" },
-    { view: "full", label: "Full" },
+    { view: "list", label: "Ranking" },
     { view: "tiers", label: "Tiers" },
   ];
   return (
     <div className="mb-5 flex justify-center">
       <div className="flex items-center gap-1 rounded-full border border-(--border) bg-(--surface) p-1 text-sm">
         {tabs.map((t) => {
-          const qs = [t.view === "top10" ? "" : `view=${t.view}`, q].filter(Boolean).join("&");
+          const qs = [t.view === "list" ? "" : `view=${t.view}`, q].filter(Boolean).join("&");
           const href = `/share/${userId}${qs ? `?${qs}` : ""}`;
           const isActive = t.view === active;
           return (
