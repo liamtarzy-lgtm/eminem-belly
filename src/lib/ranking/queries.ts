@@ -1,6 +1,7 @@
 import { db, schema } from "@/db";
 import { and, asc, desc, eq, inArray, like, notInArray, or, sql } from "drizzle-orm";
 import { rankToScore } from "@/lib/score";
+import type { ListKey } from "@/lib/lists";
 
 export type RankedSong = {
   rankingId: number;
@@ -9,7 +10,10 @@ export type RankedSong = {
   song: typeof schema.songs.$inferSelect;
 };
 
-export async function getRanking(userId: string): Promise<RankedSong[]> {
+export async function getRanking(
+  userId: string,
+  listKey: ListKey,
+): Promise<RankedSong[]> {
   return db
     .select({
       rankingId: schema.rankings.id,
@@ -19,7 +23,12 @@ export async function getRanking(userId: string): Promise<RankedSong[]> {
     })
     .from(schema.rankings)
     .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
-    .where(eq(schema.rankings.userId, userId))
+    .where(
+      and(
+        eq(schema.rankings.userId, userId),
+        eq(schema.rankings.listKey, listKey),
+      ),
+    )
     .orderBy(asc(schema.rankings.position))
     .all();
 }
@@ -48,7 +57,11 @@ export function withDisplayRanks(items: RankedSong[]): RankedSongWithDisplay[] {
   return out;
 }
 
-export async function getSongAtPosition(userId: string, position: number) {
+export async function getSongAtPosition(
+  userId: string,
+  listKey: ListKey,
+  position: number,
+) {
   return db
     .select({ song: schema.songs, rankingId: schema.rankings.id })
     .from(schema.rankings)
@@ -56,6 +69,7 @@ export async function getSongAtPosition(userId: string, position: number) {
     .where(
       and(
         eq(schema.rankings.userId, userId),
+        eq(schema.rankings.listKey, listKey),
         eq(schema.rankings.position, position),
       ),
     )
@@ -64,6 +78,7 @@ export async function getSongAtPosition(userId: string, position: number) {
 
 export async function getSongInRangeExcluding(
   userId: string,
+  listKey: ListKey,
   lowInclusive: number,
   highExclusive: number,
   excludeSongIds: number[],
@@ -71,13 +86,14 @@ export async function getSongInRangeExcluding(
   // Pick the "middle" position first; if that song is excluded, fall back to a
   // different position in the range that's not excluded.
   const mid = Math.floor((lowInclusive + highExclusive) / 2);
-  const midRow = await getSongAtPosition(userId, mid);
+  const midRow = await getSongAtPosition(userId, listKey, mid);
   if (midRow && !excludeSongIds.includes(midRow.song.id)) {
     return { ...midRow, position: mid };
   }
 
   const conditions = [
     eq(schema.rankings.userId, userId),
+    eq(schema.rankings.listKey, listKey),
     sql`${schema.rankings.position} >= ${lowInclusive}`,
     sql`${schema.rankings.position} < ${highExclusive}`,
   ];
@@ -123,7 +139,11 @@ function normSqlExpr(
   return sql`replace(replace(replace(replace(replace(replace(lower(${col}), char(39), ''), char(34), ''), char(8216), ''), char(8217), ''), char(8220), ''), char(8221), '')`;
 }
 
-export async function searchCatalog(query: string, limit = 20) {
+export async function searchCatalog(
+  query: string,
+  catalogArtistId: number,
+  limit = 20,
+) {
   const normalized = normalizeSearch(query);
   if (!normalized) return [];
   const tokens = normalized.split(" ").filter(Boolean);
@@ -144,7 +164,7 @@ export async function searchCatalog(query: string, limit = 20) {
   return db
     .select()
     .from(schema.songs)
-    .where(and(...conditions))
+    .where(and(eq(schema.songs.catalogArtistId, catalogArtistId), ...conditions))
     .orderBy(
       desc(eq(schema.songs.eminemRole, "primary")),
       asc(schema.songs.title),
@@ -157,26 +177,32 @@ export async function getSongById(id: number) {
   return db.select().from(schema.songs).where(eq(schema.songs.id, id)).get();
 }
 
-export async function getRankingForSong(userId: string, songId: number) {
+export async function getRankingForSong(
+  userId: string,
+  listKey: ListKey,
+  songId: number,
+) {
   return db
     .select()
     .from(schema.rankings)
     .where(
       and(
         eq(schema.rankings.userId, userId),
+        eq(schema.rankings.listKey, listKey),
         eq(schema.rankings.songId, songId),
       ),
     )
     .get();
 }
 
-export async function getActiveSession(userId: string) {
+export async function getActiveSession(userId: string, listKey: ListKey) {
   return db
     .select()
     .from(schema.insertionSessions)
     .where(
       and(
         eq(schema.insertionSessions.userId, userId),
+        eq(schema.insertionSessions.listKey, listKey),
         eq(schema.insertionSessions.status, "active"),
       ),
     )
@@ -191,50 +217,61 @@ export type RankingStats = {
   topScore: number;
 };
 
-export async function getStats(userId: string): Promise<RankingStats> {
-  const songsRankedRow = await db
-    .select({ n: sql<number>`count(*)` })
-    .from(schema.rankings)
-    .where(eq(schema.rankings.userId, userId))
-    .get();
+export async function getStats(
+  userId: string,
+  listKey: ListKey,
+): Promise<RankingStats> {
+  const inList = and(
+    eq(schema.rankings.userId, userId),
+    eq(schema.rankings.listKey, listKey),
+  );
+  const [songsRankedRow, comparisonsRow, albumsRow] = await Promise.all([
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.rankings)
+      .where(inList)
+      .get(),
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(schema.comparisons)
+      .where(
+        and(
+          eq(schema.comparisons.userId, userId),
+          eq(schema.comparisons.listKey, listKey),
+        ),
+      )
+      .get(),
+    db
+      .select({ n: sql<number>`count(distinct ${schema.songs.album})` })
+      .from(schema.rankings)
+      .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
+      .where(and(inList, sql`${schema.songs.album} is not null`))
+      .get(),
+  ]);
   const songsRanked = songsRankedRow?.n ?? 0;
-
-  const comparisonsRow = await db
-    .select({ n: sql<number>`count(*)` })
-    .from(schema.comparisons)
-    .where(eq(schema.comparisons.userId, userId))
-    .get();
-  const comparisonsCount = comparisonsRow?.n ?? 0;
-
-  const albumsRow = await db
-    .select({ n: sql<number>`count(distinct ${schema.songs.album})` })
-    .from(schema.rankings)
-    .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
-    .where(
-      and(
-        eq(schema.rankings.userId, userId),
-        eq(schema.songs.eminemRole, "primary"),
-        sql`${schema.songs.album} is not null`,
-      ),
-    )
-    .get();
-  const albumsCovered = albumsRow?.n ?? 0;
-
   const topScore = songsRanked > 0 ? rankToScore(1, songsRanked) : 0;
 
   return {
     songsRanked,
-    albumsCovered,
-    comparisons: comparisonsCount,
+    albumsCovered: albumsRow?.n ?? 0,
+    comparisons: comparisonsRow?.n ?? 0,
     topScore,
   };
 }
 
-export async function getRankingCount(userId: string): Promise<number> {
+export async function getRankingCount(
+  userId: string,
+  listKey: ListKey,
+): Promise<number> {
   const row = await db
     .select({ n: sql<number>`count(*)` })
     .from(schema.rankings)
-    .where(eq(schema.rankings.userId, userId))
+    .where(
+      and(
+        eq(schema.rankings.userId, userId),
+        eq(schema.rankings.listKey, listKey),
+      ),
+    )
     .get();
   return row?.n ?? 0;
 }
@@ -247,7 +284,11 @@ export type AlbumRanking = {
   songs: { position: number; song: typeof schema.songs.$inferSelect; score: number }[];
 };
 
-export async function getAlbumRankings(userId: string): Promise<AlbumRanking[]> {
+export async function getAlbumRankings(
+  userId: string,
+  listKey: ListKey,
+  curated: boolean,
+): Promise<AlbumRanking[]> {
   const ranked = await db
     .select({
       position: schema.rankings.position,
@@ -255,12 +296,18 @@ export async function getAlbumRankings(userId: string): Promise<AlbumRanking[]> 
     })
     .from(schema.rankings)
     .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
-    .where(eq(schema.rankings.userId, userId))
+    .where(
+      and(
+        eq(schema.rankings.userId, userId),
+        eq(schema.rankings.listKey, listKey),
+      ),
+    )
     .orderBy(asc(schema.rankings.position))
     .all();
 
   const total = ranked.length;
   if (total === 0) return [];
+  if (!curated) return groupBySongAlbum(ranked, total);
 
   // Look up every album each ranked song appears on (8 Mile + Curtain Call +
   // studio original, etc.). A song's score gets credited to *all* its
@@ -344,6 +391,33 @@ export async function getAlbumRankings(userId: string): Promise<AlbumRanking[]> 
   return result;
 }
 
+// Non-curated artists: no song_albums data, so group by each song's own
+// album (features without an album of this artist's are skipped).
+function groupBySongAlbum(
+  ranked: { position: number; song: typeof schema.songs.$inferSelect }[],
+  total: number,
+): AlbumRanking[] {
+  const byAlbum = new Map<
+    string,
+    { position: number; song: typeof schema.songs.$inferSelect; score: number }[]
+  >();
+  for (const r of ranked) {
+    if (!r.song.album) continue;
+    const arr = byAlbum.get(r.song.album) ?? [];
+    arr.push({ ...r, score: rankToScore(r.position, total) });
+    byAlbum.set(r.song.album, arr);
+  }
+  return [...byAlbum.entries()]
+    .map(([album, songs]) => ({
+      album,
+      avgScore: songs.reduce((s, x) => s + x.score, 0) / songs.length,
+      songCount: songs.length,
+      topSong: songs[0].song,
+      songs,
+    }))
+    .sort((a, b) => b.avgScore - a.avgScore);
+}
+
 // Title patterns + age filter for tracks not worth ranking. Applied at query
 // time (no destructive deletes) — songs already ranked stay in the user's
 // list even if they'd now be filtered.
@@ -418,16 +492,25 @@ export async function isSongSaved(
   return !!row;
 }
 
-export async function getRecommendation(
+/** Random unranked song from a curated catalog (Eminem). */
+export async function getCuratedRecommendation(
   userId: string,
+  listKey: ListKey,
+  catalogArtistId: number,
   excludeSongIds: number[] = [],
 ) {
   const rankedSubquery = db
     .select({ songId: schema.rankings.songId })
     .from(schema.rankings)
-    .where(eq(schema.rankings.userId, userId));
+    .where(
+      and(
+        eq(schema.rankings.userId, userId),
+        eq(schema.rankings.listKey, listKey),
+      ),
+    );
 
   const baseConditions = [
+    eq(schema.songs.catalogArtistId, catalogArtistId),
     notInArray(schema.songs.id, rankedSubquery),
     sql`NOT ${NOT_A_SONG_PATTERN}`,
   ];
@@ -443,4 +526,55 @@ export async function getRecommendation(
     .orderBy(sql`random()`)
     .limit(1)
     .get();
+}
+
+/** Deezer ids already ranked in a list (to filter live catalogs). */
+export async function getRankedDeezerIds(
+  userId: string,
+  listKey: ListKey,
+): Promise<Set<number>> {
+  const rows = await db
+    .select({ deezerId: schema.songs.deezerTrackId })
+    .from(schema.rankings)
+    .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
+    .where(
+      and(
+        eq(schema.rankings.userId, userId),
+        eq(schema.rankings.listKey, listKey),
+      ),
+    )
+    .all();
+  return new Set(rows.map((r) => r.deezerId).filter((x): x is number => x !== null));
+}
+
+/** All list: a song you've ranked in an artist list but not yet in All. */
+export async function getAllListRecommendation(
+  userId: string,
+  excludeSongIds: number[] = [],
+) {
+  const inAll = db
+    .select({ songId: schema.rankings.songId })
+    .from(schema.rankings)
+    .where(
+      and(eq(schema.rankings.userId, userId), eq(schema.rankings.listKey, "all")),
+    );
+  const conditions = [
+    eq(schema.rankings.userId, userId),
+    sql`${schema.rankings.listKey} != 'all'`,
+    notInArray(schema.rankings.songId, inAll),
+  ];
+  if (excludeSongIds.length) {
+    conditions.push(notInArray(schema.rankings.songId, excludeSongIds));
+  }
+  // Favor songs near the top of their artist list — the All list is about
+  // your favorites across artists.
+  const row = await db
+    .select({ song: schema.songs })
+    .from(schema.rankings)
+    .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
+    .where(and(...conditions))
+    .orderBy(sql`${schema.rankings.position} * (0.5 + random() / 9223372036854775807.0 / 2)`)
+    .limit(1)
+    .get();
+  return row?.song;
 }

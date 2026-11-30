@@ -9,12 +9,14 @@ const TABS = [
 
 export function ListTabs({
   active,
+  showAlbums = true,
 }: {
   active: "albums" | "songs" | "tiers" | "saved";
+  showAlbums?: boolean;
 }) {
   return (
     <div className="flex items-center gap-1 self-start rounded-full border border-(--border) bg-(--surface) p-1 text-sm">
-      {TABS.map((tab) => {
+      {TABS.filter((t) => showAlbums || t.view !== "albums").map((tab) => {
         const isActive = tab.view === active;
         return (
           <Link

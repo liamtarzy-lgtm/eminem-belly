@@ -45,6 +45,7 @@ export async function getGameSongs(): Promise<GameSong[]> {
     .from(schema.songs)
     .where(
       and(
+        isNotNull(schema.songs.catalogArtistId),
         sql`json_array_length(${schema.songs.validatedRapSegments}) > 0`,
         sql`(${schema.songs.previewUrl} IS NOT NULL OR ${schema.songs.deezerTrackId} IS NOT NULL)`,
       ),
@@ -73,7 +74,12 @@ export async function getCatalogForDistractors(): Promise<CatalogEntry[]> {
       eminemRole: schema.songs.eminemRole,
     })
     .from(schema.songs)
-    .where(eq(schema.songs.eminemRole, "primary"))
+    .where(
+      and(
+        eq(schema.songs.eminemRole, "primary"),
+        isNotNull(schema.songs.catalogArtistId),
+      ),
+    )
     .all();
   return rows.map((r) => ({
     id: r.id,

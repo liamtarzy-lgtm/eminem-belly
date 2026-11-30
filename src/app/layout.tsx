@@ -5,6 +5,7 @@ import Link from "next/link";
 import { HeaderUser } from "./_components/HeaderUser";
 import { HeaderNav } from "./_components/HeaderNav";
 import { NowPlaying } from "./_components/NowPlaying";
+import { ListSwitcher } from "./_components/ListSwitcher";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -54,6 +55,12 @@ export default function RootLayout({
             </Link>
             <HeaderNav />
             <HeaderUser />
+          </div>
+          <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-4 pb-2.5 sm:px-6">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-(--muted)">
+              ranking
+            </span>
+            <ListSwitcher />
           </div>
         </header>
         <main className="flex flex-1 flex-col">{children}</main>

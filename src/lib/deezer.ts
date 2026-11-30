@@ -1,0 +1,372 @@
+import "server-only";
+import { unstable_cache } from "next/cache";
+
+// Live artist catalogs from Deezer (no API key; ~50 requests / 5s per IP).
+// Raw responses go through Next's fetch cache and computed catalogs through
+// unstable_cache, so each artist costs Deezer calls at most once a day,
+// shared by every user.
+
+const DAY = 60 * 60 * 24;
+const BASE = "https://api.deezer.com";
+
+export type CatalogTrack = {
+  deezerId: number;
+  title: string;
+  primaryArtist: string;
+  featuredArtists: string[];
+  album: string | null;
+  artUrl: string | null;
+  releaseDate: string | null;
+  durationMs: number | null;
+  /** Deezer popularity; higher = more popular. */
+  popularity: number;
+};
+
+export type DeezerArtist = {
+  id: number;
+  name: string;
+  picture: string | null;
+  fans: number;
+};
+
+type RawTrack = {
+  id: number;
+  title: string;
+  title_short?: string;
+  duration?: number;
+  rank?: number;
+  release_date?: string;
+  readable?: boolean;
+  artist: { id: number; name: string };
+  contributors?: Array<{ id: number; name: string }>;
+  album?: {
+    id: number;
+    title: string;
+    cover_xl?: string;
+    cover_big?: string;
+    release_date?: string;
+  };
+};
+
+type RawAlbum = {
+  id: number;
+  title: string;
+  record_type: "album" | "ep" | "single" | "compile" | string;
+  cover_xl?: string;
+  cover_big?: string;
+  release_date?: string;
+};
+
+export class CatalogUnavailableError extends Error {}
+
+async function dz<T>(path: string, revalidate = DAY): Promise<T | null> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const res = await fetch(`${BASE}${path}`, { next: { revalidate } });
+      if (!res.ok) return null;
+      const body = (await res.json()) as T & { error?: { code: number } };
+      if (body && typeof body === "object" && "error" in body && body.error) {
+        if (body.error.code === 4) {
+          // quota exceeded (50 req / 5s window) — back off and retry
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+          continue;
+        }
+        return null;
+      }
+      return body;
+    } catch {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+  return null;
+}
+
+// Run fn over items with bounded concurrency; `gapMs` paces each worker
+// so bulk builds stay well under Deezer's rate limit and leave headroom
+// for interactive requests (search, queue).
+async function pool<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+  gapMs = 0,
+): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+        if (gapMs) await new Promise((r) => setTimeout(r, gapMs));
+      }
+    }),
+  );
+  return out;
+}
+
+// ── Title normalization / filtering ─────────────────────────────────────
+
+const VARIANT =
+  /\b(live|instrumental|karaoke|a ?cappella|acapella|sped ?up|slowed|reverb|8d audio|voice memo|commentary|demo|remix|remixed|mix\b(?! ?tape)|radio edit|clean version|edited|nightcore|cover|tribute|originally performed)\b/i;
+
+/** Collapse a title to the "same song" key (strip (feat…), (Taylor's Version)…). */
+export function songKey(title: string): string {
+  return title
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s*[([][^)\]]*[)\]]/g, " ")
+    .replace(/\s+-\s+.*$/, "")
+    .replace(/[‘’'`´]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isVariant(title: string): boolean {
+  return VARIANT.test(title);
+}
+
+function escapeRe(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Does the title credit this artist, e.g. "Song (feat. X)" / "[with X]"? */
+function titleCredits(title: string, artistName: string): boolean {
+  const re = new RegExp(
+    `[([](?:feat\\.?|ft\\.?|featuring|with)[^)\\]]*\\b${escapeRe(artistName)}\\b`,
+    "i",
+  );
+  return re.test(title);
+}
+
+function featuredFromTitle(title: string): string[] {
+  const m = title.match(/[([](?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)[)\]]/i);
+  if (!m) return [];
+  return m[1]
+    .split(/\s*(?:,|&| and | x )\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function toCatalog(
+  t: RawTrack,
+  album?: { title: string; art: string | null; releaseDate: string | null },
+): CatalogTrack {
+  const contributors = (t.contributors ?? [])
+    .map((c) => c.name)
+    .filter((n) => n !== t.artist.name);
+  return {
+    deezerId: t.id,
+    title: t.title,
+    primaryArtist: t.artist.name,
+    featuredArtists: contributors.length ? contributors : featuredFromTitle(t.title),
+    album: album?.title ?? t.album?.title ?? null,
+    artUrl: album?.art ?? t.album?.cover_xl ?? t.album?.cover_big ?? null,
+    releaseDate: album?.releaseDate ?? t.album?.release_date ?? t.release_date ?? null,
+    durationMs: t.duration ? t.duration * 1000 : null,
+    popularity: t.rank ?? 0,
+  };
+}
+
+// ── Artists ─────────────────────────────────────────────────────────────
+
+export async function searchArtists(query: string): Promise<DeezerArtist[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await dz<{
+    data: Array<{ id: number; name: string; picture_xl?: string; picture_big?: string; nb_fan?: number }>;
+  }>(`/search/artist?q=${encodeURIComponent(q)}&limit=8`, 60 * 60);
+  return (res?.data ?? []).map((a) => ({
+    id: a.id,
+    name: a.name,
+    picture: a.picture_xl ?? a.picture_big ?? null,
+    fans: a.nb_fan ?? 0,
+  }));
+}
+
+export async function getDeezerArtist(id: number): Promise<DeezerArtist | null> {
+  const a = await dz<{ id: number; name: string; picture_xl?: string; nb_fan?: number }>(
+    `/artist/${id}`,
+  );
+  if (!a?.id) return null;
+  return { id: a.id, name: a.name, picture: a.picture_xl ?? null, fans: a.nb_fan ?? 0 };
+}
+
+export async function getDeezerTrack(id: number): Promise<CatalogTrack | null> {
+  const t = await dz<RawTrack>(`/track/${id}`);
+  if (!t?.id) return null;
+  return toCatalog(t);
+}
+
+// ── Catalogs ────────────────────────────────────────────────────────────
+
+/** Fast path: the artist's ~100 most popular tracks (includes some features). */
+export async function buildTopTracks(artistId: number): Promise<CatalogTrack[]> {
+  {
+    const res = await dz<{ data: RawTrack[] }>(`/artist/${artistId}/top?limit=100`);
+    // Throwing (instead of returning []) keeps a failed lookup out of the
+    // cache, so the next request retries.
+    if (!res) throw new CatalogUnavailableError(`top tracks for ${artistId}`);
+    return dedupe(
+      (res?.data ?? []).filter((t) => !isVariant(t.title)).map((t) => toCatalog(t)),
+    );
+  }
+}
+export const getTopTracks = unstable_cache(buildTopTracks, ["deezer-top-v1"], {
+  revalidate: DAY,
+});
+
+/**
+ * Full catalog: every album/EP/single tracklist + top tracks + features
+ * found by search (tracks whose title credits the artist). Slower when cold
+ * (one call per release), so it's warmed in the background when an artist
+ * is picked.
+ */
+export async function buildFullCatalog(
+  artistId: number,
+  artistName: string,
+): Promise<CatalogTrack[]> {
+  {
+    const albums: RawAlbum[] = [];
+    for (let index = 0; index < 500; index += 100) {
+      const page = await dz<{ data: RawAlbum[]; next?: string }>(
+        `/artist/${artistId}/albums?limit=100&index=${index}`,
+      );
+      if (!page) throw new CatalogUnavailableError(`albums for ${artistId}`);
+      albums.push(...page.data);
+      if (!page.next) break;
+    }
+    let failedAlbums = 0;
+
+    const own = (
+      await pool(
+        albums.filter((a) => a.record_type !== "compile"),
+        2,
+        async (a) => {
+          const res = await dz<{ data: RawTrack[] }>(`/album/${a.id}/tracks?limit=100`);
+          if (!res) failedAlbums++;
+          const meta = {
+            title: a.title,
+            art: a.cover_xl ?? a.cover_big ?? null,
+            releaseDate: a.release_date ?? null,
+          };
+          return (res?.data ?? [])
+            .filter(
+              (t) => t.artist.id === artistId || titleCredits(t.title, artistName),
+            )
+            .map((t) => ({ track: toCatalog(t, meta), type: a.record_type }));
+        },
+        250, // 2 workers × 250ms gap ≈ 6 req/s, under Deezer's 10/s
+      )
+    ).flat();
+    // Don't cache a badly incomplete catalog — let the next request rebuild.
+    if (failedAlbums > Math.max(2, albums.length * 0.1)) {
+      throw new CatalogUnavailableError(
+        `${failedAlbums}/${albums.length} album lookups failed for ${artistId}`,
+      );
+    }
+
+    const [top, ...searchPages] = await Promise.all([
+      getTopTracks(artistId),
+      ...[0, 100, 200].map((i) =>
+        dz<{ data: RawTrack[] }>(
+          `/search?q=${encodeURIComponent(artistName)}&limit=100&index=${i}`,
+        ),
+      ),
+    ]);
+    const features = searchPages
+      .flatMap((p) => p?.data ?? [])
+      .filter((t) => t.artist.id !== artistId && titleCredits(t.title, artistName))
+      .map((t) => toCatalog(t));
+
+    // Prefer album versions over singles/EPs when the same song is on both.
+    const typeRank: Record<string, number> = { album: 0, ep: 1, single: 2 };
+    own.sort((a, b) => (typeRank[a.type] ?? 3) - (typeRank[b.type] ?? 3));
+
+    return dedupe(
+      [...top, ...own.map((o) => o.track), ...features].filter(
+        (t) => !isVariant(t.title),
+      ),
+    );
+  }
+}
+export const getFullCatalog = unstable_cache(
+  buildFullCatalog,
+  ["deezer-full-v1"],
+  { revalidate: DAY },
+);
+
+// One entry per song. Same-song duplicates (album vs single, "(Taylor's
+// Version)" vs original, clean vs explicit) collapse to the most popular
+// version, keeping the first-seen album info when popularity ties.
+function dedupe(tracks: CatalogTrack[], byPopularity = true): CatalogTrack[] {
+  const byKey = new Map<string, CatalogTrack>();
+  for (const t of tracks) {
+    if (t.durationMs !== null && t.durationMs < 60_000) continue; // skits/intros
+    const title = songKey(t.title);
+    if (!title) continue;
+    const key = `${title}|${songKey(t.primaryArtist)}`;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, t);
+    } else if (t.popularity > prev.popularity) {
+      byKey.set(key, { ...t, album: prev.album ?? t.album });
+    }
+  }
+  const out = [...byKey.values()];
+  // Catalogs sort by popularity; searches keep Deezer's relevance order.
+  return byPopularity ? out.sort((a, b) => b.popularity - a.popularity) : out;
+}
+
+/** Track search scoped to one artist (their own songs + features). */
+export async function searchArtistTracks(
+  artistId: number,
+  artistName: string,
+  query: string,
+): Promise<CatalogTrack[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await dz<{ data: RawTrack[] }>(
+    `/search?q=${encodeURIComponent(`${q} ${artistName}`)}&limit=50`,
+    60 * 60,
+  );
+  return dedupe(
+    (res?.data ?? [])
+      .filter(
+        (t) =>
+          (t.artist.id === artistId || titleCredits(t.title, artistName)) &&
+          !isVariant(t.title),
+      )
+      .map((t) => toCatalog(t)),
+    false,
+  ).slice(0, 20);
+}
+
+/** Global track search (the All list). */
+export async function searchAllTracks(query: string): Promise<CatalogTrack[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await dz<{ data: RawTrack[] }>(
+    `/search?q=${encodeURIComponent(q)}&limit=40`,
+    60 * 60,
+  );
+  return dedupe(
+    (res?.data ?? []).filter((t) => !isVariant(t.title)).map((t) => toCatalog(t)),
+    false,
+  ).slice(0, 20);
+}
+
+// One in-flight full-catalog build per artist per server instance, so a
+// burst of page loads before the cache is warm doesn't start parallel
+// builds (which would blow through the rate limit).
+const inflight = new Map<number, Promise<unknown>>();
+export function warmFullCatalog(artistId: number, artistName: string): Promise<unknown> {
+  const existing = inflight.get(artistId);
+  if (existing) return existing;
+  const p = getFullCatalog(artistId, artistName)
+    .catch(() => {})
+    .finally(() => inflight.delete(artistId));
+  inflight.set(artistId, p);
+  return p;
+}

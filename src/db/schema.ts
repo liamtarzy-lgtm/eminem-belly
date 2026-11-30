@@ -43,6 +43,35 @@ export const accounts = sqliteTable(
 );
 
 // ─── App tables ────────────────────────────────────────────────────────
+
+// An artist row exists only once someone chooses to rank that artist.
+export const artists = sqliteTable("artists", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  deezerArtistId: integer("deezer_artist_id").notNull().unique(),
+  name: text("name").notNull(),
+  pictureUrl: text("picture_url"),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+// Which artists a user has picked to rank (drives the list switcher).
+export const userArtists = sqliteTable(
+  "user_artists",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    artistId: integer("artist_id")
+      .notNull()
+      .references(() => artists.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.artistId] })],
+);
+
 export const songs = sqliteTable(
   "songs",
   {
@@ -70,6 +99,9 @@ export const songs = sqliteTable(
       .notNull()
       .default(sql`'[]'`),
     eminemRole: text("eminem_role", { enum: ["primary", "feature"] }).notNull(),
+    // Set for songs in a hand-curated catalog (Eminem). Null for songs cached
+    // on demand from Deezer when someone ranks them.
+    catalogArtistId: integer("catalog_artist_id").references(() => artists.id),
   },
   (t) => [
     index("songs_title_idx").on(t.title),
@@ -87,6 +119,8 @@ export const rankings = sqliteTable(
     songId: integer("song_id")
       .notNull()
       .references(() => songs.id, { onDelete: "cascade" }),
+    // Which list this ranking belongs to: "a:<artists.id>" or "all".
+    listKey: text("list_key").notNull(),
     position: integer("position").notNull(),
     // Set to a sibling song id when the user marked them as "too tough" /
     // tied. Tie groups are derived transitively at read time.
@@ -101,8 +135,12 @@ export const rankings = sqliteTable(
       .default(sql`(unixepoch())`),
   },
   (t) => [
-    uniqueIndex("rankings_user_song_uq").on(t.userId, t.songId),
-    uniqueIndex("rankings_user_position_uq").on(t.userId, t.position),
+    uniqueIndex("rankings_user_list_song_uq").on(t.userId, t.listKey, t.songId),
+    uniqueIndex("rankings_user_list_position_uq").on(
+      t.userId,
+      t.listKey,
+      t.position,
+    ),
   ],
 );
 
@@ -162,6 +200,7 @@ export const comparisons = sqliteTable(
     sessionId: integer("session_id").references(() => insertionSessions.id, {
       onDelete: "set null",
     }),
+    listKey: text("list_key").notNull(),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),
@@ -179,6 +218,12 @@ export const insertionSessions = sqliteTable(
     targetSongId: integer("target_song_id")
       .notNull()
       .references(() => songs.id, { onDelete: "cascade" }),
+    listKey: text("list_key").notNull(),
+    // Set when the list was empty: the first question compares two unranked
+    // songs (target vs pair); the winner becomes #1, the loser #2.
+    pairSongId: integer("pair_song_id").references(() => songs.id, {
+      onDelete: "cascade",
+    }),
     low: integer("low").notNull(),
     high: integer("high").notNull(),
     skippedOpponentIds: text("skipped_opponent_ids", { mode: "json" })
@@ -212,3 +257,4 @@ export type Comparison = typeof comparisons.$inferSelect;
 export type InsertionSession = typeof insertionSessions.$inferSelect;
 export type SavedSong = typeof savedSongs.$inferSelect;
 export type SongAlbum = typeof songAlbums.$inferSelect;
+export type Artist = typeof artists.$inferSelect;

@@ -5,18 +5,19 @@ import { useRouter } from "next/navigation";
 import {
   searchSongs,
   startInsertion,
+  startInsertionFromDeezer,
   startRecompare,
   type SearchResult,
 } from "@/lib/ranking/actions";
 import { SongImage } from "./SongImage";
 
-export function SearchAddSong() {
+export function SearchAddSong({ placeholder }: { placeholder: string }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [isPending, startTransition] = useTransition();
-  const [addingId, setAddingId] = useState<number | null>(null);
+  const [pendingSong, setPendingSong] = useState<SearchResult | null>(null);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,20 +68,24 @@ export function SearchAddSong() {
   };
 
   const onPick = (song: SearchResult) => {
-    setAddingId(song.id);
+    setPendingSong(song);
+    reset();
+    // Everything — the action AND the page refresh that renders the new
+    // matchup — runs inside one transition, so isPending stays true (and
+    // the loading pill stays up) until the new comparison is on screen.
     startTransition(async () => {
       // Already-ranked songs get re-ranked: pulled out of the list and
       // re-inserted via a fresh set of comparisons.
-      const step =
-        song.rank !== null
-          ? await startRecompare(song.id)
-          : await startInsertion(song.id);
-      reset();
-      if (step.kind === "compare") router.push("/");
+      if (song.rank !== null && song.songId) await startRecompare(song.songId);
+      else if (song.songId) await startInsertion(song.songId);
+      else if (song.deezerId) await startInsertionFromDeezer(song.deezerId);
+      // This component only lives on "/", so one refresh re-renders the
+      // matchup (push("/") + refresh() rendered the page twice).
       router.refresh();
-      setAddingId(null);
     });
   };
+
+  const loading = isPending && pendingSong;
 
   return (
     <div className="relative" ref={containerRef}>
@@ -94,7 +99,7 @@ export function SearchAddSong() {
           onKeyDown={(e) => {
             if (e.key === "Escape") reset();
           }}
-          placeholder="Search an Eminem song to rank..."
+          placeholder={placeholder}
           className="w-full rounded-lg border border-(--border) bg-(--surface) px-4 py-3 pr-10 outline-none focus:border-(--accent) placeholder:text-(--muted)"
         />
         {query && (
@@ -108,6 +113,18 @@ export function SearchAddSong() {
           </button>
         )}
       </div>
+      {loading && (
+        <div
+          role="status"
+          className="mt-2 flex items-center gap-2 rounded-lg border border-(--accent)/40 bg-(--accent)/10 px-3 py-2 text-sm"
+        >
+          <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-(--accent-soft) border-t-transparent" />
+          <span className="truncate">
+            {pendingSong.rank !== null ? "Re-ranking" : "Adding"}{" "}
+            <span className="font-semibold">{pendingSong.title}</span>…
+          </span>
+        </div>
+      )}
       {open && query.trim() && (
         <div className="absolute left-0 right-0 top-full mt-2 z-30 max-h-96 overflow-auto rounded-lg border border-(--border) bg-(--surface) shadow-xl">
           {searching && (
@@ -122,7 +139,7 @@ export function SearchAddSong() {
           )}
           {results.map((song) => (
             <button
-              key={song.id}
+              key={song.key}
               type="button"
               disabled={isPending}
               onClick={() => onPick(song)}
@@ -140,13 +157,13 @@ export function SearchAddSong() {
                 <div className="truncate font-medium">{song.title}</div>
                 <div className="truncate text-sm text-(--muted)">
                   {song.primaryArtist}
-                  {song.eminemRole === "feature" && " · feat. Eminem"}
+                  {song.isFeature && " · feature"}
                   {song.album && (
                     <span className="text-(--muted)/70"> · {song.album}</span>
                   )}
                 </div>
               </div>
-              {addingId === song.id ? (
+              {isPending && pendingSong?.key === song.key ? (
                 <span className="shrink-0 text-xs text-(--muted)">
                   {song.rank !== null ? "loading..." : "adding..."}
                 </span>

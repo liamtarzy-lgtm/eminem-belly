@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
+import { getEminemListKey } from "@/lib/lists";
 import { rankToScore, formatScore, scoreClasses } from "@/lib/score";
 import { SongImage } from "../../_components/SongImage";
 
@@ -68,7 +69,7 @@ export default async function SharePage({
     .get();
   if (!user) notFound();
 
-  const ranking = await getRanking(userId);
+  const ranking = await getRanking(userId, await getEminemListKey());
   const total = ranking.length;
   const ranked = withDisplayRanks(ranking);
 

@@ -2,6 +2,7 @@ import { ImageResponse } from "next/og";
 import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
+import { getEminemListKey } from "@/lib/lists";
 import { rankToScore, formatScore } from "@/lib/score";
 
 export const runtime = "nodejs";
@@ -38,7 +39,7 @@ export async function GET(
     .get();
   if (!user) return new Response("Not found", { status: 404 });
 
-  const ranking = await getRanking(userId);
+  const ranking = await getRanking(userId, await getEminemListKey());
   const total = ranking.length;
   const ranked = withDisplayRanks(ranking);
   const displayName = (user.name ?? "Someone").slice(0, 30);

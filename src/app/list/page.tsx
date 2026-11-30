@@ -16,6 +16,7 @@ import { SavedList } from "../_components/SavedList";
 import { ExportToMusic } from "../_components/ExportToMusic";
 import { TierList } from "../_components/TierList";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
+import { getCurrentList } from "@/lib/lists";
 
 type View = "albums" | "songs" | "tiers" | "saved";
 
@@ -24,8 +25,9 @@ export default async function ListPage({
 }: {
   searchParams: Promise<{ view?: string }>;
 }) {
-  const params = await searchParams;
-  const view: View =
+  const [params, list] = await Promise.all([searchParams, getCurrentList()]);
+  const hasAlbums = list.kind === "artist";
+  const requested: View =
     params.view === "albums"
       ? "albums"
       : params.view === "tiers"
@@ -33,14 +35,17 @@ export default async function ListPage({
         : params.view === "saved"
           ? "saved"
           : "songs";
+  const view: View = requested === "albums" && !hasAlbums ? "songs" : requested;
 
   const userId = await getCurrentUserId();
   const [ranking, albumRankings, activeSession, stats, savedIds, savedSongs] =
     await Promise.all([
-      getRanking(userId),
-      getAlbumRankings(userId),
-      getActiveSession(userId),
-      getStats(userId),
+      getRanking(userId, list.key),
+      hasAlbums
+        ? getAlbumRankings(userId, list.key, list.curated)
+        : Promise.resolve([]),
+      getActiveSession(userId, list.key),
+      getStats(userId, list.key),
       getSavedSongIds(userId),
       getSavedSongs(userId),
     ]);
@@ -55,11 +60,18 @@ export default async function ListPage({
         <span>→</span>
       </Link>
 
+      <h1 className="-mb-2 text-2xl font-bold tracking-tight">
+        {list.kind === "all" ? "Your all-artist ranking" : `Your ${list.label} ranking`}
+      </h1>
+
       <StatStrip stats={stats} />
 
       <div className="flex items-center justify-between gap-3">
-        <ListTabs active={view} />
-        {ranking.length >= 3 && <ShareLinkButton userId={userId} />}
+        <ListTabs active={view} showAlbums={hasAlbums} />
+        {/* Share page + OG images are Eminem-only for now. */}
+        {ranking.length >= 3 && list.kind === "artist" && list.curated && (
+          <ShareLinkButton userId={userId} />
+        )}
       </div>
 
       {view === "albums" && (

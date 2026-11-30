@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { preload } from "react-dom";
 import {
   getOrStartNextStep,
   submitChoiceForm,
@@ -10,18 +11,71 @@ import {
 } from "@/lib/ranking/actions";
 import { getCurrentUserId } from "@/lib/session";
 import { getSavedSongIds } from "@/lib/ranking/queries";
+import { getCurrentList, type ListInfo } from "@/lib/lists";
+import { upcomingArt } from "@/lib/ranking/candidates";
 import { SongImage } from "./_components/SongImage";
 import { PlayPreview } from "./_components/PlayPreview";
 import { SaveButton } from "./_components/SaveButton";
 import { SearchAddSong } from "./_components/SearchAddSong";
 
 export default async function HomePage() {
-  const step = await getOrStartNextStep();
-  const userId = await getCurrentUserId();
-  const [canUndo, savedIds] = await Promise.all([
-    hasUndoTarget(),
-    getSavedSongIds(userId),
+  const [stepResult, userId, list] = await Promise.all([
+    getOrStartNextStep().then(
+      (step) => ({ ok: true as const, step }),
+      () => ({ ok: false as const, step: null }),
+    ),
+    getCurrentUserId(),
+    getCurrentList(),
   ]);
+  const step = stepResult.step;
+
+  if (!stepResult.ok) {
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+        <div className="text-4xl">📡</div>
+        <h1 className="text-2xl font-bold tracking-tight">
+          Couldn&apos;t load {list.label}&apos;s songs
+        </h1>
+        <p className="text-(--muted)">
+          The music catalog didn&apos;t respond. Give it a few seconds and try again.
+        </p>
+        <Link
+          href="/"
+          className="rounded-lg bg-(--accent) px-5 py-2.5 font-semibold text-white hover:bg-(--accent-soft)"
+        >
+          Try again
+        </Link>
+      </div>
+    );
+  }
+  const [canUndo, savedIds, nextArt] = await Promise.all([
+    hasUndoTarget(list.key),
+    getSavedSongIds(userId),
+    step ? upcomingArt(userId, list, [step.target, step.opponent]) : Promise.resolve([]),
+  ]);
+  // Eager-load the next few songs' covers so the next matchup paints instantly.
+  for (const url of nextArt) preload(url, { as: "image" });
+
+  const placeholder =
+    list.kind === "all"
+      ? "Search any song to add to All..."
+      : `Search a ${list.label} song to rank...`;
+
+  if (!step && list.kind === "all") {
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 px-6 py-16 text-center">
+        <div className="text-5xl">🌐</div>
+        <h1 className="text-3xl font-bold tracking-tight">Your All list</h1>
+        <p className="text-(--muted)">
+          Songs you&apos;ve ranked for any artist show up here to compare
+          head-to-head. Rank some artists first, or search for any song.
+        </p>
+        <div className="w-full">
+          <SearchAddSong placeholder={placeholder} />
+        </div>
+      </div>
+    );
+  }
 
   if (!step) {
     return (
@@ -31,7 +85,7 @@ export default async function HomePage() {
           You&apos;ve ranked everything.
         </h1>
         <p className="text-(--muted)">
-          Em legend status confirmed. Check your final list.
+          {list.label} legend status confirmed. Check your final list.
         </p>
         <Link
           href="/list"
@@ -43,19 +97,22 @@ export default async function HomePage() {
     );
   }
 
-  const { sessionId, target, opponent, progress } = step;
+  const { sessionId, target, opponent, progress, isPair } = step;
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 pb-3 pt-2 sm:px-6 sm:pt-6 sm:pb-6">
       <div className="mb-3 sm:mb-4">
-        <SearchAddSong />
+        <SearchAddSong placeholder={placeholder} />
       </div>
       <div className="mb-2 flex items-center justify-between gap-3 px-1 sm:mb-4">
         <div className="min-w-0 flex items-center gap-2.5">
+          <ListChip list={list} />
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
-            placing
+            {isPair ? "first pick" : "placing"}
           </div>
-          <div className="truncate text-sm font-semibold">{target.title}</div>
+          {!isPair && (
+            <div className="truncate text-sm font-semibold">{target.title}</div>
+          )}
         </div>
         <div className="flex items-center gap-3">
           {canUndo && (
@@ -73,7 +130,7 @@ export default async function HomePage() {
       </div>
 
       <h1 className="px-1 pb-2 text-center text-xl font-bold tracking-tight sm:pb-4 sm:text-4xl">
-        Which one&apos;s better?
+        {isPair ? "Which one's your #1?" : "Which one's better?"}
       </h1>
 
       <div className="relative grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-6">
@@ -111,6 +168,20 @@ export default async function HomePage() {
         </form>
       </div>
     </div>
+  );
+}
+
+function ListChip({ list }: { list: ListInfo }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-(--border) bg-(--surface) py-0.5 pl-0.5 pr-2 text-[11px] font-semibold">
+      {list.kind === "artist" && list.artist.pictureUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={list.artist.pictureUrl} alt="" className="h-4 w-4 rounded-full object-cover" />
+      ) : (
+        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-(--accent) text-[9px] text-white">∀</span>
+      )}
+      {list.label}
+    </span>
   );
 }
 
