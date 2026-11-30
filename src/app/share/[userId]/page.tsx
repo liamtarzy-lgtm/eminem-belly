@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
-import { getEminemListKey } from "@/lib/lists";
+import { getEminemListKey, getListInfo, parseListKey, type ListInfo } from "@/lib/lists";
 import { rankToScore, formatScore, scoreClasses } from "@/lib/score";
 import { SongImage } from "../../_components/SongImage";
 
@@ -20,31 +20,56 @@ const TIERS = [
   { letter: "F", minPct: 0.9, maxPct: 1.01, label: "Mid", color: "#404040" },
 ];
 
+// Which list a share link is for: ?list=a:<id> | all (default Eminem).
+async function resolveList(raw: string | undefined): Promise<ListInfo> {
+  return getListInfo(parseListKey(raw) ?? (await getEminemListKey()));
+}
+
+function listQuery(list: ListInfo, eminemKey: string): string {
+  return list.key === eminemKey ? "" : `list=${encodeURIComponent(list.key)}`;
+}
+
+function topTitle(who: string, list: ListInfo) {
+  return list.kind === "all" ? `${who}'s all-time top 10` : `${who}'s ${list.label} top 10`;
+}
+
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ userId: string }>;
+  searchParams: Promise<{ list?: string }>;
 }) {
   const { userId } = await params;
+  const [list, eminemKey] = await Promise.all([
+    resolveList((await searchParams).list),
+    getEminemListKey(),
+  ]);
   const user = await db
     .select({ name: schema.users.name })
     .from(schema.users)
     .where(eq(schema.users.id, userId))
     .get();
   const who = user?.name ?? "Someone";
-  const ogImage = `/api/og/${userId}`;
+  const q = listQuery(list, eminemKey);
+  const ogImage = `/api/og/${userId}${q ? `?${q}` : ""}`;
+  const title = topTitle(who, list);
+  const description =
+    list.kind === "all"
+      ? `${who}'s favorite songs across every artist.`
+      : `${who} ranked ${list.label}'s catalog.`;
   return {
-    title: `${who}'s Eminem top 10`,
-    description: `${who} ranked Eminem's catalog.`,
+    title,
+    description,
     openGraph: {
-      title: `${who}'s Eminem top 10`,
-      description: `${who} ranked Eminem's catalog.`,
+      title,
+      description,
       images: [{ url: ogImage, width: 1200, height: 630 }],
     },
     twitter: {
       card: "summary_large_image",
-      title: `${who}'s Eminem top 10`,
-      description: `${who} ranked Eminem's catalog.`,
+      title,
+      description,
       images: [ogImage],
     },
   };
@@ -55,10 +80,12 @@ export default async function SharePage({
   searchParams,
 }: {
   params: Promise<{ userId: string }>;
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; list?: string }>;
 }) {
   const { userId } = await params;
   const sp = await searchParams;
+  const [list, eminemKey] = await Promise.all([resolveList(sp.list), getEminemListKey()]);
+  const q = listQuery(list, eminemKey);
   const view: View =
     sp.view === "full" ? "full" : sp.view === "tiers" ? "tiers" : "top10";
 
@@ -69,15 +96,15 @@ export default async function SharePage({
     .get();
   if (!user) notFound();
 
-  const ranking = await getRanking(userId, await getEminemListKey());
+  const ranking = await getRanking(userId, list.key);
   const total = ranking.length;
   const ranked = withDisplayRanks(ranking);
 
-  const slug = (user.name ?? "eminem").toLowerCase().replace(/\s+/g, "-");
-  const downloadUrl =
-    view === "top10"
-      ? `/api/og/${userId}`
-      : `/api/og/${userId}?view=${view}`;
+  const slug = `${user.name ?? "my"}-${list.kind === "all" ? "all" : list.label}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
+  const ogParams = [view === "top10" ? "" : `view=${view}`, q].filter(Boolean).join("&");
+  const downloadUrl = `/api/og/${userId}${ogParams ? `?${ogParams}` : ""}`;
   const downloadName =
     view === "top10"
       ? `${slug}-top-10.png`
@@ -92,7 +119,8 @@ export default async function SharePage({
           Song · Ranker
         </div>
         <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-          {user.name ?? "Someone"}&apos;s ranking
+          {user.name ?? "Someone"}&apos;s{" "}
+          {list.kind === "all" ? "all-artist" : list.label} ranking
         </h1>
         {total > 0 && (
           <div className="mt-1 text-sm text-(--muted)">
@@ -101,7 +129,7 @@ export default async function SharePage({
         )}
       </header>
 
-      <ShareTabs userId={userId} active={view} />
+      <ShareTabs userId={userId} active={view} q={q} />
 
       {ranked.length === 0 ? (
         <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-10 text-center text-(--muted)">
@@ -135,13 +163,13 @@ export default async function SharePage({
         <a href="/" className="text-(--accent-soft) hover:underline">
           Song · Ranker
         </a>{" "}
-        — rank Em&apos;s catalog yourself.
+        — rank your favorite artists yourself.
       </footer>
     </div>
   );
 }
 
-function ShareTabs({ userId, active }: { userId: string; active: View }) {
+function ShareTabs({ userId, active, q }: { userId: string; active: View; q: string }) {
   const tabs: { view: View; label: string }[] = [
     { view: "top10", label: "Top 10" },
     { view: "full", label: "Full" },
@@ -151,10 +179,8 @@ function ShareTabs({ userId, active }: { userId: string; active: View }) {
     <div className="mb-5 flex justify-center">
       <div className="flex items-center gap-1 rounded-full border border-(--border) bg-(--surface) p-1 text-sm">
         {tabs.map((t) => {
-          const href =
-            t.view === "top10"
-              ? `/share/${userId}`
-              : `/share/${userId}?view=${t.view}`;
+          const qs = [t.view === "top10" ? "" : `view=${t.view}`, q].filter(Boolean).join("&");
+          const href = `/share/${userId}${qs ? `?${qs}` : ""}`;
           const isActive = t.view === active;
           return (
             <Link

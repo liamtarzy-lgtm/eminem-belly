@@ -68,9 +68,12 @@ export default async function ListPage({
 
       <div className="flex items-center justify-between gap-3">
         <ListTabs active={view} showAlbums={hasAlbums} />
-        {/* Share page + OG images are Eminem-only for now. */}
-        {ranking.length >= 3 && list.kind === "artist" && list.curated && (
-          <ShareLinkButton userId={userId} />
+        {ranking.length >= 3 && (
+          <ShareLinkButton
+            userId={userId}
+            listKey={list.kind === "artist" && list.curated ? undefined : list.key}
+            label={list.kind === "all" ? "all-artist" : list.label}
+          />
         )}
       </div>
 

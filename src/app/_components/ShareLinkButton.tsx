@@ -2,15 +2,26 @@
 
 import { useState } from "react";
 
-export function ShareLinkButton({ userId }: { userId: string }) {
+export function ShareLinkButton({
+  userId,
+  listKey,
+  label,
+}: {
+  userId: string;
+  /** omit for the default (Eminem) list */
+  listKey?: string;
+  label: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   const onClick = async () => {
-    const url = `${window.location.origin}/share/${userId}`;
+    const url = `${window.location.origin}/share/${userId}${
+      listKey ? `?list=${encodeURIComponent(listKey)}` : ""
+    }`;
     try {
       if (navigator.share) {
         await navigator.share({
-          title: "My Eminem ranking",
+          title: `My ${label} ranking`,
           url,
         });
         return;

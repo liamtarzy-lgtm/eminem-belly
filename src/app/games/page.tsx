@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { getCurrentList } from "@/lib/lists";
 
 export const metadata = { title: "Games — Song Ranker" };
 
-const GAMES = [
+const GAMES_BASE = [
   {
     href: "/games/guess-the-song",
     title: "Guess the Song in 2 Seconds",
@@ -21,7 +22,28 @@ const GAMES = [
   },
 ];
 
-export default function GamesPage() {
+export default async function GamesPage() {
+  const list = await getCurrentList();
+  const isEminem = list.kind === "artist" && list.curated;
+  const subject = list.kind === "all" ? "a song you've ranked" : `a ${list.label} song`;
+  const GAMES = GAMES_BASE.map((g) =>
+    g.href === "/games/guess-the-song"
+      ? {
+          ...g,
+          description: isEminem
+            ? g.description
+            : `A 2-second clip of ${subject}. Pick the song from four choices. Streak bonuses, optional replay, 7-second answer timer.`,
+          locked: false,
+        }
+      : {
+          ...g,
+          // Lyrics are only available for Eminem.
+          locked: !isEminem,
+          description: isEminem
+            ? g.description
+            : "Eminem-only for now — switch to Eminem at the top to play.",
+        },
+  );
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <header className="flex flex-col gap-1">
@@ -32,7 +54,8 @@ export default function GamesPage() {
           Song · Ranker Arcade
         </h1>
         <p className="text-sm text-(--muted)">
-          Pick a game. High scores save locally per device.
+          Playing with <span className="font-semibold text-foreground">{list.label}</span>{" "}
+          — switch artists at the top. High scores save per artist on this device.
         </p>
       </header>
 
@@ -40,8 +63,11 @@ export default function GamesPage() {
         {GAMES.map((g) => (
           <Link
             key={g.href}
-            href={g.href}
-            className="group relative overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-5 transition hover:border-(--accent) hover:bg-(--surface-2) sm:p-6"
+            href={g.locked ? "/games" : g.href}
+            aria-disabled={g.locked}
+            className={`group relative overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-5 transition sm:p-6 ${
+              g.locked ? "pointer-events-none opacity-50" : "hover:border-(--accent) hover:bg-(--surface-2)"
+            }`}
           >
             <div
               className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${g.accent} opacity-50 transition group-hover:opacity-100`}
@@ -61,7 +87,7 @@ export default function GamesPage() {
                   {g.description}
                 </div>
                 <div className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-(--accent-soft)">
-                  Play →
+                  {g.locked ? "Eminem only" : "Play →"}
                 </div>
               </div>
             </div>
@@ -69,25 +95,6 @@ export default function GamesPage() {
         ))}
       </div>
 
-      <div className="rounded-xl border border-(--border) bg-(--surface) p-4 text-xs text-(--muted)">
-        <div className="font-semibold uppercase tracking-wider text-foreground">
-          adding your own content
-        </div>
-        <p className="mt-1 leading-relaxed">
-          Both games ship with placeholder data. Drop audio clips in{" "}
-          <code className="rounded bg-(--surface-2) px-1">public/audio/eminem/</code>{" "}
-          and edit{" "}
-          <code className="rounded bg-(--surface-2) px-1">
-            src/lib/games/snippets.ts
-          </code>{" "}
-          and{" "}
-          <code className="rounded bg-(--surface-2) px-1">
-            src/lib/games/lyrics.ts
-          </code>{" "}
-          to add your own questions. Only use audio + lyric content you have
-          the right to host — don&apos;t scrape from streaming services.
-        </p>
-      </div>
     </div>
   );
 }

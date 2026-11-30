@@ -80,7 +80,8 @@ export function ListSwitcherMenu({
     setPendingLabel(label);
     startTransition(async () => {
       await action();
-      router.push("/");
+      // Stay on the current page (rank, list, games) — it re-renders for the
+      // newly selected list.
       router.refresh();
     });
   };

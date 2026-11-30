@@ -10,6 +10,8 @@ export type GameSong = {
   year: number | null;
   eminemRole: "primary" | "feature";
   segments: Array<{ start: number; end: number }>;
+  /** Audio URL for live (non-curated) songs; default /api/preview/<id>. */
+  audioPath?: string;
 };
 
 // Catalog entry used to generate plausible wrong answers — same album,

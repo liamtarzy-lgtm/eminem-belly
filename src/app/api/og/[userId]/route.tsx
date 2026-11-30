@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
-import { getEminemListKey } from "@/lib/lists";
+import { getEminemListKey, getListInfo, parseListKey } from "@/lib/lists";
 import { rankToScore, formatScore } from "@/lib/score";
 
 export const runtime = "nodejs";
@@ -39,14 +39,19 @@ export async function GET(
     .get();
   if (!user) return new Response("Not found", { status: 404 });
 
-  const ranking = await getRanking(userId, await getEminemListKey());
+  const list = await getListInfo(
+    parseListKey(url.searchParams.get("list")) ?? (await getEminemListKey()),
+  );
+  // What the list is of, e.g. "Taylor Swift" / "All artists".
+  const subject = list.kind === "all" ? "All artists" : list.label;
+  const ranking = await getRanking(userId, list.key);
   const total = ranking.length;
   const ranked = withDisplayRanks(ranking);
   const displayName = (user.name ?? "Someone").slice(0, 30);
 
-  if (view === "tiers") return tiersImage(displayName, ranked, total);
-  if (view === "full") return fullListImage(displayName, ranked, total);
-  return top10Image(displayName, ranked, total);
+  if (view === "tiers") return tiersImage(displayName, ranked, total, subject);
+  if (view === "full") return fullListImage(displayName, ranked, total, subject);
+  return top10Image(displayName, ranked, total, subject);
 }
 
 type Ranked = ReturnType<typeof withDisplayRanks>;
@@ -54,7 +59,7 @@ type Ranked = ReturnType<typeof withDisplayRanks>;
 // Top 10 layout (1200×630) — magazine-cover feel: huge name + glowing #1 art
 // + horizontal cover strip for #2-10. Designed to stop scrolls in iMessage /
 // Twitter / etc.
-function top10Image(name: string, ranked: Ranked, total: number) {
+function top10Image(name: string, ranked: Ranked, total: number, subject: string) {
   const top10 = ranked.slice(0, 10);
   const number1 = top10[0];
   const rest = top10.slice(1);
@@ -180,7 +185,7 @@ function top10Image(name: string, ranked: Ranked, total: number) {
                 display: "flex",
               }}
             >
-              Eminem songs
+              {subject === "All artists" ? "across all artists" : `${subject} songs`}
             </div>
 
             {number1 && (
@@ -351,7 +356,7 @@ function top10Image(name: string, ranked: Ranked, total: number) {
 }
 
 // Full list image — 2 columns when N > 25
-function fullListImage(name: string, ranked: Ranked, total: number) {
+function fullListImage(name: string, ranked: Ranked, total: number, subject: string) {
   const ROW_H = 36;
   const COLS = ranked.length > 25 ? 2 : 1;
   const rowsPerCol = Math.ceil(ranked.length / COLS);
@@ -393,7 +398,7 @@ function fullListImage(name: string, ranked: Ranked, total: number) {
             <span>RANKER</span>
           </div>
           <div style={{ fontSize: 14, color: MUTED, display: "flex" }}>
-            {total} ranked
+            {subject} · {total} ranked
           </div>
         </div>
         <div
@@ -535,7 +540,7 @@ const TIERS = [
   { letter: "F", minPct: 0.9, maxPct: 1.01, label: "Mid", color: "#404040" },
 ];
 
-function tiersImage(name: string, ranked: Ranked, total: number) {
+function tiersImage(name: string, ranked: Ranked, total: number, subject: string) {
   const buckets: Ranked[] = TIERS.map(() => []);
   for (const r of ranked) {
     const pct = (r.displayRank - 1) / Math.max(total, 1);
@@ -586,7 +591,7 @@ function tiersImage(name: string, ranked: Ranked, total: number) {
             <span>RANKER</span>
           </div>
           <div style={{ fontSize: 14, color: MUTED, display: "flex" }}>
-            tier list
+            {subject} tier list
           </div>
         </div>
         <div

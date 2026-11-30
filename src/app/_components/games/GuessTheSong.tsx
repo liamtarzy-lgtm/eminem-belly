@@ -58,9 +58,15 @@ function buildRound(song: GameSong, catalog: CatalogEntry[]): Round {
 export function GuessTheSong({
   pool,
   catalog,
+  artistLabel,
+  scoreKey,
 }: {
   pool: GameSong[];
   catalog: CatalogEntry[];
+  /** e.g. "Eminem", "Taylor Swift", or null for the All list */
+  artistLabel: string | null;
+  /** localStorage scope for high scores (per artist) */
+  scoreKey: string;
 }) {
   const [sessionLength, setSessionLength] = useState<SessionLength>(10);
   const [phase, setPhase] = useState<Phase>("start");
@@ -88,8 +94,8 @@ export function GuessTheSong({
   const answerTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    setHighScoreState(getHighScore(GAME_ID));
-    setBestStreakState(getBestStreak(GAME_ID));
+    setHighScoreState(getHighScore(scoreKey));
+    setBestStreakState(getBestStreak(scoreKey));
   }, []);
 
   useEffect(() => {
@@ -126,7 +132,7 @@ export function GuessTheSong({
     setAudioError(null);
     const audio = audioRef.current;
     if (!audio) return;
-    audio.src = `/api/preview/${r.song.id}?t=${Date.now()}`;
+    audio.src = `${r.song.audioPath ?? `/api/preview/${r.song.id}`}?t=${Date.now()}`;
     setPhase("loading");
     try {
       // Wait until audio can seek
@@ -213,12 +219,12 @@ export function GuessTheSong({
   function finishGame() {
     clearTimers();
     if (audioRef.current) audioRef.current.pause();
-    const newHigh = setHighScore(GAME_ID, score);
-    const newBest = setBestStreak(GAME_ID, Math.max(bestStreakState, streak));
+    const newHigh = setHighScore(scoreKey, score);
+    const newBest = setBestStreak(scoreKey, Math.max(bestStreakState, streak));
     setIsNewHigh(newHigh);
     setIsNewBestStreak(newBest);
-    setHighScoreState(getHighScore(GAME_ID));
-    setBestStreakState(getBestStreak(GAME_ID));
+    setHighScoreState(getHighScore(scoreKey));
+    setBestStreakState(getBestStreak(scoreKey));
     setPhase("summary");
     trackEvent("game_completed", {
       gameId: GAME_ID,
@@ -261,6 +267,18 @@ export function GuessTheSong({
 
   // ── Pool gate ───────────────────────────────────────────────────────
   if (pool.length === 0) {
+    if (artistLabel !== "Eminem") {
+      return (
+        <div className="flex flex-col gap-3 rounded-2xl border border-(--border) bg-(--surface) p-6 sm:p-8">
+          <div className="text-2xl font-bold tracking-tight">Not enough songs yet</div>
+          <p className="text-sm text-(--muted)">
+            {artistLabel
+              ? `Couldn't load ${artistLabel}'s songs right now — try again in a few seconds.`
+              : "Rank some songs for any artist first — this game quizzes you on everything you've ranked."}
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="flex flex-col gap-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6 text-amber-100 sm:p-8">
         <div className="text-2xl font-bold tracking-tight">
@@ -291,6 +309,7 @@ export function GuessTheSong({
       {phase === "start" && (
         <StartScreen
           poolSize={pool.length}
+          artistLabel={artistLabel}
           sessionLength={sessionLength}
           setSessionLength={setSessionLength}
           highScore={highScore}
@@ -379,6 +398,7 @@ export function GuessTheSong({
 
 function StartScreen({
   poolSize,
+  artistLabel,
   sessionLength,
   setSessionLength,
   highScore,
@@ -386,6 +406,7 @@ function StartScreen({
   onStart,
 }: {
   poolSize: number;
+  artistLabel: string | null;
   sessionLength: SessionLength;
   setSessionLength: (l: SessionLength) => void;
   highScore: number;
@@ -399,8 +420,12 @@ function StartScreen({
           Guess the Song in 2 Seconds
         </h1>
         <p className="mt-1 text-sm text-(--muted)">
-          Two seconds of Eminem rapping. Pick the song from four similar
-          choices. Faster + longer streaks = higher score.
+          {artistLabel === "Eminem"
+            ? "Two seconds of Eminem rapping."
+            : artistLabel
+              ? `Two seconds of a ${artistLabel} song.`
+              : "Two seconds of a song you've ranked."}{" "}
+          Pick the song from four choices. Faster + longer streaks = higher score.
         </p>
         <p className="mt-2 text-xs text-(--muted)">
           {poolSize} song{poolSize === 1 ? "" : "s"} in the pool.
