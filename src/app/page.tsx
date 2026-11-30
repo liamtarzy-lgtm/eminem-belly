@@ -212,6 +212,7 @@ type SongLike = {
   album: string | null;
   artUrl: string | null;
   previewUrl: string | null;
+  deezerTrackId: number | null;
 };
 
 function ChoiceCard({
@@ -256,7 +257,7 @@ function ChoiceCard({
         <PlayPreview
           key={`play-${song.id}`}
           songId={song.id}
-          hasPreview={!!song.previewUrl}
+          hasPreview={!!(song.previewUrl || song.deezerTrackId)}
           title={song.title}
           artist={song.primaryArtist}
         />

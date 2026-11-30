@@ -26,7 +26,7 @@ export function SavedList({ items }: { items: SavedSongRow[] }) {
             <PlayPreview
               key={song.id}
               songId={song.id}
-              hasPreview={!!song.previewUrl}
+              hasPreview={!!(song.previewUrl || song.deezerTrackId)}
               title={song.title}
               artist={song.primaryArtist}
               size="sm"

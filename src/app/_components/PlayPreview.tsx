@@ -34,7 +34,10 @@ export function stopPlayback() {
 }
 
 type Props = {
-  songId: number;
+  /** a saved song… */
+  songId?: number;
+  /** …or a live Deezer track that isn't saved yet (search results) */
+  deezerId?: number;
   hasPreview: boolean;
   title: string;
   artist: string;
@@ -44,6 +47,7 @@ type Props = {
 
 export function PlayPreview({
   songId,
+  deezerId,
   hasPreview,
   title,
   artist,
@@ -111,12 +115,15 @@ export function PlayPreview({
     }
     if (current) current.audio.pause();
     setLoading(true);
-    audio.src = `/api/preview/${songId}?t=${Date.now()}`;
+    audio.src =
+      songId !== undefined
+        ? `/api/preview/${songId}?t=${Date.now()}`
+        : `/api/preview/deezer/${deezerId}?t=${Date.now()}`;
     audio.currentTime = 0;
     audio
       .play()
       .then(() => {
-        current = { audio, meta: { songId, title, artist } };
+        current = { audio, meta: { songId: songId ?? -(deezerId ?? 0), title, artist } };
         setLoading(false);
         notifyAll();
       })

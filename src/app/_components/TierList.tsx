@@ -80,7 +80,7 @@ export function TierList({ items }: { items: RankedSong[] }) {
                       <PlayPreview
                         key={`play-${r.song.id}`}
                         songId={r.song.id}
-                        hasPreview={!!r.song.previewUrl}
+                        hasPreview={!!(r.song.previewUrl || r.song.deezerTrackId)}
                         title={r.song.title}
                         artist={r.song.primaryArtist}
                         size="sm"

@@ -697,6 +697,7 @@ export type SearchResult = {
   album: string | null;
   artUrl: string | null;
   isFeature: boolean;
+  hasPreview: boolean;
   /** the user's current display rank in this list, or null if unranked */
   rank: number | null;
 };
@@ -722,6 +723,7 @@ export async function searchSongs(query: string): Promise<SearchResult[]> {
       album: s.album,
       artUrl: s.artUrl,
       isFeature: s.eminemRole === "feature",
+      hasPreview: !!(s.previewUrl || s.deezerTrackId),
       rank: rankBySong.get(s.id) ?? null,
     }));
   }
@@ -748,6 +750,7 @@ export async function searchSongs(query: string): Promise<SearchResult[]> {
       album: t.album,
       artUrl: t.artUrl,
       isFeature: list.kind === "artist" && t.primaryArtist !== list.artist.name,
+      hasPreview: true,
       rank: r?.displayRank ?? null,
     };
   });
