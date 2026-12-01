@@ -7,21 +7,10 @@ import {
   selectArtist,
   selectList,
 } from "@/lib/ranking/actions";
+import { ListAvatar } from "./ListAvatar";
 
-type Item = { key: string; label: string; picture: string | null };
+type Item = { key: string; label: string; pictures: string[] };
 type ArtistHit = { id: number; name: string; picture: string | null; fans: number };
-
-function Avatar({ src, label }: { src: string | null; label: string }) {
-  if (src) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" className="h-6 w-6 shrink-0 rounded-full object-cover" />;
-  }
-  return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-(--accent) text-[11px] font-bold text-white">
-      {label === "All songs" ? "∀" : label.slice(0, 1)}
-    </span>
-  );
-}
 
 function fmtFans(n: number) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M fans`;
@@ -32,9 +21,12 @@ function fmtFans(n: number) {
 export function ListSwitcherMenu({
   current,
   artists,
+  allPictures,
 }: {
   current: Item;
   artists: Item[];
+  /** pictures of every artist you rank — the All songs collage */
+  allPictures: string[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -86,7 +78,7 @@ export function ListSwitcherMenu({
     });
   };
 
-  const lists: Item[] = [...artists, { key: "all", label: "All songs", picture: null }];
+  const lists: Item[] = [...artists, { key: "all", label: "All songs", pictures: allPictures }];
   const shown = isPending && pendingLabel ? { ...current, label: pendingLabel } : current;
   const mineIds = new Set(artists.map((a) => a.label.toLowerCase()));
 
@@ -98,7 +90,11 @@ export function ListSwitcherMenu({
         aria-expanded={open}
         className="flex items-center gap-2 rounded-full border border-(--border) bg-(--surface) py-1 pl-1 pr-3 text-sm font-semibold hover:border-(--accent-soft)"
       >
-        <Avatar src={isPending ? null : shown.picture} label={shown.label} />
+        <ListAvatar
+          pictures={isPending ? [] : shown.pictures}
+          label={shown.label}
+          collage={!isPending && shown.key === "all"}
+        />
         <span className="max-w-[12rem] truncate">{shown.label}</span>
         {isPending ? (
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-(--accent-soft) border-t-transparent" />
@@ -119,7 +115,7 @@ export function ListSwitcherMenu({
                 }
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-(--surface-2)"
               >
-                <Avatar src={l.picture} label={l.label} />
+                <ListAvatar pictures={l.pictures} label={l.label} collage={l.key === "all"} />
                 <span className="flex-1 truncate">{l.label}</span>
                 {l.key === current.key && <span className="text-(--accent-soft)">✓</span>}
               </button>
@@ -151,7 +147,7 @@ export function ListSwitcherMenu({
                     onClick={() => go(a.name, () => selectArtist(a.id))}
                     className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-(--surface-2)"
                   >
-                    <Avatar src={a.picture} label={a.name} />
+                    <ListAvatar pictures={a.picture ? [a.picture] : []} label={a.name} />
                     <span className="flex-1 truncate">{a.name}</span>
                     <span className="shrink-0 text-[11px] text-(--muted)">
                       {mineIds.has(a.name.toLowerCase()) ? "yours" : fmtFans(a.fans)}

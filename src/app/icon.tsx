@@ -21,7 +21,7 @@ export default function Icon() {
           fontFamily: "sans-serif",
         }}
       >
-        E
+        S
       </div>
     ),
     { ...size },

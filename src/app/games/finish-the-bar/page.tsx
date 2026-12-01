@@ -3,7 +3,12 @@ import { GameLayout } from "@/app/_components/games/GameLayout";
 import { FinishTheBar } from "@/app/_components/games/FinishTheBar";
 import { getCurrentList } from "@/lib/lists";
 
-export const metadata = { title: "Finish the Bar — Song Ranker" };
+export const metadata = {
+  title: "Finish the Bar — Eminem Lyrics Game",
+  description:
+    "We show the first half of an Eminem bar, you type what comes next. A free lyrics game with forgiving matching and hints.",
+  alternates: { canonical: "/games/finish-the-bar" },
+};
 export const dynamic = "force-dynamic";
 
 export default async function FinishTheBarPage() {

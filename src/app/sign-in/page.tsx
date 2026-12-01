@@ -1,4 +1,11 @@
-import { signIn } from "@/auth";
+import type { Metadata } from "next";
+import { SignInButton } from "../_components/SignInButton";
+
+export const metadata: Metadata = {
+  title: "Sign in",
+  description: "Sign in to save your song rankings and pick up where you left off.",
+  robots: { index: false, follow: true },
+};
 
 export default async function SignInPage({
   searchParams,
@@ -6,7 +13,6 @@ export default async function SignInPage({
   searchParams: Promise<{ from?: string }>;
 }) {
   const { from } = await searchParams;
-  const callbackUrl = from && from.startsWith("/") ? from : "/";
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-8 px-6 py-16">
@@ -15,24 +21,12 @@ export default async function SignInPage({
           Song<span className="text-(--accent)"> · </span>Ranker
         </h1>
         <p className="mt-3 text-(--muted)">
-          Rank Em&apos;s catalog. Sign in to keep your list.
+          Sign in to save your ranking and see your full list. Anything
+          you&apos;ve ranked so far comes with you.
         </p>
       </div>
 
-      <form
-        action={async () => {
-          "use server";
-          await signIn("google", { redirectTo: callbackUrl });
-        }}
-        className="w-full"
-      >
-        <button
-          type="submit"
-          className="w-full rounded-lg border border-(--border) bg-(--surface) px-4 py-3 font-medium hover:border-(--accent) hover:bg-(--surface-2)"
-        >
-          Continue with Google
-        </button>
-      </form>
+      <SignInButton next={from} />
 
       <p className="text-center text-xs text-(--muted)">
         We only use your account to identify you and remember your rankings.

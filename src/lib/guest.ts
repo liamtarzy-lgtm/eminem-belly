@@ -1,0 +1,85 @@
+import "server-only";
+import { and, eq, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+
+const { rankings, comparisons, insertionSessions, userArtists, savedSongs, users } = schema;
+
+/**
+ * Move a guest's rankings onto the account they just signed in with.
+ * A list moves over only when the account has nothing ranked in it yet —
+ * an existing ranking on the account always wins. Returns how many ranked
+ * songs were moved.
+ */
+export async function claimGuest(guestId: string, userId: string): Promise<number> {
+  if (!guestId.startsWith("guest_") || guestId === userId) return 0;
+
+  const guestLists = await db
+    .select({ listKey: rankings.listKey, n: sql<number>`count(*)` })
+    .from(rankings)
+    .where(eq(rankings.userId, guestId))
+    .groupBy(rankings.listKey)
+    .all();
+
+  let moved = 0;
+  for (const { listKey, n } of guestLists) {
+    const mine = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(rankings)
+      .where(and(eq(rankings.userId, userId), eq(rankings.listKey, listKey)))
+      .get();
+    if ((mine?.n ?? 0) > 0) continue;
+    await db.batch([
+      // The account's own half-finished placement would point at a list
+      // that's about to be replaced.
+      db
+        .update(insertionSessions)
+        .set({ status: "abandoned", completedAt: new Date() })
+        .where(
+          and(
+            eq(insertionSessions.userId, userId),
+            eq(insertionSessions.listKey, listKey),
+            eq(insertionSessions.status, "active"),
+          ),
+        ),
+      db
+        .update(rankings)
+        .set({ userId })
+        .where(and(eq(rankings.userId, guestId), eq(rankings.listKey, listKey))),
+      db
+        .update(comparisons)
+        .set({ userId })
+        .where(and(eq(comparisons.userId, guestId), eq(comparisons.listKey, listKey))),
+      db
+        .update(insertionSessions)
+        .set({ userId })
+        .where(
+          and(eq(insertionSessions.userId, guestId), eq(insertionSessions.listKey, listKey)),
+        ),
+    ]);
+    moved += n;
+  }
+
+  const guestArtists = await db
+    .select({ artistId: userArtists.artistId })
+    .from(userArtists)
+    .where(eq(userArtists.userId, guestId))
+    .all();
+
+  if (guestArtists.length > 0) {
+    await db
+      .insert(userArtists)
+      .values(guestArtists.map(({ artistId }) => ({ userId, artistId })))
+      .onConflictDoNothing()
+      .run();
+  }
+  await db.batch([
+    // Whatever didn't move goes away with the guest.
+    db.delete(rankings).where(eq(rankings.userId, guestId)),
+    db.delete(comparisons).where(eq(comparisons.userId, guestId)),
+    db.delete(insertionSessions).where(eq(insertionSessions.userId, guestId)),
+    db.delete(userArtists).where(eq(userArtists.userId, guestId)),
+    db.delete(savedSongs).where(eq(savedSongs.userId, guestId)),
+    db.delete(users).where(eq(users.id, guestId)),
+  ]);
+  return moved;
+}

@@ -1,5 +1,6 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
+import { slugify } from "@/lib/site";
 
 // Live artist catalogs from Deezer (no API key; ~50 requests / 5s per IP).
 // Raw responses go through Next's fetch cache and computed catalogs through
@@ -123,6 +124,111 @@ export function songKey(title: string): string {
     .trim();
 }
 
+// ── Original albums ─────────────────────────────────────────────────────
+// A song usually ships on several releases: the studio album, a single, a
+// deluxe reissue, a greatest-hits set. Each song is shown once, credited to
+// the album it first came out on ("Till I Collapse" → The Eminem Show, not
+// Curtain Call).
+
+type AlbumMeta = {
+  title: string;
+  art: string | null;
+  releaseDate: string | null;
+  type: string;
+};
+
+const REPACKAGE =
+  /\b(greatest hits|best of|the hits|number ones|essentials?|the collection|anthology|the singles|retrospective|curtain call)\b|\blive (at|in|from|on)\b|\(live\)|\blive$/i;
+const REISSUE = /\b(deluxe|expanded|anniversary|bonus|special edition|collector'?s|remaster(ed)?|reissue|platinum edition|complete edition)\b/i;
+
+export function isRepackage(album: { title: string; record_type?: string }): boolean {
+  return album.record_type === "compile" || REPACKAGE.test(album.title);
+}
+
+const TYPE_RANK: Record<string, number> = { album: 0, ep: 1, single: 2 };
+
+// Lower sorts first: studio albums before EPs/singles before compilations,
+// then earliest release, with reissues breaking ties last.
+function albumOrder(a: AlbumMeta): [number, number, string, number] {
+  return [
+    isRepackage({ title: a.title, record_type: a.type }) ? 1 : 0,
+    TYPE_RANK[a.type] ?? 3,
+    a.releaseDate ?? "9999",
+    REISSUE.test(a.title) ? 1 : 0,
+  ];
+}
+
+function isBetterAlbum(a: AlbumMeta, b: AlbumMeta): boolean {
+  const x = albumOrder(a);
+  const y = albumOrder(b);
+  for (let i = 0; i < x.length; i++) {
+    if (x[i] !== y[i]) return x[i] < y[i];
+  }
+  return false;
+}
+
+/**
+ * Key for one *recording* of a song: drops (feat. …) credits but keeps
+ * version tags, so "Love Story (Taylor's Version)" stays on the re-recorded
+ * album rather than being credited to the 2008 original.
+ */
+function versionKey(title: string, artist: string): string {
+  const t = title
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s*[([](?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]/g, " ")
+    .replace(/\b(explicit|clean|album version)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  return `${t}|${songKey(artist)}`;
+}
+
+type OriginalAlbums = Map<string, AlbumMeta>;
+
+function noteAlbum(map: OriginalAlbums, t: RawTrack, album: AlbumMeta) {
+  const key = versionKey(t.title, t.artist.name);
+  const prev = map.get(key);
+  if (!prev || isBetterAlbum(album, prev)) map.set(key, album);
+}
+
+function withOriginalAlbum(t: CatalogTrack, map: OriginalAlbums): CatalogTrack {
+  const album = map.get(versionKey(t.title, t.primaryArtist));
+  if (!album) return t;
+  return {
+    ...t,
+    album: album.title,
+    artUrl: album.art ?? t.artUrl,
+    releaseDate: album.releaseDate ?? t.releaseDate,
+  };
+}
+
+function albumMeta(a: RawAlbum): AlbumMeta {
+  return {
+    title: a.title,
+    art: a.cover_xl ?? a.cover_big ?? null,
+    releaseDate: a.release_date ?? null,
+    type: a.record_type,
+  };
+}
+
+async function fetchAlbums(artistId: number): Promise<RawAlbum[] | null> {
+  const albums: RawAlbum[] = [];
+  for (let index = 0; index < 500; index += 100) {
+    const page = await dz<{ data: RawAlbum[]; next?: string }>(
+      `/artist/${artistId}/albums?limit=100&index=${index}`,
+    );
+    if (!page) return null;
+    albums.push(...page.data);
+    if (!page.next) break;
+  }
+  return albums;
+}
+
+function fetchAlbumTracks(albumId: number) {
+  return dz<{ data: RawTrack[] }>(`/album/${albumId}/tracks?limit=100`);
+}
+
 function isVariant(title: string): boolean {
   return VARIANT.test(title);
 }
@@ -193,6 +299,28 @@ export async function getDeezerArtist(id: number): Promise<DeezerArtist | null> 
   return { id: a.id, name: a.name, picture: a.picture_xl ?? null, fans: a.nb_fan ?? 0 };
 }
 
+/** What's charting right now — the landing page's "popular" picks. */
+export async function getChartArtists(limit = 24): Promise<DeezerArtist[]> {
+  const res = await dz<{
+    data: Array<{ id: number; name: string; picture_xl?: string; picture_big?: string }>;
+  }>(`/chart/0/artists?limit=${limit}`);
+  return (res?.data ?? []).map((a) => ({
+    id: a.id,
+    name: a.name,
+    picture: a.picture_xl ?? a.picture_big ?? null,
+    fans: 0,
+  }));
+}
+
+/** Resolve a URL slug ("taylor-swift") to the best-known artist of that name. */
+export async function findArtistBySlug(slug: string): Promise<DeezerArtist | null> {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 80) return null;
+  const hits = await searchArtists(slug.replace(/-/g, " "));
+  const exact = hits.filter((a) => slugify(a.name) === slug);
+  if (exact.length === 0) return null;
+  return exact.reduce((best, a) => (a.fans > best.fans ? a : best));
+}
+
 export async function getDeezerTrack(id: number): Promise<CatalogTrack | null> {
   const t = await dz<RawTrack>(`/track/${id}`);
   if (!t?.id) return null;
@@ -208,12 +336,30 @@ export async function buildTopTracks(artistId: number): Promise<CatalogTrack[]> 
     // Throwing (instead of returning []) keeps a failed lookup out of the
     // cache, so the next request retries.
     if (!res) throw new CatalogUnavailableError(`top tracks for ${artistId}`);
+    // Deezer's top list often credits a hit to a compilation. Look through
+    // the studio albums (a handful of calls, shared with the full build via
+    // the fetch cache) to credit each song to its original album.
+    const originals: OriginalAlbums = new Map();
+    const studio = ((await fetchAlbums(artistId)) ?? [])
+      .filter((a) => a.record_type === "album" && !isRepackage(a))
+      .sort((a, b) => (a.release_date ?? "9999").localeCompare(b.release_date ?? "9999"))
+      .filter(
+        (a, i, all) =>
+          !REISSUE.test(a.title) || !all.slice(0, i).some((b) => a.title.startsWith(b.title)),
+      )
+      .slice(0, 24);
+    await pool(studio, 4, async (a) => {
+      const tracks = await fetchAlbumTracks(a.id);
+      for (const t of tracks?.data ?? []) noteAlbum(originals, t, albumMeta(a));
+    });
     return dedupe(
-      (res?.data ?? []).filter((t) => !isVariant(t.title)).map((t) => toCatalog(t)),
+      (res?.data ?? [])
+        .filter((t) => !isVariant(t.title))
+        .map((t) => withOriginalAlbum(toCatalog(t), originals)),
     );
   }
 }
-export const getTopTracks = unstable_cache(buildTopTracks, ["deezer-top-v1"], {
+export const getTopTracks = unstable_cache(buildTopTracks, ["deezer-top-v2"], {
   revalidate: DAY,
 });
 
@@ -228,34 +374,24 @@ export async function buildFullCatalog(
   artistName: string,
 ): Promise<CatalogTrack[]> {
   {
-    const albums: RawAlbum[] = [];
-    for (let index = 0; index < 500; index += 100) {
-      const page = await dz<{ data: RawAlbum[]; next?: string }>(
-        `/artist/${artistId}/albums?limit=100&index=${index}`,
-      );
-      if (!page) throw new CatalogUnavailableError(`albums for ${artistId}`);
-      albums.push(...page.data);
-      if (!page.next) break;
-    }
+    const albums = await fetchAlbums(artistId);
+    if (!albums) throw new CatalogUnavailableError(`albums for ${artistId}`);
     let failedAlbums = 0;
+    const originals: OriginalAlbums = new Map();
 
     const own = (
       await pool(
         albums.filter((a) => a.record_type !== "compile"),
         2,
         async (a) => {
-          const res = await dz<{ data: RawTrack[] }>(`/album/${a.id}/tracks?limit=100`);
+          const res = await fetchAlbumTracks(a.id);
           if (!res) failedAlbums++;
-          const meta = {
-            title: a.title,
-            art: a.cover_xl ?? a.cover_big ?? null,
-            releaseDate: a.release_date ?? null,
-          };
-          return (res?.data ?? [])
-            .filter(
-              (t) => t.artist.id === artistId || titleCredits(t.title, artistName),
-            )
-            .map((t) => ({ track: toCatalog(t, meta), type: a.record_type }));
+          const meta = albumMeta(a);
+          const tracks = (res?.data ?? []).filter(
+            (t) => t.artist.id === artistId || titleCredits(t.title, artistName),
+          );
+          for (const t of tracks) noteAlbum(originals, t, meta);
+          return tracks.map((t) => ({ track: toCatalog(t, meta), type: a.record_type }));
         },
         250, // 2 workers × 250ms gap ≈ 6 req/s, under Deezer's 10/s
       )
@@ -280,26 +416,24 @@ export async function buildFullCatalog(
       .filter((t) => t.artist.id !== artistId && titleCredits(t.title, artistName))
       .map((t) => toCatalog(t));
 
-    // Prefer album versions over singles/EPs when the same song is on both.
-    const typeRank: Record<string, number> = { album: 0, ep: 1, single: 2 };
-    own.sort((a, b) => (typeRank[a.type] ?? 3) - (typeRank[b.type] ?? 3));
-
+    // One entry per song (the most popular recording), credited to the
+    // album that recording first appeared on.
     return dedupe(
-      [...top, ...own.map((o) => o.track), ...features].filter(
-        (t) => !isVariant(t.title),
-      ),
+      [...top, ...own.map((o) => o.track), ...features]
+        .filter((t) => !isVariant(t.title))
+        .map((t) => withOriginalAlbum(t, originals)),
     );
   }
 }
 export const getFullCatalog = unstable_cache(
   buildFullCatalog,
-  ["deezer-full-v1"],
+  ["deezer-full-v2"],
   { revalidate: DAY },
 );
 
 // One entry per song. Same-song duplicates (album vs single, "(Taylor's
 // Version)" vs original, clean vs explicit) collapse to the most popular
-// version, keeping the first-seen album info when popularity ties.
+// version. Album credits are settled before this (withOriginalAlbum).
 function dedupe(tracks: CatalogTrack[], byPopularity = true): CatalogTrack[] {
   const byKey = new Map<string, CatalogTrack>();
   for (const t of tracks) {
@@ -311,7 +445,7 @@ function dedupe(tracks: CatalogTrack[], byPopularity = true): CatalogTrack[] {
     if (!prev) {
       byKey.set(key, t);
     } else if (t.popularity > prev.popularity) {
-      byKey.set(key, { ...t, album: prev.album ?? t.album });
+      byKey.set(key, t);
     }
   }
   const out = [...byKey.values()];
