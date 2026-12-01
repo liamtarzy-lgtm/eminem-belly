@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getCurrentUserId } from "@/lib/session";
+import { getCurrentUserId, getOrCreateViewerId, requireAccountId } from "@/lib/session";
 import {
   getDeezerArtist,
   getDeezerTrack,
@@ -509,7 +509,8 @@ export async function tooToughChoice(
 
 // ─── Saved songs ───────────────────────────────────────────────────────
 export async function toggleSaved(songId: number): Promise<{ saved: boolean }> {
-  const userId = await getCurrentUserId();
+  // Saving needs an account — guests get sent to sign in.
+  const userId = await requireAccountId();
   const existing = await db
     .select({ id: schema.savedSongs.id })
     .from(schema.savedSongs)
@@ -759,7 +760,6 @@ export async function searchSongs(query: string): Promise<SearchResult[]> {
 // ── Artists & lists ─────────────────────────────────────────────────────
 
 export async function searchArtistsAction(query: string): Promise<DeezerArtist[]> {
-  await getCurrentUserId();
   return searchArtists(query);
 }
 
@@ -779,9 +779,10 @@ async function setListCookie(key: ListKey) {
 
 /** Start ranking an artist: saves the artist + user↔artist join, switches to it. */
 export async function selectArtist(deezerArtistId: number): Promise<void> {
-  const userId = await getCurrentUserId();
   const a = await getDeezerArtist(deezerArtistId);
   if (!a) throw new Error("Artist not found");
+  // First pick for a new visitor starts their guest session.
+  const userId = await getOrCreateViewerId();
 
   const [row] = await db
     .insert(schema.artists)
@@ -802,9 +803,9 @@ export async function selectArtist(deezerArtistId: number): Promise<void> {
 
 /** Switch to a list: an existing artist's list, or All. */
 export async function selectList(rawKey: string): Promise<void> {
-  const userId = await getCurrentUserId();
   const key = parseListKey(rawKey);
   if (!key) return;
+  const userId = await getOrCreateViewerId();
   const artistId = artistIdOf(key);
   if (artistId !== null) {
     const exists = await db
@@ -817,6 +818,14 @@ export async function selectList(rawKey: string): Promise<void> {
   }
   await setListCookie(key);
   safeRevalidate("/", "/list");
+}
+
+/** Landing / artist pages: pick an artist and go straight to the first matchup. */
+export async function selectArtistForm(formData: FormData): Promise<void> {
+  const id = Number(formData.get("deezerArtistId"));
+  if (!Number.isInteger(id) || id <= 0) redirect("/");
+  await selectArtist(id);
+  redirect("/");
 }
 
 // ── Page entry points ──────────────────────────────────────────────────

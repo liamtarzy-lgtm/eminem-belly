@@ -6,7 +6,7 @@ import { HeaderUser } from "./_components/HeaderUser";
 import { HeaderNav } from "./_components/HeaderNav";
 import { NowPlaying } from "./_components/NowPlaying";
 import { ListSwitcher } from "./_components/ListSwitcher";
-import { HideOnShare } from "./_components/HideOnShare";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -19,15 +19,44 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const baseUrl =
-  process.env.NEXT_PUBLIC_BASE_URL ??
-  (process.env.VERCEL_ENV === "production" ? "https://songranker.com" : undefined) ??
-  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
+const title = "Song Ranker — Rank Any Artist's Songs, Head to Head";
+const description =
+  "Pick an artist, choose between two songs at a time, and get your definitive ranking of their whole catalog. Free song ranker with tier lists, shareable top 10s and music games.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(baseUrl),
-  title: "Song Ranker — rank Eminem's catalog",
-  description: "Rank Eminem's discography by pairwise comparison.",
+  metadataBase: new URL(SITE_URL),
+  title: { default: title, template: `%s | ${SITE_NAME}` },
+  description,
+  applicationName: SITE_NAME,
+  keywords: [
+    "song ranker",
+    "rank songs",
+    "music ranker",
+    "song ranking",
+    "album ranker",
+    "song tier list",
+    "rank artist songs",
+  ],
+  // Fully public: every search engine may index and follow.
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title,
+    description,
+    url: "/",
+  },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export const viewport = {
@@ -57,14 +86,7 @@ export default function RootLayout({
             <HeaderNav />
             <HeaderUser />
           </div>
-          <HideOnShare>
-            <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-4 pb-2.5 sm:px-6">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-(--muted)">
-                ranking
-              </span>
-              <ListSwitcher />
-            </div>
-          </HideOnShare>
+          <ListSwitcher />
         </header>
         <main className="flex flex-1 flex-col">{children}</main>
         <NowPlaying />

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { preload } from "react-dom";
 import {
@@ -9,22 +10,30 @@ import {
   undoLastForm,
   hasUndoTarget,
 } from "@/lib/ranking/actions";
-import { getCurrentUserId } from "@/lib/session";
-import { getSavedSongIds } from "@/lib/ranking/queries";
-import { getCurrentList, type ListInfo } from "@/lib/lists";
+import { getViewer } from "@/lib/session";
+import { getRankingCount, getSavedSongIds } from "@/lib/ranking/queries";
+import { getCurrentList, getUserArtists, type ListInfo } from "@/lib/lists";
 import { upcomingArt } from "@/lib/ranking/candidates";
 import { SongImage } from "./_components/SongImage";
 import { PlayPreview } from "./_components/PlayPreview";
 import { SaveButton } from "./_components/SaveButton";
 import { SearchAddSong } from "./_components/SearchAddSong";
+import { Landing } from "./_components/Landing";
+import { ListAvatar } from "./_components/ListAvatar";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default async function HomePage() {
-  const [stepResult, userId, list] = await Promise.all([
+  // New visitors pick an artist first; the first matchup follows right away.
+  const viewer = await getViewer();
+  if (!viewer) return <Landing />;
+  const { userId, isGuest } = viewer;
+
+  const [stepResult, list] = await Promise.all([
     getOrStartNextStep().then(
       (step) => ({ ok: true as const, step }),
       () => ({ ok: false as const, step: null }),
     ),
-    getCurrentUserId(),
     getCurrentList(),
   ]);
   const step = stepResult.step;
@@ -48,10 +57,16 @@ export default async function HomePage() {
       </div>
     );
   }
-  const [canUndo, savedIds, nextArt] = await Promise.all([
+  const [canUndo, savedIds, nextArt, guestRanked, chipPictures] = await Promise.all([
     hasUndoTarget(list.key),
     getSavedSongIds(userId),
     step ? upcomingArt(userId, list, [step.target, step.opponent]) : Promise.resolve([]),
+    isGuest ? getRankingCount(userId, list.key) : Promise.resolve(0),
+    list.kind === "all"
+      ? getUserArtists(userId).then((as) =>
+          as.map((a) => a.pictureUrl).filter((p): p is string => !!p),
+        )
+      : Promise.resolve(list.artist.pictureUrl ? [list.artist.pictureUrl] : []),
   ]);
   // Eager-load the next few songs' covers so the next matchup paints instantly.
   for (const url of nextArt) preload(url, { as: "image" });
@@ -85,7 +100,8 @@ export default async function HomePage() {
           You&apos;ve ranked everything.
         </h1>
         <p className="text-(--muted)">
-          {list.label} legend status confirmed. Check your final list.
+          {list.label} legend status confirmed.{" "}
+          {isGuest ? "Sign in to save and see your final list." : "Check your final list."}
         </p>
         <Link
           href="/list"
@@ -106,7 +122,7 @@ export default async function HomePage() {
       </div>
       <div className="mb-2 flex items-center justify-between gap-3 px-1 sm:mb-4">
         <div className="min-w-0 flex items-center gap-2.5">
-          <ListChip list={list} />
+          <ListChip list={list} pictures={chipPictures} />
           <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
             {isPair ? "first pick" : "placing"}
           </div>
@@ -167,19 +183,33 @@ export default async function HomePage() {
           </button>
         </form>
       </div>
+
+      {isGuest && (
+        <Link
+          href="/sign-in?from=%2Flist"
+          className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-(--border) bg-(--surface) px-4 py-2.5 text-sm hover:border-(--accent-soft)"
+        >
+          <span className="text-(--muted)">
+            {guestRanked >= 2 ? (
+              <>
+                <span className="font-semibold text-foreground">{guestRanked} songs ranked.</span>{" "}
+                Sign in to save and see your ranking.
+              </>
+            ) : (
+              "Keep picking — sign in any time to save and see your ranking."
+            )}
+          </span>
+          <span className="shrink-0 font-semibold text-(--accent-soft)">sign in →</span>
+        </Link>
+      )}
     </div>
   );
 }
 
-function ListChip({ list }: { list: ListInfo }) {
+function ListChip({ list, pictures }: { list: ListInfo; pictures: string[] }) {
   return (
     <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-(--border) bg-(--surface) py-0.5 pl-0.5 pr-2 text-[11px] font-semibold">
-      {list.kind === "artist" && list.artist.pictureUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={list.artist.pictureUrl} alt="" className="h-4 w-4 rounded-full object-cover" />
-      ) : (
-        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-(--accent) text-[9px] text-white">∀</span>
-      )}
+      <ListAvatar pictures={pictures} label={list.label} collage={list.kind === "all"} size="xs" />
       {list.label}
     </span>
   );

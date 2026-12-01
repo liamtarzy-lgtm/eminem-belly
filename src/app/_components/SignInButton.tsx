@@ -1,0 +1,40 @@
+import { signIn } from "@/auth";
+
+/**
+ * "Continue with Google". After sign-in the visitor passes through /claim,
+ * which moves anything they ranked as a guest onto their account.
+ */
+export function SignInButton({
+  next,
+  label = "Continue with Google",
+  primary = false,
+}: {
+  /** where to land afterwards (path) */
+  next?: string;
+  label?: string;
+  primary?: boolean;
+}) {
+  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+  return (
+    <form
+      action={async () => {
+        "use server";
+        await signIn("google", {
+          redirectTo: safeNext ? `/claim?next=${encodeURIComponent(safeNext)}` : "/claim",
+        });
+      }}
+      className="w-full"
+    >
+      <button
+        type="submit"
+        className={
+          primary
+            ? "w-full rounded-lg bg-(--accent) px-4 py-3 font-semibold text-white hover:bg-(--accent-soft)"
+            : "w-full rounded-lg border border-(--border) bg-(--surface) px-4 py-3 font-medium hover:border-(--accent) hover:bg-(--surface-2)"
+        }
+      >
+        {label}
+      </button>
+    </form>
+  );
+}

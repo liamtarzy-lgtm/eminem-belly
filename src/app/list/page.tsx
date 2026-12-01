@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { getCurrentUserId } from "@/lib/session";
+import { redirect } from "next/navigation";
+import { getViewer } from "@/lib/session";
 import {
   getActiveSession,
   getAlbumRankings,
   getRanking,
+  getRankingCount,
   getSavedSongIds,
   getSavedSongs,
   getStats,
@@ -17,6 +20,12 @@ import { ExportToMusic } from "../_components/ExportToMusic";
 import { TierList } from "../_components/TierList";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
 import { getCurrentList } from "@/lib/lists";
+import { SignInButton } from "../_components/SignInButton";
+
+export const metadata: Metadata = {
+  title: "Your ranking",
+  robots: { index: false, follow: true },
+};
 
 type View = "albums" | "songs" | "tiers" | "saved";
 
@@ -37,7 +46,13 @@ export default async function ListPage({
           : "songs";
   const view: View = requested === "albums" && !hasAlbums ? "songs" : requested;
 
-  const userId = await getCurrentUserId();
+  const viewer = await getViewer();
+  if (!viewer) redirect("/");
+  const userId = viewer.userId;
+  if (viewer.isGuest) {
+    const count = await getRankingCount(userId, list.key);
+    return <SaveGate count={count} label={list.kind === "all" ? "all-artist" : list.label} />;
+  }
   const [ranking, albumRankings, activeSession, stats, savedIds, savedSongs] =
     await Promise.all([
       getRanking(userId, list.key),
@@ -141,6 +156,40 @@ export default async function ListPage({
           <SavedList items={savedSongs} />
         </section>
       )}
+    </div>
+  );
+}
+
+// Guests can rank freely; keeping and viewing the list takes an account.
+function SaveGate({ count, label }: { count: number; label: string }) {
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 px-6 py-12 text-center">
+      <div aria-hidden className="flex w-full flex-col gap-1.5 blur-[5px]">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <div key={n} className="flex items-center gap-3 rounded-xl bg-(--surface) p-2.5">
+            <div className="w-6 text-right font-mono text-sm text-(--muted)">{n}</div>
+            <div className="h-10 w-10 rounded-lg bg-(--surface-2)" />
+            <div className="flex flex-1 flex-col gap-1.5">
+              <div className="h-3 rounded bg-(--surface-2)" style={{ width: `${75 - n * 8}%` }} />
+              <div className="h-2 w-1/4 rounded bg-(--surface-2)" />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          {count > 0 ? `Your ${label} ranking is waiting` : `Start your ${label} ranking`}
+        </h1>
+        <p className="mt-2 text-(--muted)">
+          {count > 0
+            ? `You've ranked ${count} song${count === 1 ? "" : "s"}. Sign in to save your list, see it in full, and share your top 10.`
+            : "Rank a few songs, then sign in to save your list and see it in full."}
+        </p>
+      </div>
+      <SignInButton next="/list" label="Continue with Google to see it" primary />
+      <Link href="/" className="text-sm text-(--muted) hover:text-foreground">
+        ← keep ranking
+      </Link>
     </div>
   );
 }

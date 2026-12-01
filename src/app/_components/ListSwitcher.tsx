@@ -1,34 +1,45 @@
-import { auth } from "@/auth";
+import { getViewer } from "@/lib/session";
 import { getCurrentList, getUserArtists } from "@/lib/lists";
+import { ListBar } from "./ListBar";
 import { ListSwitcherMenu } from "./ListSwitcherMenu";
 
 // Server wrapper: which list you're on + the artists you've picked.
+// Nothing to switch between until a visitor has picked their first artist.
 export async function ListSwitcher() {
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) return null;
+  const viewer = await getViewer();
+  if (!viewer) return null;
   const [current, artists] = await Promise.all([
     getCurrentList(),
-    getUserArtists(userId),
+    getUserArtists(viewer.userId),
   ]);
+  // Always offer the list you're on, even before it's been recorded.
+  const mine = [
+    ...(current.kind === "artist" && !artists.some((a) => a.id === current.artist.id)
+      ? [current.artist]
+      : []),
+    ...artists,
+  ];
+  const allPictures = mine.map((a) => a.pictureUrl).filter((p): p is string => !!p);
   return (
-    <ListSwitcherMenu
-      current={{
-        key: current.key,
-        label: current.label,
-        picture: current.kind === "artist" ? current.artist.pictureUrl : null,
-      }}
-      artists={[
-        // Always offer the list you're on, even before it's been recorded.
-        ...(current.kind === "artist" && !artists.some((a) => a.id === current.artist.id)
-          ? [current.artist]
-          : []),
-        ...artists,
-      ].map((a) => ({
-        key: `a:${a.id}`,
-        label: a.name,
-        picture: a.pictureUrl,
-      }))}
-    />
+    <ListBar>
+      <ListSwitcherMenu
+        current={{
+          key: current.key,
+          label: current.label,
+          pictures:
+            current.kind === "artist"
+              ? current.artist.pictureUrl
+                ? [current.artist.pictureUrl]
+                : []
+              : allPictures,
+        }}
+        artists={mine.map((a) => ({
+          key: `a:${a.id}`,
+          label: a.name,
+          pictures: a.pictureUrl ? [a.pictureUrl] : [],
+        }))}
+        allPictures={allPictures}
+      />
+    </ListBar>
   );
 }

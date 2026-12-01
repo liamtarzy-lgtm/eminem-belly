@@ -28,7 +28,21 @@ export async function ensureSong(t: CatalogTrack): Promise<Song> {
     .from(schema.songs)
     .where(eq(schema.songs.deezerTrackId, t.deezerId))
     .get();
-  if (existing) return existing;
+  if (existing) {
+    // Rows cached before a song was traced back to its original album still
+    // carry the compilation's name/art — refresh them. Hand-curated catalog
+    // rows are left alone.
+    if (
+      existing.catalogArtistId === null &&
+      t.album &&
+      (existing.album !== t.album || existing.artUrl !== t.artUrl)
+    ) {
+      const patch = { album: t.album, artUrl: t.artUrl, releaseDate: t.releaseDate };
+      await db.update(schema.songs).set(patch).where(eq(schema.songs.id, existing.id)).run();
+      return { ...existing, ...patch };
+    }
+    return existing;
+  }
   const [row] = await db
     .insert(schema.songs)
     .values({

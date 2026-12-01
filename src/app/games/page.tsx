@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { getCurrentList } from "@/lib/lists";
 
-export const metadata = { title: "Games — Song Ranker" };
+export const metadata = {
+  title: "Music Games — Guess the Song & Finish the Bar",
+  description:
+    "Free music games: name a song from a two-second clip, or finish the lyric. Play with any artist you rank.",
+  alternates: { canonical: "/games" },
+};
 
 const GAMES_BASE = [
   {
