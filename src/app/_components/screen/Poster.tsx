@@ -8,12 +8,13 @@ export function Poster({
   size = "tile",
 }: {
   item: ScreenTitle;
-  size?: "tile" | "row" | "match";
+  size?: "tile" | "row" | "match" | "option";
 }) {
   const [failed, setFailed] = useState("");
   const dimensions = {
     tile: "w-full rounded-xl",
     row: "w-11 shrink-0 rounded-md",
+    option: "w-7 shrink-0 rounded",
     match: "w-full max-w-[min(13rem,30vh)] rounded-lg",
   };
   return (
@@ -38,6 +39,28 @@ export function Poster({
           {item.title[0]}
         </span>
       )}
+      {size !== "option" && item.id.includes(":s") && (
+        <span
+          aria-hidden
+          className={`absolute rounded bg-black/85 font-bold text-white ${size === "row" ? "bottom-1 left-1 px-1 text-[10px]" : "top-2 left-2 px-2 py-0.5 text-sm"}`}
+        >
+          S{item.id.split(":s")[1]}
+        </span>
+      )}
     </span>
+  );
+}
+
+export function SeasonCredit({ items }: { items: ScreenTitle[] }) {
+  if (!items.some((item) => item.poster?.startsWith("https://static.tvmaze.com/"))) return null;
+  return (
+    <a
+      href="https://www.tvmaze.com/"
+      target="_blank"
+      rel="noreferrer"
+      className="mx-auto mt-2 block w-fit rounded text-[11px] text-neutral-400 hover:underline"
+    >
+      Season art via TVmaze
+    </a>
   );
 }

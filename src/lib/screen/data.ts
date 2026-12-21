@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ScreenKind, ScreenTitle } from "@/lib/screen/types";
+import { baseScreenId, isScreenId } from "./seasons";
 
 const { screenTitles: titles, screenRankings: ranks, users } = schema;
 
@@ -35,6 +36,82 @@ export function clearSingleTies(userId: string) {
   `);
 }
 
+// A person can rank a series or any number of its individual seasons.
+// Exclude the slot being changed when re-ranking or switching seasons.
+export function conflictsWithShow(ids: string[], target: string, replacing = target) {
+  const series = baseScreenId(target);
+  return ids.some(
+    (id) =>
+      id !== replacing &&
+      (id === target || id === series || (target === series && baseScreenId(id) === series)),
+  );
+}
+
+function writeTitleIfCurrent(
+  userId: string,
+  kind: ScreenKind,
+  title: ScreenTitle,
+  expected: (readonly [string, string | null])[],
+  metadata: "refresh" | "preserve",
+) {
+  // A season switch can reuse an older saved poster or genres. Keep an
+  // existing destination intact, but still signal a current list via changes().
+  const updates =
+    metadata === "preserve"
+      ? sql`title = ${titles}.title`
+      : sql`title = excluded.title, year = excluded.year, poster = excluded.poster, genres = excluded.genres`;
+  return db.run(sql`
+    INSERT INTO ${titles} (kind, id, title, year, poster, genres)
+    SELECT ${kind}, ${title.id}, ${title.title}, ${title.year}, ${title.poster}, ${JSON.stringify(title.genres)}
+    WHERE EXISTS (SELECT 1 FROM ${users} WHERE id = ${userId})
+      AND (SELECT json_group_array(json_array(title_id, tie_group)) FROM (
+        SELECT title_id, tie_group FROM ${ranks}
+        WHERE user_id = ${userId} AND kind = ${kind} ORDER BY position
+      )) = ${JSON.stringify(expected)}
+    ON CONFLICT (kind, id) DO UPDATE SET ${updates}
+  `);
+}
+
+function pruneTitle(kind: ScreenKind, id: string) {
+  return db.run(sql`
+    DELETE FROM ${titles} WHERE kind = ${kind} AND id = ${id}
+      AND NOT EXISTS (SELECT 1 FROM ${ranks} WHERE kind = ${kind} AND title_id = ${id})
+  `);
+}
+
+// Switch just this viewer's existing row to its verified season or series.
+// Updating only title_id preserves its original position and tie group.
+export async function replaceShow(
+  userId: string,
+  id: string,
+  title: ScreenTitle,
+  expectedIds: string[],
+  expectedTies: (string | null)[],
+) {
+  if (
+    !isScreenId(id) ||
+    !isScreenId(title.id) ||
+    id === title.id ||
+    baseScreenId(id) !== baseScreenId(title.id) ||
+    expectedIds.length !== expectedTies.length ||
+    !expectedIds.includes(id) ||
+    conflictsWithShow(expectedIds, title.id, id)
+  ) {
+    return false;
+  }
+
+  const expected = expectedIds.map((key, i) => [key, expectedTies[i]] as const);
+  const [, updated] = await db.batch([
+    writeTitleIfCurrent(userId, "shows", title, expected, "preserve"),
+    db.run(sql`
+      UPDATE ${ranks} SET title_id = ${title.id}
+      WHERE changes() = 1 AND user_id = ${userId} AND kind = 'shows' AND title_id = ${id}
+    `),
+    pruneTitle("shows", id),
+  ]);
+  return updated.rowsAffected === 1;
+}
+
 /**
  * Only call when a comparison is complete, with server-verified title data.
  * index is zero-based in the full list with the target removed. Return false
@@ -50,6 +127,8 @@ export async function placeScreenTitle(
   tiedWith?: string,
 ): Promise<boolean> {
   if (expectedTies.length !== expectedIds.length) return false;
+  if (kind === "shows" && conflictsWithShow(expectedIds, title.id)) return false;
+  if (kind === "movies" && baseScreenId(title.id) !== title.id) return false;
   const previous = expectedIds.indexOf(title.id);
   const lastIndex = expectedIds.length - (previous === -1 ? 0 : 1);
   if (!Number.isInteger(index) || index < 0 || index > lastIndex) return false;
@@ -80,16 +159,7 @@ export async function placeScreenTitle(
   // changes() gates subsequent writes on success. As in song ranking, stage
   // the moved interval at negative positions to avoid unique-index collisions.
   const [catalog] = await db.batch([
-    db.run(sql`
-      INSERT INTO ${titles} (kind, id, title, year, poster, genres)
-      SELECT ${kind}, ${title.id}, ${title.title}, ${title.year}, ${title.poster}, ${JSON.stringify(title.genres)}
-      WHERE EXISTS (SELECT 1 FROM ${users} WHERE id = ${userId})
-        AND (SELECT json_group_array(json_array(title_id, tie_group)) FROM (
-          SELECT title_id, tie_group FROM ${ranks} WHERE ${list} ORDER BY position
-        )) = ${JSON.stringify(expected)}
-      ON CONFLICT (kind, id) DO UPDATE SET
-        title = excluded.title, year = excluded.year, poster = excluded.poster, genres = excluded.genres
-    `),
+    writeTitleIfCurrent(userId, kind, title, expected, "refresh"),
     db.run(sql`
       INSERT INTO ${ranks} (user_id, kind, title_id, position, tie_group)
       SELECT ${userId}, ${kind}, ${title.id}, ${-to}, ${tieGroup} WHERE changes() = 1
@@ -128,9 +198,6 @@ export async function removeScreenTitle(userId: string, kind: ScreenKind, id: st
     db.run(sql`DELETE FROM ${ranks} WHERE ${list} AND title_id = ${id}`),
     db.run(sql`UPDATE ${ranks} SET position = -position - 1 WHERE ${list} AND position < 0`),
     clearSingleTies(userId),
-    db.run(sql`
-      DELETE FROM ${titles} WHERE kind = ${kind} AND id = ${id}
-        AND NOT EXISTS (SELECT 1 FROM ${ranks} WHERE kind = ${kind} AND title_id = ${id})
-    `),
+    pruneTitle(kind, id),
   ]);
 }

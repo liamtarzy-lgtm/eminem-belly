@@ -11,6 +11,8 @@ import {
   hasUndoTarget,
 } from "@/lib/ranking/actions";
 import { getViewer } from "@/lib/session";
+import { getFriendRanks, type FriendRanks } from "@/lib/friends/affinity";
+import { FriendRankHint } from "./_components/FriendRankHint";
 import { getRankingCount, getSavedSongIds } from "@/lib/ranking/queries";
 import { getCurrentList, getUserArtists, hasMusicList, type ListInfo } from "@/lib/lists";
 import { upcomingArt } from "@/lib/ranking/candidates";
@@ -57,7 +59,7 @@ export default async function HomePage() {
       </div>
     );
   }
-  const [canUndo, savedIds, nextArt, guestRanked, chipPictures] = await Promise.all([
+  const [canUndo, savedIds, nextArt, guestRanked, chipPictures, friendRanks] = await Promise.all([
     hasUndoTarget(list.key),
     getSavedSongIds(userId),
     step ? upcomingArt(userId, list, [step.target, step.opponent]) : Promise.resolve([]),
@@ -67,6 +69,10 @@ export default async function HomePage() {
           as.map((a) => a.pictureUrl).filter((p): p is string => !!p),
         )
       : Promise.resolve(list.artist.pictureUrl ? [list.artist.pictureUrl] : []),
+    step && !isGuest
+      ? getFriendRanks(userId, list.key, [String(step.target.id), String(step.opponent.id)])
+          .catch((): FriendRanks => ({}))
+      : Promise.resolve<FriendRanks>({}),
   ]);
   // Eager-load the next few songs' covers so the next matchup paints instantly.
   for (const url of nextArt) preload(url, { as: "image" });
@@ -155,6 +161,8 @@ export default async function HomePage() {
           opponentSongId={opponent.id}
           isTarget
           song={target}
+          friends={friendRanks[target.id]}
+          listLabel={list.label}
           isSaved={savedIds.has(target.id)}
         />
         <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
@@ -167,6 +175,8 @@ export default async function HomePage() {
           opponentSongId={opponent.id}
           isTarget={false}
           song={opponent}
+          friends={friendRanks[opponent.id]}
+          listLabel={list.label}
           isSaved={savedIds.has(opponent.id)}
         />
       </div>
@@ -250,12 +260,16 @@ function ChoiceCard({
   opponentSongId,
   isTarget,
   song,
+  friends,
+  listLabel,
   isSaved,
 }: {
   sessionId: number;
   opponentSongId: number;
   isTarget: boolean;
   song: SongLike;
+  friends?: FriendRanks[string];
+  listLabel: string;
   isSaved: boolean;
 }) {
   // Refreshing target = abandon current insertion + start a new one with a
@@ -264,7 +278,7 @@ function ChoiceCard({
   const refreshAction = isTarget ? abandonAndNext : skipOpponentForm;
 
   return (
-    <div className="relative flex">
+    <div className="relative flex min-w-0">
       {/* Top-left: refresh icon — swap THIS card */}
       <form action={refreshAction} className="absolute left-3 top-3 z-10 sm:left-4 sm:top-4">
         <input type="hidden" name="sessionId" value={sessionId} />
@@ -309,7 +323,7 @@ function ChoiceCard({
         />
         <button
           type="submit"
-          className="group relative flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-3 text-center transition active:scale-[0.985] hover:border-(--accent) hover:bg-(--surface-2) hover:shadow-2xl hover:shadow-(--accent)/15 sm:gap-5 sm:p-8 sm:min-h-[55vh]"
+          className={`group relative flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-3 text-center transition active:scale-[0.985] hover:border-(--accent) hover:bg-(--surface-2) hover:shadow-2xl hover:shadow-(--accent)/15 sm:gap-5 sm:p-8 sm:min-h-[55vh] ${friends?.length ? "pb-10 sm:pb-14" : ""}`}
         >
           <div className="absolute inset-x-0 top-0 h-1 origin-left scale-x-0 bg-(--accent) transition-transform duration-300 group-hover:scale-x-100" />
           <SongImage song={song} size="lg" />
@@ -328,6 +342,11 @@ function ChoiceCard({
           </div>
         </button>
       </form>
+      {!!friends?.length && (
+        <div className="absolute bottom-1 left-1/2 max-w-[90%] -translate-x-1/2 sm:bottom-3">
+          <FriendRankHint entries={friends} title={song.title} scope={listLabel} />
+        </div>
+      )}
     </div>
   );
 }

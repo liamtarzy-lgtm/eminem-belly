@@ -4,9 +4,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { getViewerRanks } from "@/lib/friends/comparison";
 import { parseRequestRef } from "@/lib/friends/invitation";
 import { screenSharePath, validScreenShare } from "@/lib/friends/screen-share";
 import { getScreenRanking } from "@/lib/screen/data";
+import { getViewer } from "@/lib/session";
 import { SITE_NAME } from "@/lib/site";
 import { TitleList } from "../../../../_components/screen/TitleList";
 import { FriendRequest } from "../../FriendRequest";
@@ -29,7 +31,7 @@ const sharedRanking = cache(async (userId: string, kind: string, signature: stri
   if (!user) notFound();
   const name = user.name || "Someone";
   const title = `${name}’s ${kind === "shows" ? "TV show" : "movie"} ranking`;
-  return { name, title, items, href: screenSharePath(userId, kind) };
+  return { name, title, items, kind, href: screenSharePath(userId, kind) };
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -52,8 +54,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ScreenSharePage({ params, searchParams }: Props) {
-  const { userId, kind, signature } = await params;
-  const { name, title, items, href } = await sharedRanking(userId, kind, signature);
+  const { userId, kind: rawKind, signature } = await params;
+  const { name, title, items, href, kind } = await sharedRanking(userId, rawKind, signature);
+  const viewerRanks = items.length ? await getViewerRanks(await getViewer(), userId, kind) : null;
   const requestRef = parseRequestRef((await searchParams).request);
   const label = kind === "shows" ? "TV show" : "movie";
   return (
@@ -77,7 +80,7 @@ export default async function ScreenSharePage({ params, searchParams }: Props) {
         requestHref={requestRef ? `${href}?request=${requestRef}` : href}
       />
       {items.length ? (
-        <TitleList items={items} />
+        <TitleList items={items} viewerRanks={viewerRanks} />
       ) : (
         <p className="text-center text-sm text-neutral-400">This list is empty.</p>
       )}

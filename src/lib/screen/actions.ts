@@ -4,23 +4,47 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getOrCreateViewerId, getViewer } from "@/lib/session";
 import { lookupTitle } from "./catalog";
-import { getScreenRanking, placeScreenTitle, removeScreenTitle } from "./data";
-import { inGenre, placement } from "./placement";
-import { SCREEN_GENRES } from "./types";
+import {
+  conflictsWithShow,
+  getScreenRanking,
+  placeScreenTitle,
+  removeScreenTitle,
+  replaceShow,
+} from "./data";
+import { inGenre, placement, withScreenRanks } from "./placement";
+import { baseScreenId, isScreenId, seasonOptions } from "./seasons";
+import { SCREEN_GENRES, type ScreenTitle } from "./types";
+
+const screenId = z.string().refine(isScreenId);
 
 const target = z.object({
   kind: z.enum(["shows", "movies"]),
-  id: z.string().regex(/^tt\d{7,10}$/),
+  id: screenId,
   accountId: z.string().nullable(),
 });
 
 const changedAccount = { error: "Your account changed. Refresh before editing this ranking." };
+const changedList = { error: "Your list changed. Please try again." };
+
+const snapshot = z.object({
+  expectedIds: z.array(screenId),
+  expectedTies: z.array(z.uuid().nullable()),
+});
+
+function matchesList(ranking: ScreenTitle[], { expectedIds, expectedTies }: z.infer<typeof snapshot>) {
+  return (
+    ranking.length === expectedIds.length &&
+    ranking.length === expectedTies.length &&
+    ranking.every(
+      (item, i) => item.id === expectedIds[i] && (item.tieGroup ?? null) === expectedTies[i],
+    )
+  );
+}
 
 const decision = target.extend({
+  ...snapshot.shape,
   genre: z.enum(SCREEN_GENRES).nullable(),
   choices: z.array(z.union([z.boolean(), z.literal("tie")])).max(32),
-  expectedIds: z.array(target.shape.id),
-  expectedTies: z.array(z.uuid().nullable()),
 });
 
 export async function rankTitle(
@@ -32,13 +56,13 @@ export async function rankTitle(
   const viewer = await getViewer();
   if ((viewer && !viewer.isGuest ? viewer.userId : null) !== accountId) return changedAccount;
   const ranking = viewer ? await getScreenRanking(viewer.userId, kind) : [];
-  if (
-    ranking.length !== expectedIds.length ||
-    ranking.length !== expectedTies.length ||
-    ranking.some((item, i) => item.id !== expectedIds[i] || item.tieGroup !== expectedTies[i])
-  ) {
+  if (!matchesList(ranking, parsed.data)) {
     revalidatePath(`/${kind}`);
     return { error: "Your list changed. Pick the title again to use the latest order." };
+  }
+  if (kind === "movies" && baseScreenId(id) !== id) return { error: "Invalid movie." };
+  if (kind === "shows" && conflictsWithShow(expectedIds, id)) {
+    return { error: "You already ranked this show. Edit it in your list to change seasons." };
   }
   let result;
   try {
@@ -51,7 +75,7 @@ export async function rankTitle(
   // Never persist client-supplied metadata. Re-ranking works even when the
   // external catalog is unavailable. Browsing never creates a guest account.
   const title = ranking.find((item) => item.id === id) ?? (await lookupTitle(kind, id));
-  if (!title || !inGenre(title, genre)) {
+  if (!title || title.id !== id || !inGenre(title, genre)) {
     return { error: "Couldn’t verify that title. Try again or search in All genres." };
   }
   const userId = await getOrCreateViewerId();
@@ -65,13 +89,53 @@ export async function rankTitle(
     result.tiedWith,
   );
   revalidatePath(`/${kind}`);
-  return saved
-    ? { rank: result.rank, tied: !!result.tiedWith }
-    : { error: "Your list changed. Please try again." };
+  return saved ? { rank: result.rank, tied: !!result.tiedWith } : changedList;
+}
+
+const seasonChange = target.omit({ kind: true }).extend({
+  ...snapshot.shape,
+  seasonId: screenId,
+});
+
+export async function changeSeason(
+  input: z.infer<typeof seasonChange>,
+): Promise<{ rank: number } | { error: string }> {
+  const parsed = seasonChange.safeParse(input);
+  if (!parsed.success) return { error: "Please select a season again." };
+  const { accountId, id, seasonId, expectedIds, expectedTies } = parsed.data;
+  const viewer = await getViewer();
+  if (!viewer || (viewer.isGuest ? null : viewer.userId) !== accountId) return changedAccount;
+  if (id === seasonId || baseScreenId(id) !== baseScreenId(seasonId)) {
+    return { error: "Choose a different season of the same show." };
+  }
+  const ranking = await getScreenRanking(viewer.userId, "shows");
+  const index = expectedIds.indexOf(id);
+  if (index < 0 || !matchesList(ranking, parsed.data)) {
+    revalidatePath("/shows");
+    return changedList;
+  }
+  if (conflictsWithShow(expectedIds, seasonId, id)) {
+    return {
+      error:
+        seasonId === baseScreenId(id)
+          ? "Remove the other seasons of this show before switching to the whole series."
+          : "You already ranked that season.",
+    };
+  }
+  // A saved show and the server's anthology guide are sufficient to change
+  // seasons, even when the external title catalog is unavailable.
+  const title = seasonOptions(ranking[index]).find((item) => item.id === seasonId);
+  if (!title) return { error: "That season is unavailable." };
+  const saved = await replaceShow(viewer.userId, id, title, expectedIds, expectedTies);
+  revalidatePath("/shows");
+  return saved ? { rank: withScreenRanks(ranking)[index].rank } : changedList;
 }
 
 export async function removeTitle(input: z.infer<typeof target>) {
-  const { kind, id, accountId } = target.parse(input);
+  const parsed = target.safeParse(input);
+  if (!parsed.success) return { error: "Invalid title." };
+  const { kind, id, accountId } = parsed.data;
+  if (kind === "movies" && baseScreenId(id) !== id) return { error: "Invalid movie." };
   const viewer = await getViewer();
   if (!viewer || (viewer.isGuest ? null : viewer.userId) !== accountId) return changedAccount;
   await removeScreenTitle(viewer.userId, kind, id);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
 import type { ScreenKind, ScreenTitle } from "@/lib/screen/types";
 
 // Mounted on demand and keyed by title. Switching or closing the comparison
@@ -13,7 +14,7 @@ export function ScreenPreview({ kind, item }: { kind: ScreenKind; item: ScreenTi
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ kind, id: item.id });
+    const params = new URLSearchParams({ kind, id: baseScreenId(item.id) });
     fetch(`/api/screen/trailer?${params}`, { signal: controller.signal })
       .then(async (res) => (res.ok ? (await res.json()).videoId : null))
       .then((id: unknown) => {
@@ -48,7 +49,7 @@ export function ScreenPreview({ kind, item }: { kind: ScreenKind; item: ScreenTi
       <div className="mt-2 flex items-center justify-between gap-2 text-xs text-neutral-400">
         <span className="truncate">
           {video && "30s · "}
-          {item.title}
+          {item.id.includes(":s") ? `${anthologyFor(item.id)?.name} series` : item.title}
         </span>
         <a
           href={`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`}

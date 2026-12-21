@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { FriendRanks } from "@/lib/friends/affinity";
 import type { ScreenChoice, ScreenKind, ScreenTitle } from "@/lib/screen/types";
-import { Poster } from "./Poster";
+import { FriendRankHint } from "../FriendRankHint";
+import { Poster, SeasonCredit } from "./Poster";
 import { ScreenPreview } from "./ScreenPreview";
 
 type Props = {
   kind: ScreenKind;
+  signedIn: boolean;
   target: ScreenTitle;
   opponent: ScreenTitle;
   current: number;
@@ -19,6 +22,7 @@ type Props = {
 
 export function ScreenMatch({
   kind,
+  signedIn,
   target,
   opponent,
   current,
@@ -30,6 +34,27 @@ export function ScreenMatch({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [preview, setPreview] = useState<ScreenTitle | null>(null);
+  const [hints, setHints] = useState<{ query: string; ranks: FriendRanks }>();
+  const query = new URLSearchParams([
+    ["kind", kind],
+    ["id", target.id],
+    ["id", opponent.id],
+  ]).toString();
+  const ranks = signedIn && hints?.query === query ? hints.ranks : undefined;
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const controller = new AbortController();
+    fetch(`/api/friends/ranks?${query}`, { signal: controller.signal, cache: "no-store" })
+      .then(async (res) => (res.ok ? res.json() : {}))
+      .then((ranks: FriendRanks) => {
+        if (!controller.signal.aborted) setHints({ query, ranks });
+      })
+      .catch(() => {
+        /* Optional hints must never interrupt a matchup. */
+      });
+    return () => controller.abort();
+  }, [signedIn, query]);
 
   useEffect(() => {
     const el = dialog.current!;
@@ -68,7 +93,7 @@ export function ScreenMatch({
         {[target, opponent].map((item) => {
           const active = preview?.id === item.id;
           return (
-            <div key={item.id} className="flex min-w-0 flex-col items-center gap-2">
+            <div key={item.id} className="flex min-w-0 flex-col items-center">
               <button
                 type="button"
                 disabled={pending}
@@ -84,6 +109,15 @@ export function ScreenMatch({
                 </span>
                 {item.year && <span className="mt-1 text-xs text-neutral-400">{item.year}</span>}
               </button>
+              {ranks?.[target.id]?.length || ranks?.[opponent.id]?.length ? (
+                <div className="flex h-8 w-full justify-center">
+                  <FriendRankHint
+                    title={item.title}
+                    scope={kind === "shows" ? "All TV shows" : "All movies"}
+                    entries={ranks[item.id]}
+                  />
+                </div>
+              ) : null}
               <button
                 type="button"
                 aria-label={`${active ? "Close preview for" : "Play preview for"} ${item.title}`}
@@ -95,7 +129,7 @@ export function ScreenMatch({
                 <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
                   <path d={active ? "M2 2h12v12H2z" : "M3 1L15 8L3 15z"} />
                 </svg>
-                {active ? "Close" : "Preview"}
+                {active ? "Close" : item.id.includes(":s") ? "Series preview" : "Preview"}
               </button>
             </div>
           );
@@ -142,6 +176,7 @@ export function ScreenMatch({
           Cancel
         </button>
       </div>
+      <SeasonCredit items={[target, opponent]} />
     </dialog>
   );
 }

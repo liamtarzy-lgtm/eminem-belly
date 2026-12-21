@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { clearSingleTies } from "@/lib/screen/data";
 
 const { rankings, comparisons, insertionSessions, userArtists, savedSongs, users } = schema;
-const { screenRankings } = schema;
+const { screenRankings, screenTitles } = schema;
 
 /**
  * Move a guest's rankings onto the account they just signed in with.
@@ -73,6 +73,10 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
       .onConflictDoNothing()
       .run();
   }
+  const guestShows = await db
+    .select({ id: screenRankings.titleId })
+    .from(screenRankings)
+    .where(and(eq(screenRankings.userId, guestId), eq(screenRankings.kind, "shows")));
   await db.batch([
     // Keep the account's order, then append new guest titles in guest order
     // independently for shows and movies. Merge and clean up in one transaction.
@@ -88,11 +92,25 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
       ) AS account ON account.kind = guest.kind
       WHERE guest.user_id = ${guestId} AND NOT EXISTS (
         SELECT 1 FROM ${screenRankings} AS mine
-        WHERE mine.user_id = ${userId} AND mine.kind = guest.kind AND mine.title_id = guest.title_id
+        WHERE mine.user_id = ${userId} AND mine.kind = guest.kind AND (
+          mine.title_id = guest.title_id OR
+          (guest.kind = 'shows' AND (
+            mine.title_id GLOB (guest.title_id || ':s*') OR
+            guest.title_id GLOB (mine.title_id || ':s*')
+          ))
+        )
       )
     `),
     clearSingleTies(userId),
     db.delete(screenRankings).where(eq(screenRankings.userId, guestId)),
+    // A whole show on the account takes precedence over a guest season
+    // (and vice versa). Only prune guest titles that no one ranks anymore.
+    ...(guestShows.length ? [db.run(sql`
+      DELETE FROM ${screenTitles} WHERE kind = 'shows'
+        AND id IN (SELECT value FROM json_each(${JSON.stringify(guestShows.map((show) => show.id))}))
+        AND NOT EXISTS (SELECT 1 FROM ${screenRankings}
+          WHERE kind = 'shows' AND title_id = ${screenTitles}.id)
+    `)] : []),
     // Whatever didn't move goes away with the guest.
     db.delete(rankings).where(eq(rankings.userId, guestId)),
     db.delete(comparisons).where(eq(comparisons.userId, guestId)),

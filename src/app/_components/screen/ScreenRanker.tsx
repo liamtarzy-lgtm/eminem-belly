@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { rankTitle, removeTitle } from "@/lib/screen/actions";
+import { changeSeason, rankTitle, removeTitle } from "@/lib/screen/actions";
+import { anthologyFor } from "@/lib/screen/seasons";
 import { inGenre, placement } from "@/lib/screen/placement";
 import {
   SCREEN_GENRES,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/screen/types";
 import { ShareLinkButton } from "../ShareLinkButton";
 import { ScreenMatch } from "./ScreenMatch";
+import { SeasonPicker } from "./SeasonPicker";
 import { TitleList } from "./TitleList";
 import { TitlePicker } from "./TitlePicker";
 
@@ -36,11 +38,35 @@ export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking,
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState("");
+  const [seasonPicker, setSeasonPicker] = useState<ScreenTitle | null>(null);
   const items = ranking.filter((item) => inGenre(item, genre));
   const label = kind === "shows" ? "TV shows" : "movies";
   const step = target && placement(ranking, genre, target.id, choices);
   const opponent = step?.opponent;
   const listUrl = screenPath(kind, genre, true);
+
+  function pickSeason(item: ScreenTitle, replaceId?: string) {
+    setSeasonPicker(null);
+    if (!replaceId) return choose(item, []);
+    setEditing("");
+    setError("");
+    setNote("");
+    start(async () => {
+      try {
+        const result = await changeSeason({
+          id: replaceId,
+          seasonId: item.id,
+          accountId,
+          expectedIds: ranking.map((row) => row.id),
+          expectedTies: ranking.map((row) => row.tieGroup ?? null),
+        });
+        if ("error" in result) setError(result.error);
+        else setNote(`#${result.rank} · ${item.title}`);
+      } catch {
+        setError("Couldn’t update this show. Please try again.");
+      }
+    });
+  }
 
   function choose(item: ScreenTitle, answers: ScreenChoice[]) {
     setEditing("");
@@ -181,6 +207,15 @@ export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking,
               edit={(item) =>
                 editing === item.id ? (
                   <div className="flex flex-col gap-1 text-right text-xs font-medium">
+                    {kind === "shows" && anthologyFor(item.id) && (
+                      <button
+                        type="button"
+                        className="p-1 whitespace-nowrap hover:underline"
+                        onClick={() => setSeasonPicker(item)}
+                      >
+                        {item.id.includes(":s") ? "Change season" : "Pick a season"}
+                      </button>
+                    )}
                     {items.length > 1 && (
                       <button
                         type="button"
@@ -239,14 +274,26 @@ export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking,
           genre={genre}
           picks={picks}
           ranking={ranking}
-          onPick={(item) => choose(item, [])}
+          onPick={(item) =>
+            kind === "shows" && anthologyFor(item.id) ? setSeasonPicker(item) : choose(item, [])
+          }
           disabled={pending}
         />
       )}
 
+      {seasonPicker && (
+        <SeasonPicker
+          item={seasonPicker}
+          ranking={ranking}
+          edit={list}
+          onPick={pickSeason}
+          onCancel={() => setSeasonPicker(null)}
+        />
+      )}
       {target && opponent && (
         <ScreenMatch
           kind={kind}
+          signedIn={!!accountId}
           target={target}
           opponent={opponent}
           current={choices.length + 1}

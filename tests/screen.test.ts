@@ -23,7 +23,9 @@ test("TV and movie rankings", async (t) => {
   delete process.env.TURSO_AUTH_TOKEN;
   const { db, schema } = await import("@/db");
   const { users, screenTitles, screenRankings } = schema;
-  const { getScreenRanking, placeScreenTitle, removeScreenTitle } = await import("@/lib/screen/data");
+  const { getScreenRanking, placeScreenTitle, removeScreenTitle, replaceShow } = await import(
+    "@/lib/screen/data"
+  );
   const { claimGuest } = await import("@/lib/guest");
   t.after(() => db.$client.close());
   const ddl = await generateSQLiteMigration(
@@ -69,6 +71,17 @@ test("TV and movie rankings", async (t) => {
 
   async function display(userId: string, kind: ScreenKind) {
     return withScreenRanks(await getScreenRanking(userId, kind)).map((item) => item.rank);
+  }
+
+  async function change(userId: string, id: string, next: string) {
+    const list = await getScreenRanking(userId, "shows");
+    return replaceShow(
+      userId,
+      id,
+      title(next),
+      list.map((item) => item.id),
+      list.map((item) => item.tieGroup ?? null),
+    );
   }
 
   await t.test("reads and invalid or stale placements cannot populate the catalog", async () => {
@@ -117,6 +130,111 @@ test("TV and movie rankings", async (t) => {
     await order("a", "movies", [id, other]);
     assert.equal((await db.select().from(screenTitles)).length, 2);
   });
+
+  const series = "tt5673782";
+  const first = `${series}:s1`;
+  const second = `${series}:s2`;
+
+  await t.test("switching to a season preserves the existing shared season metadata", async () => {
+    const existing = { ...title(first), title: "Genius · Season 1 · Einstein", year: 2017 };
+    assert(await placeScreenTitle("b", "shows", existing, 0, []));
+    assert(await put("a", "shows", series, 0));
+    assert(await change("a", series, first));
+    assert.deepEqual(await getScreenRanking("a", "shows"), [existing]);
+    assert.deepEqual(await getScreenRanking("b", "shows"), [existing]);
+    assert.equal((await db.select().from(screenTitles)).length, 1);
+  });
+
+  await t.test(
+    "changing a series preserves its position and tie without editing other lists",
+    async () => {
+      assert(await put("a", "shows", "tt0903747", 0));
+      assert(await put("a", "shows", series, 1, "tt0903747"));
+      assert(await put("a", "shows", "tt0386676", 2));
+      assert(await put("a", "movies", series, 0));
+      assert(await put("b", "shows", series, 0));
+      const original = await getScreenRanking("a", "shows");
+      assert(await change("a", series, first));
+      await order("a", "shows", ["tt0903747", first, "tt0386676"]);
+      assert.deepEqual(await display("a", "shows"), [1, 1, 3]);
+      assert.equal((await getScreenRanking("a", "shows"))[1].tieGroup, original[1].tieGroup);
+      assert.deepEqual(await getScreenRanking("b", "shows"), [title(series)]);
+      assert.deepEqual(await getScreenRanking("a", "movies"), [title(series)]);
+      assert(await change("a", first, second));
+      assert(await change("a", second, series));
+      assert.deepEqual(await getScreenRanking("a", "shows"), original);
+      assert.equal((await db.select().from(screenTitles)).length, 4);
+    },
+  );
+
+  await t.test("distinct seasons coexist but cannot overwrite each other or the series", async () => {
+    assert(await put("a", "shows", series, 0));
+    assert.equal(await put("a", "shows", first, 1), false);
+    assert.equal(await put("a", "movies", first, 0), false);
+    assert.equal(await change("a", series, "tt0903747:s1"), false);
+    assert.equal(await change("a", series, series), false);
+    assert.equal((await db.select().from(screenTitles)).length, 1);
+    assert(await change("a", series, first));
+    assert(await put("a", "shows", second, 0));
+    assert.equal(await put("a", "shows", series, 2), false);
+    assert.equal(await change("a", first, series), false);
+    assert.equal(await change("a", first, second), false);
+    await order("a", "shows", [second, first]);
+    assert.equal((await db.select().from(screenTitles)).length, 2);
+    assert(await put("a", "shows", first, 0));
+    await order("a", "shows", [first, second]);
+    await removeScreenTitle("a", "shows", second);
+    assert(await change("a", first, series));
+    await order("a", "shows", [series]);
+    assert.equal((await db.select().from(screenTitles)).length, 1);
+  });
+
+  await t.test(
+    "a stale season change cannot create a catalog entry or overwrite a newer ranking",
+    async () => {
+      assert(await put("a", "shows", series, 0));
+      assert.equal(await replaceShow("b", series, title(first), [series], [null]), false);
+      assert.equal(await replaceShow("a", series, title(first), [series], ["stale"]), false);
+      assert.equal((await db.select().from(screenTitles)).length, 1);
+      const writes = await Promise.all(
+        [first, second].map((id) => replaceShow("a", series, title(id), [series], [null])),
+      );
+      assert.equal(writes.filter(Boolean).length, 1);
+      await order("a", "shows", [writes[0] ? first : second]);
+      assert.equal((await db.select().from(screenTitles)).length, 1);
+    },
+  );
+
+  await t.test(
+    "a guest can select a season and keep it alongside an account's different season",
+    async () => {
+      assert(await put("a", "shows", second, 0));
+      assert(await put(guest, "shows", series, 0));
+      assert(await change(guest, series, first));
+      await claimGuest(guest, "a");
+      await order("a", "shows", [second, first]);
+      await order(guest, "shows", []);
+    },
+  );
+
+  await t.test(
+    "sign-in preserves the account's series or season and skips incompatible guest picks",
+    async () => {
+      const fargo = "tt2802850";
+      assert(await put("a", "shows", first, 0));
+      assert(await put("a", "shows", fargo, 1));
+      assert(await put(guest, "shows", series, 0));
+      assert(await put(guest, "shows", `${fargo}:s1`, 1));
+      assert(await put(guest, "shows", `${fargo}:s2`, 2));
+      assert(await put(guest, "shows", "tt0903747", 3, `${fargo}:s2`));
+      assert(await put("b", "shows", `${fargo}:s1`, 0));
+      await claimGuest(guest, "a");
+      await order("a", "shows", [first, fargo, "tt0903747"]);
+      await order("b", "shows", [`${fargo}:s1`]);
+      assert((await getScreenRanking("a", "shows")).every((item) => item.tieGroup === null));
+      assert.equal((await db.select().from(screenTitles)).length, 4);
+    },
+  );
 
   await t.test(
     "ties survive reads, grow, and keep the remaining partners together on re-rank and removal",

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
 import { screenPath, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { Poster } from "./Poster";
 
@@ -50,7 +51,7 @@ export function TitlePicker({
 
   const loading = !!query && result?.query !== query;
   const items = query ? result?.items : picks;
-  const placed = new Set(ranking.map((item) => item.id));
+  const placed = new Set(ranking.map((item) => baseScreenId(item.id)));
   const visible = items?.slice(0, limit) ?? [];
 
   return (
@@ -126,12 +127,19 @@ export function TitlePicker({
         <ul className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-5 sm:gap-x-5 sm:gap-y-6">
           {visible.map((item) => {
             const ranked = placed.has(item.id);
+            const anthology = kind === "shows" && anthologyFor(item.id);
             return (
               <li key={item.id}>
                 <button
                   type="button"
-                  disabled={disabled || ranked}
-                  aria-label={ranked ? `${item.title} already ranked` : `Rank ${item.title}`}
+                  disabled={disabled || (ranked && !anthology)}
+                  aria-label={
+                    anthology
+                      ? `Choose a season or the series for ${item.title}`
+                      : ranked
+                        ? `${item.title} already ranked`
+                        : `Rank ${item.title}`
+                  }
                   onClick={() => onPick(item)}
                   className="group block w-full rounded-xl text-left enabled:cursor-pointer focus-visible:outline-(--accent-soft)"
                 >
@@ -147,7 +155,13 @@ export function TitlePicker({
                     {item.title}
                   </span>
                   <span className="mt-0.5 block truncate text-xs text-neutral-400">
-                    {ranked ? "Ranked" : [item.year, item.genres[0]].filter(Boolean).join(" · ")}
+                    {anthology ? (
+                      <span className="font-medium text-neutral-300">{item.year} · Seasons ▾</span>
+                    ) : ranked ? (
+                      "Ranked"
+                    ) : (
+                      [item.year, item.genres[0]].filter(Boolean).join(" · ")
+                    )}
                   </span>
                 </button>
               </li>

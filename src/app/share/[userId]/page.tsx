@@ -6,13 +6,17 @@ import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
 import { getEminemListKey, getListInfo, parseListKey, type ListInfo } from "@/lib/lists";
 import { rankToScore, formatScore, scoreClasses } from "@/lib/score";
 import { parseRequestRef } from "@/lib/friends/invitation";
+import { getViewerRanks } from "@/lib/friends/comparison";
+import { getViewer } from "@/lib/session";
 import { rankingPath } from "@/lib/friends/links";
 import { SongImage } from "../../_components/SongImage";
+import { ViewerRank } from "../../_components/ViewerRank";
 import { FriendRequest } from "./FriendRequest";
 
 export const dynamic = "force-dynamic";
 
 type View = "list" | "tiers";
+type SharedSongs = (ReturnType<typeof withDisplayRanks>[number] & { viewerRank?: number })[];
 
 const TIERS = [
   { letter: "S", minPct: 0.0, maxPct: 0.1, label: "Untouchable", color: "#facc15" },
@@ -110,9 +114,15 @@ export default async function SharePage({
     .get();
   if (!user) notFound();
 
-  const ranking = await getRanking(userId, list.key);
+  const [ranking, viewerRanks] = await Promise.all([
+    getRanking(userId, list.key),
+    getViewer().then((viewer) => getViewerRanks(viewer, userId, list.key)),
+  ]);
   const total = ranking.length;
-  const ranked = withDisplayRanks(ranking);
+  const ranked = withDisplayRanks(ranking).map((item) => ({
+    ...item,
+    viewerRank: viewerRanks?.get(item.song.id),
+  }));
 
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
@@ -214,13 +224,13 @@ function Top10View({
   ranked,
   total,
 }: {
-  ranked: ReturnType<typeof withDisplayRanks>;
+  ranked: SharedSongs;
   total: number;
 }) {
   const top10 = ranked.slice(0, 10);
   return (
     <ol className="flex flex-col gap-2">
-      {top10.map(({ displayRank, song }, idx) => {
+      {top10.map(({ displayRank, song, viewerRank }, idx) => {
         const score = rankToScore(displayRank, total);
         const isTop = idx === 0;
         return (
@@ -251,8 +261,11 @@ function Top10View({
                 )}
               </div>
             </div>
-            <div className="shrink-0 font-mono text-xl font-bold tabular-nums sm:text-2xl">
-              {formatScore(score)}
+            <div className="flex shrink-0 flex-col items-end">
+              <span className="font-mono text-xl font-bold tabular-nums sm:text-2xl">
+                {formatScore(score)}
+              </span>
+              <ViewerRank rank={viewerRank} />
             </div>
           </li>
         );
@@ -265,12 +278,12 @@ function FullView({
   ranked,
   total,
 }: {
-  ranked: ReturnType<typeof withDisplayRanks>;
+  ranked: SharedSongs;
   total: number;
 }) {
   return (
     <ol className="flex flex-col gap-1">
-      {ranked.map(({ displayRank, song }) => {
+      {ranked.map(({ displayRank, song, viewerRank }) => {
         const score = rankToScore(displayRank, total);
         const c = scoreClasses(score);
         return (
@@ -288,10 +301,11 @@ function FullView({
                 {song.primaryArtist}
               </div>
             </div>
-            <div
-              className={`shrink-0 font-mono text-base font-bold tabular-nums ${c.text}`}
-            >
-              {formatScore(score)}
+            <div className="flex shrink-0 flex-col items-end">
+              <span className={`font-mono text-base font-bold tabular-nums ${c.text}`}>
+                {formatScore(score)}
+              </span>
+              <ViewerRank rank={viewerRank} />
             </div>
           </li>
         );
@@ -304,10 +318,10 @@ function TiersView({
   ranked,
   total,
 }: {
-  ranked: ReturnType<typeof withDisplayRanks>;
+  ranked: SharedSongs;
   total: number;
 }) {
-  const buckets: ReturnType<typeof withDisplayRanks>[] = TIERS.map(() => []);
+  const buckets: SharedSongs[] = TIERS.map(() => []);
   for (const r of ranked) {
     const pct = (r.displayRank - 1) / Math.max(total, 1);
     for (let i = 0; i < TIERS.length; i++) {
@@ -353,6 +367,7 @@ function TiersView({
                   <div className="mt-1 line-clamp-2 text-center text-[10px] leading-tight text-(--muted)">
                     {r.song.title}
                   </div>
+                  <ViewerRank rank={r.viewerRank} />
                 </div>
               ))
             )}

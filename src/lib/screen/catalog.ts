@@ -1,4 +1,5 @@
 import "server-only";
+import { anthologyFor, anthologySearch, baseScreenId, isScreenId, seasonOptions } from "./seasons";
 import { isScreenKind, screenGenre, type ScreenKind, type ScreenTitle } from "./types";
 
 // Public metadata only. Browsing and searching never touch the ranking database.
@@ -146,7 +147,12 @@ async function details(kind: ScreenKind, id: string, timeout?: number): Promise<
 }
 
 export async function lookupTitle(kind: ScreenKind, id: string): Promise<ScreenTitle | null> {
-  return details(kind, id).catch(() => null);
+  if (typeof id !== "string" || !isScreenId(id)) return null;
+  const base = baseScreenId(id);
+  if (base !== id && (kind !== "shows" || !anthologyFor(id))) return null;
+  const title = await details(kind, base).catch(() => null);
+  if (!title || id === base) return title;
+  return seasonOptions(title).find((option) => option.id === id) ?? null;
 }
 
 export async function searchTitles(
@@ -161,14 +167,17 @@ export async function searchTitles(
     STARTERS[kind].filter((t) => t.title.toLowerCase().includes(term.toLowerCase())),
     filter,
   );
+  const seriesId = kind === "shows" ? anthologySearch(term) : undefined;
+  const search = seriesId ? anthologyFor(seriesId)!.name : term;
   try {
     const { metas } = await request(
-      `/catalog/${TYPES[kind]}/top/search=${encodeURIComponent(term)}.json`,
+      `/catalog/${TYPES[kind]}/top/search=${encodeURIComponent(search)}.json`,
       600,
     );
     // Search omits genres, even on genre-specific requests. Resolve only the
     // top few distinct hits, cached for subsequent searches and placement.
-    const ids = new Set((metas ?? []).filter((row) => valid(kind, row)).map((row) => row.id));
+    const ids = new Set(seriesId ? [seriesId] : []);
+    for (const row of metas ?? []) if (valid(kind, row)) ids.add(row.id);
     const hits = await Promise.allSettled(
       [...ids]
         .slice(0, term.length === 1 ? 3 : 8)
