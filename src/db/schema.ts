@@ -1,5 +1,6 @@
 import {
   check,
+  foreignKey,
   sqliteTable,
   text,
   integer,
@@ -87,6 +88,43 @@ export const friendships = sqliteTable(
     check("friendships_ordered", sql`${t.userA} < ${t.userB}`),
     check("friendships_sender", sql`${t.senderId} IN (${t.userA}, ${t.userB})`),
     index("friendships_user_b_idx").on(t.userB),
+  ],
+);
+
+// Only titles actually placed in a ranking have a catalog row. The external
+// identifiers for movies and shows can overlap, so the kind is part of the key.
+export const screenTitles = sqliteTable(
+  "screen_titles",
+  {
+    kind: text("kind", { enum: ["shows", "movies"] }).notNull(),
+    id: text("id").notNull(),
+    title: text("title").notNull(),
+    year: integer("year"),
+    poster: text("poster"),
+    genres: text("genres", { mode: "json" }).$type<string[]>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.id] }),
+    check("screen_titles_kind", sql`${t.kind} IN ('shows', 'movies')`),
+  ],
+);
+
+// Genres filter one ordered list per person and kind.
+export const screenRankings = sqliteTable(
+  "screen_rankings",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["shows", "movies"] }).notNull(),
+    titleId: text("title_id").notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.kind, t.titleId] }),
+    foreignKey({ columns: [t.kind, t.titleId], foreignColumns: [screenTitles.kind, screenTitles.id] }),
+    uniqueIndex("screen_rankings_position_uq").on(t.userId, t.kind, t.position),
+    index("screen_rankings_title_idx").on(t.kind, t.titleId),
   ],
 );
 

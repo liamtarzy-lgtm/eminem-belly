@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -88,7 +89,7 @@ export async function getCurrentList(): Promise<ListInfo> {
 }
 
 /** Artists this user has picked, oldest first (Eminem first for existing users). */
-export async function getUserArtists(userId: string) {
+export const getUserArtists = cache(async (userId: string) => {
   return db
     .select({ artist: schema.artists })
     .from(schema.userArtists)
@@ -97,4 +98,17 @@ export async function getUserArtists(userId: string) {
     .orderBy(asc(schema.userArtists.createdAt))
     .all()
     .then((rows) => rows.map((r) => r.artist));
-}
+});
+
+// A TV or movie pick creates a viewer without choosing a music list.
+// Wait for an explicit selection before starting a default song matchup.
+export const hasMusicList = cache(async (userId: string) => {
+  if (parseListKey((await cookies()).get(LIST_COOKIE)?.value)) return true;
+  if ((await getUserArtists(userId)).length) return true;
+  return !!(await db
+    .select({ key: schema.rankings.listKey })
+    .from(schema.rankings)
+    .where(eq(schema.rankings.userId, userId))
+    .limit(1)
+    .get());
+});

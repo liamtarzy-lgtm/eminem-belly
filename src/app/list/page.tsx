@@ -19,7 +19,7 @@ import { SavedList } from "../_components/SavedList";
 import { ExportToMusic } from "../_components/ExportToMusic";
 import { TierList } from "../_components/TierList";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
-import { getCurrentList } from "@/lib/lists";
+import { getCurrentList, hasMusicList } from "@/lib/lists";
 import { SignInButton } from "../_components/SignInButton";
 
 export const metadata: Metadata = {
@@ -47,7 +47,7 @@ export default async function ListPage({
   const view: View = requested === "albums" && !hasAlbums ? "songs" : requested;
 
   const viewer = await getViewer();
-  if (!viewer) redirect("/");
+  if (!viewer || !(await hasMusicList(viewer.userId))) redirect("/");
   const userId = viewer.userId;
   if (viewer.isGuest) {
     const count = await getRankingCount(userId, list.key);

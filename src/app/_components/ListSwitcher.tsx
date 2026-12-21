@@ -1,5 +1,5 @@
 import { getViewer } from "@/lib/session";
-import { getCurrentList, getUserArtists } from "@/lib/lists";
+import { getCurrentList, getUserArtists, hasMusicList } from "@/lib/lists";
 import { ListBar } from "./ListBar";
 import { ListSwitcherMenu } from "./ListSwitcherMenu";
 
@@ -7,7 +7,7 @@ import { ListSwitcherMenu } from "./ListSwitcherMenu";
 // Nothing to switch between until a visitor has picked their first artist.
 export async function ListSwitcher() {
   const viewer = await getViewer();
-  if (!viewer) return null;
+  if (!viewer || !(await hasMusicList(viewer.userId))) return null;
   const [current, artists] = await Promise.all([
     getCurrentList(),
     getUserArtists(viewer.userId),

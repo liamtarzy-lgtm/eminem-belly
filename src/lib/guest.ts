@@ -3,12 +3,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 const { rankings, comparisons, insertionSessions, userArtists, savedSongs, users } = schema;
+const { screenRankings } = schema;
 
 /**
  * Move a guest's rankings onto the account they just signed in with.
- * A list moves over only when the account has nothing ranked in it yet —
- * an existing ranking on the account always wins. Returns how many ranked
- * songs were moved.
+ * An existing song list on the account always wins. Shows and movies append
+ * any new titles. Returns the song count for the default /list redirect.
  */
 export async function claimGuest(guestId: string, userId: string): Promise<number> {
   if (!guestId.startsWith("guest_") || guestId === userId) return 0;
@@ -73,6 +73,24 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
       .run();
   }
   await db.batch([
+    // Keep the account's order, then append new guest titles in guest order
+    // independently for shows and movies. Merge and clean up in one transaction.
+    db.run(sql`
+      INSERT INTO ${screenRankings} (user_id, kind, title_id, position)
+      SELECT ${userId}, guest.kind, guest.title_id,
+        coalesce(account.last_position, 0) +
+          row_number() OVER (PARTITION BY guest.kind ORDER BY guest.position)
+      FROM ${screenRankings} AS guest
+      LEFT JOIN (
+        SELECT kind, max(position) AS last_position FROM ${screenRankings}
+        WHERE user_id = ${userId} GROUP BY kind
+      ) AS account ON account.kind = guest.kind
+      WHERE guest.user_id = ${guestId} AND NOT EXISTS (
+        SELECT 1 FROM ${screenRankings} AS mine
+        WHERE mine.user_id = ${userId} AND mine.kind = guest.kind AND mine.title_id = guest.title_id
+      )
+    `),
+    db.delete(screenRankings).where(eq(screenRankings.userId, guestId)),
     // Whatever didn't move goes away with the guest.
     db.delete(rankings).where(eq(rankings.userId, guestId)),
     db.delete(comparisons).where(eq(comparisons.userId, guestId)),

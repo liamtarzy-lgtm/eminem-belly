@@ -12,7 +12,7 @@ import {
 } from "@/lib/ranking/actions";
 import { getViewer } from "@/lib/session";
 import { getRankingCount, getSavedSongIds } from "@/lib/ranking/queries";
-import { getCurrentList, getUserArtists, type ListInfo } from "@/lib/lists";
+import { getCurrentList, getUserArtists, hasMusicList, type ListInfo } from "@/lib/lists";
 import { upcomingArt } from "@/lib/ranking/candidates";
 import { SongImage } from "./_components/SongImage";
 import { PlayPreview } from "./_components/PlayPreview";
@@ -26,7 +26,7 @@ export const metadata: Metadata = { alternates: { canonical: "/" } };
 export default async function HomePage() {
   // New visitors pick an artist first; the first matchup follows right away.
   const viewer = await getViewer();
-  if (!viewer) return <Landing />;
+  if (!viewer || !(await hasMusicList(viewer.userId))) return <Landing />;
   const { userId, isGuest } = viewer;
 
   const [stepResult, list] = await Promise.all([

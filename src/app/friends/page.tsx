@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { count, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getFriends, getPendingInvites, type Friend } from "@/lib/friends/data";
 import { rankingPath } from "@/lib/friends/links";
 import { getCurrentListKey, getListInfo, parseListKey } from "@/lib/lists";
 import { requireAccountId } from "@/lib/session";
+import type { ScreenKind } from "@/lib/screen/types";
 import { ListAvatar } from "../_components/ListAvatar";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
 import { SocialIcon } from "../_components/SocialIcon";
@@ -40,6 +41,19 @@ export default async function FriendsPage() {
     getPendingInvites(userId),
     inviteList(userId),
   ]);
+  const screen = schema.screenRankings;
+  const counts = friends.length
+    ? await db
+        .select({ userId: screen.userId, kind: screen.kind, count: count() })
+        .from(screen)
+        .where(
+          inArray(
+            screen.userId,
+            friends.map((friend) => friend.id),
+          ),
+        )
+        .groupBy(screen.userId, screen.kind)
+    : [];
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-12">
@@ -66,7 +80,12 @@ export default async function FriendsPage() {
       {friends.length ? (
         <ul className="flex flex-col gap-4">
           {friends.map((friend) => (
-            <FriendCard key={friend.id} userId={userId} friend={friend} />
+            <FriendCard
+              key={friend.id}
+              userId={userId}
+              friend={friend}
+              screens={counts.filter((row) => row.userId === friend.id)}
+            />
           ))}
         </ul>
       ) : (
@@ -131,8 +150,31 @@ export default async function FriendsPage() {
   );
 }
 
-function FriendCard({ friend, userId }: { friend: Friend; userId: string }) {
+function FriendCard({
+  friend,
+  userId,
+  screens,
+}: {
+  friend: Friend;
+  userId: string;
+  screens: { kind: ScreenKind; count: number }[];
+}) {
   const name = friend.name ?? "SongRanker user";
+  const lists = [
+    ...friend.lists.map((list) => ({
+      ...list,
+      href: rankingPath(friend.id, list.key),
+      unit: "song",
+    })),
+    ...screens.map(({ kind, count }) => ({
+      key: kind,
+      count,
+      label: kind === "shows" ? "TV shows" : "Movies",
+      href: `/friends/${encodeURIComponent(friend.id)}/${kind}`,
+      pictureUrl: null,
+      unit: kind === "shows" ? "show" : "movie",
+    })),
+  ];
   return (
     <li className="overflow-hidden rounded-2xl border border-(--border) bg-(--surface)">
       <div className="flex items-center gap-3 p-4 sm:px-5">
@@ -157,12 +199,12 @@ function FriendCard({ friend, userId }: { friend: Friend; userId: string }) {
         <DisconnectButton accountId={userId} targetId={friend.id} kind="friend" label={name} />
       </div>
 
-      {friend.lists.length ? (
+      {lists.length ? (
         <ul className="divide-y divide-(--border) border-t border-(--border)">
-          {friend.lists.map((list) => (
+          {lists.map((list) => (
             <li key={list.key}>
               <Link
-                href={rankingPath(friend.id, list.key)}
+                href={list.href}
                 prefetch={false}
                 className="group flex items-center gap-3 px-4 py-3.5 hover:bg-(--surface-2) sm:px-5"
               >
@@ -175,7 +217,8 @@ function FriendCard({ friend, userId }: { friend: Friend; userId: string }) {
                 </div>
                 <span className="flex-1 truncate text-sm font-medium">{list.label}</span>
                 <span className="text-xs text-neutral-400">
-                  {list.count} {list.count === 1 ? "song" : "songs"}
+                  {list.count} {list.unit}
+                  {list.count === 1 ? "" : "s"}
                 </span>
                 <span className="text-(--muted) group-hover:text-(--accent-soft)">
                   <SocialIcon name="arrow" />
@@ -185,7 +228,7 @@ function FriendCard({ friend, userId }: { friend: Friend; userId: string }) {
           ))}
         </ul>
       ) : (
-        <p className="px-4 pb-4 text-sm text-neutral-400 sm:px-5">No songs ranked yet.</p>
+        <p className="px-4 pb-4 text-sm text-neutral-400 sm:px-5">No rankings yet.</p>
       )}
     </li>
   );
