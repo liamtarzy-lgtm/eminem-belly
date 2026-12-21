@@ -1,4 +1,5 @@
 import {
+  check,
   sqliteTable,
   text,
   integer,
@@ -43,6 +44,51 @@ export const accounts = sqliteTable(
 );
 
 // ─── App tables ────────────────────────────────────────────────────────
+
+export const friendInvites = sqliteTable(
+  "friend_invites",
+  {
+    // SHA-256 digest. Only the sender gets the actual invitation token.
+    id: text("id").primaryKey(),
+    suffix: text("suffix").notNull(),
+    senderId: text("sender_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    listKey: text("list_key").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    expiresAt: integer("expires_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch() + 604800)`),
+    usedAt: integer("used_at", { mode: "timestamp" }),
+  },
+  (t) => [index("friend_invites_sender_idx").on(t.senderId, t.usedAt, t.expiresAt)],
+);
+
+// One row for both directions. Keep the original list handy for the recipient.
+export const friendships = sqliteTable(
+  "friendships",
+  {
+    userA: text("user_a")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userB: text("user_b")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    senderId: text("sender_id").notNull(),
+    listKey: text("list_key").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userA, t.userB] }),
+    check("friendships_ordered", sql`${t.userA} < ${t.userB}`),
+    check("friendships_sender", sql`${t.senderId} IN (${t.userA}, ${t.userB})`),
+    index("friendships_user_b_idx").on(t.userB),
+  ],
+);
 
 // An artist row exists only once someone chooses to rank that artist.
 export const artists = sqliteTable("artists", {

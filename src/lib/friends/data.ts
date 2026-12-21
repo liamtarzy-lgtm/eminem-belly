@@ -1,0 +1,214 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, count, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { parseListKey, type ListKey } from "@/lib/lists";
+
+const { artists, friendInvites: invites, friendships, rankings, users } = schema;
+
+export type InviteStatus = "available" | "used" | "expired" | "invalid" | "friends" | "self";
+
+function inviteId(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function validToken(token: string) {
+  return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token);
+}
+
+function hasRanking(userId: string, listKey: string) {
+  return exists(
+    db.select({ id: rankings.id })
+      .from(rankings)
+      .where(and(eq(rankings.userId, userId), eq(rankings.listKey, listKey))),
+  );
+}
+
+export async function createInvite(senderId: string, listKey: string): Promise<string> {
+  if (!senderId || senderId.startsWith("guest_") || !listKey || parseListKey(listKey) !== listKey) {
+    throw new Error("Invalid account or list.");
+  }
+
+  const token = randomBytes(32).toString("base64url");
+  const result = await db.run(sql`
+    INSERT INTO ${invites} (id, suffix, sender_id, list_key)
+    SELECT ${inviteId(token)}, ${token.slice(-4)}, ${senderId}, ${listKey}
+    WHERE ${hasRanking(senderId, listKey)}
+  `);
+  if (!result.rowsAffected) throw new Error("Rank a song before inviting a friend.");
+  return token;
+}
+
+export async function findInvite(token: string) {
+  if (!validToken(token)) return null;
+  const invite = await db
+    .select({ senderId: invites.senderId, listKey: invites.listKey })
+    .from(invites)
+    .where(eq(invites.id, inviteId(token)))
+    .get();
+  return invite ?? null;
+}
+
+function pair(first: string, second: string) {
+  const [a, b] = first < second ? [first, second] : [second, first];
+  return and(eq(friendships.userA, a), eq(friendships.userB, b));
+}
+
+export async function areFriends(viewerId: string, otherId: string) {
+  const found = await db
+    .select({ id: friendships.userA })
+    .from(friendships)
+    .where(pair(viewerId, otherId))
+    .get();
+  return !!found;
+}
+
+function matchInvite(token: string, senderId: string, listKey: string) {
+  return and(
+    eq(invites.id, inviteId(token)),
+    eq(invites.senderId, senderId),
+    eq(invites.listKey, listKey),
+  );
+}
+
+export async function getInviteStatus(
+  token: string,
+  senderId: string,
+  listKey: string,
+  viewerId: string | null,
+): Promise<InviteStatus> {
+  if (!validToken(token)) return "invalid";
+  const row = await db
+    .select({
+      usedAt: invites.usedAt,
+      expired: sql<number>`${invites.expiresAt} <= unixepoch()`,
+      ranked: hasRanking(senderId, listKey),
+      friends: exists(db.select().from(friendships).where(pair(viewerId ?? "", senderId))),
+    })
+    .from(invites)
+    .where(matchInvite(token, senderId, listKey))
+    .get();
+  if (!row) return "invalid";
+  if (viewerId === senderId) return "self";
+  if (row.friends) return "friends";
+  if (row.usedAt) return "used";
+  if (row.expired) return "expired";
+  return row.ranked ? "available" : "invalid";
+}
+
+const pending = and(isNull(invites.usedAt), gt(invites.expiresAt, sql`unixepoch()`));
+
+export async function acceptInvite(
+  token: string,
+  senderId: string,
+  listKey: string,
+  viewerId: string,
+): Promise<InviteStatus> {
+  if (!validToken(token) || !viewerId || viewerId.startsWith("guest_")) return "invalid";
+  if (viewerId === senderId) return getInviteStatus(token, senderId, listKey, viewerId);
+
+  // In a single libSQL transaction, only the first redemption updates a row.
+  // SQLite's changes() ties the insert to that update, even across racing requests.
+  const [claim] = await db.batch([
+    db.update(invites)
+      .set({ usedAt: sql`unixepoch()` })
+      .where(
+        and(
+          matchInvite(token, senderId, listKey),
+          pending,
+          hasRanking(senderId, listKey),
+          exists(db.select({ id: users.id }).from(users).where(eq(users.id, viewerId))),
+        ),
+      ),
+    db.run(sql`
+      INSERT INTO ${friendships} (user_a, user_b, sender_id, list_key)
+      SELECT min(${senderId}, ${viewerId}), max(${senderId}, ${viewerId}), ${senderId}, ${listKey}
+      WHERE changes() = 1
+      ON CONFLICT (user_a, user_b) DO NOTHING
+    `),
+  ]);
+
+  if (claim.rowsAffected) return "friends";
+  const status = await getInviteStatus(token, senderId, listKey, viewerId);
+  return status === "available" ? "invalid" : status;
+}
+
+export async function revokeInvite(senderId: string, id: string) {
+  const result = await db
+    .delete(invites)
+    .where(and(eq(invites.id, id), eq(invites.senderId, senderId), pending))
+    .run();
+  return result.rowsAffected > 0;
+}
+
+export async function removeFriend(viewerId: string, friendId: string) {
+  const result = await db.delete(friendships).where(pair(viewerId, friendId)).run();
+  return result.rowsAffected > 0;
+}
+
+export async function getPendingInvites(senderId: string) {
+  return db
+    .select({
+      id: invites.id,
+      suffix: invites.suffix,
+      createdAt: invites.createdAt,
+      expiresAt: invites.expiresAt,
+      label: sql<string>`coalesce(${artists.name}, 'All songs')`,
+    })
+    .from(invites)
+    .leftJoin(artists, eq(artists.id, sql`substr(${invites.listKey}, 3)`))
+    .where(and(eq(invites.senderId, senderId), pending))
+    .orderBy(desc(invites.createdAt), desc(sql`${invites}.rowid`))
+    .all();
+}
+
+export type Friend = {
+  id: string;
+  name: string | null;
+  image: string | null;
+  lists: { key: ListKey; label: string; count: number; pictureUrl: string | null }[];
+};
+
+export async function getFriends(viewerId: string): Promise<Friend[]> {
+  // Keep friends who have yet to rank a song. The invited list comes first,
+  // followed by each friend's other rankings, largest first.
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      image: users.image,
+      key: rankings.listKey,
+      label: artists.name,
+      pictureUrl: artists.pictureUrl,
+      total: count(rankings.id),
+    })
+    .from(friendships)
+    .innerJoin(
+      users,
+      eq(users.id, sql`case when ${friendships.userA} = ${viewerId}
+        then ${friendships.userB} else ${friendships.userA} end`),
+    )
+    .leftJoin(rankings, eq(rankings.userId, users.id))
+    .leftJoin(artists, eq(artists.id, sql`substr(${rankings.listKey}, 3)`))
+    .where(or(eq(friendships.userA, viewerId), eq(friendships.userB, viewerId)))
+    .groupBy(users.id, rankings.listKey)
+    .orderBy(
+      asc(users.name),
+      asc(users.id),
+      desc(sql`(${friendships.senderId} = ${users.id} AND ${friendships.listKey} = ${rankings.listKey})`),
+      desc(count(rankings.id)),
+      asc(artists.name),
+    )
+    .all();
+
+  const friends = new Map<string, Friend>();
+  for (const { id, name, image, key, label, total, pictureUrl } of rows) {
+    const friend: Friend = friends.get(id) ?? { id, name, image, lists: [] };
+    const list = parseListKey(key);
+    if (list && (label || list === "all")) {
+      friend.lists.push({ key: list, label: label ?? "All songs", count: total, pictureUrl });
+    }
+    friends.set(id, friend);
+  }
+  return [...friends.values()];
+}

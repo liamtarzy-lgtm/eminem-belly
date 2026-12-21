@@ -75,22 +75,24 @@ export default async function ListPage({
         <span>→</span>
       </Link>
 
-      <h1 className="-mb-2 text-2xl font-bold tracking-tight">
-        {list.kind === "all" ? "Your all-artist ranking" : `Your ${list.label} ranking`}
-      </h1>
-
-      <StatStrip stats={stats} />
-
-      <div className="flex items-center justify-between gap-3">
-        <ListTabs active={view} showAlbums={hasAlbums} />
-        {ranking.length >= 3 && (
+      <div className="-mb-2 flex items-center justify-between gap-3">
+        <h1 className="min-w-0 text-xl font-bold tracking-tight wrap-anywhere sm:text-2xl">
+          {list.kind === "all" ? "Your all-artist ranking" : `Your ${list.label} ranking`}
+        </h1>
+        {ranking.length > 0 && (
           <ShareLinkButton
+            key={list.key}
             userId={userId}
-            listKey={list.kind === "artist" && list.curated ? undefined : list.key}
+            listKey={list.key}
+            isDefault={list.kind === "artist" && list.curated}
             label={list.kind === "all" ? "all-artist" : list.label}
           />
         )}
       </div>
+
+      <StatStrip stats={stats} />
+
+      <ListTabs active={view} showAlbums={hasAlbums} />
 
       {view === "albums" && (
         <section className="flex flex-col gap-3">

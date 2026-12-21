@@ -6,7 +6,9 @@ import { NextResponse } from "next/server";
 // around sign-in.
 export default auth((req) => {
   const { nextUrl } = req;
-  if (!req.auth) return;
+  // Invite links redirect to a clean ranking URL first. Keep the secret
+  // out of /claim and let the normal guest handoff run on that ranking.
+  if (!req.auth || nextUrl.pathname.startsWith("/invite/")) return;
 
   // Signed in but still carrying guest rankings: fold them into the account.
   if (req.cookies.has("guest") && nextUrl.pathname !== "/claim") {

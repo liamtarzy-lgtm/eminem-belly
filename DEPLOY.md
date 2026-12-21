@@ -117,6 +117,8 @@ If anything breaks, check **Vercel → your project → Logs** for the error and
 
 ## Future deploys
 
+Before deploying Friends to an existing database, set `DATABASE_URL` and `TURSO_AUTH_TOKEN` for that database and run `npx tsx scripts/migrate-friends.ts`. For a local database configured in `.env.local`, run `npx tsx --env-file=.env.local scripts/migrate-friends.ts`. The migration only adds the invitation and friendship tables and their indexes. It is safe to run again. Fresh databases created in step 3 already include these tables.
+
 Once everything's wired, every `git push origin main` triggers an auto-deploy on Vercel. About 60 seconds later it's live.
 
 To re-seed or update the catalog later, run the seed script with your Turso env vars (same as Step 3).

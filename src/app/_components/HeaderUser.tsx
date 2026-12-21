@@ -1,19 +1,10 @@
 import Image from "next/image";
-import Link from "next/link";
 import { auth, signOut } from "@/auth";
+import { HeaderSignIn } from "./HeaderNav";
 
 export async function HeaderUser() {
   const session = await auth();
-  if (!session?.user) {
-    return (
-      <Link
-        href="/sign-in"
-        className="shrink-0 rounded-full border border-(--border) px-3 py-1 text-xs font-medium text-(--muted) hover:border-(--accent-soft) hover:text-foreground sm:text-sm"
-      >
-        sign in
-      </Link>
-    );
-  }
+  if (!session?.user) return <HeaderSignIn />;
   const { name, image } = session.user;
 
   return (
@@ -28,7 +19,7 @@ export async function HeaderUser() {
           unoptimized
         />
       )}
-      <span className="hidden text-sm sm:inline">{name}</span>
+      <span className="hidden max-w-36 truncate text-sm sm:inline">{name}</span>
       <form
         action={async () => {
           "use server";

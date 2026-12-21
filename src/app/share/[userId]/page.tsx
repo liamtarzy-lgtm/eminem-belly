@@ -5,7 +5,10 @@ import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
 import { getEminemListKey, getListInfo, parseListKey, type ListInfo } from "@/lib/lists";
 import { rankToScore, formatScore, scoreClasses } from "@/lib/score";
+import { parseRequestRef } from "@/lib/friends/invitation";
+import { rankingPath } from "@/lib/friends/links";
 import { SongImage } from "../../_components/SongImage";
+import { FriendRequest } from "./FriendRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +25,7 @@ const TIERS = [
 
 // Which list a share link is for: ?list=a:<id> | all (default Eminem).
 async function resolveList(raw: string | undefined): Promise<ListInfo> {
-  return getListInfo(parseListKey(raw) ?? (await getEminemListKey()));
+  return getListInfo(parseListKey(typeof raw === "string" ? raw : null) ?? (await getEminemListKey()));
 }
 
 function listQuery(list: ListInfo, eminemKey: string): string {
@@ -38,11 +41,12 @@ export async function generateMetadata({
   searchParams,
 }: {
   params: Promise<{ userId: string }>;
-  searchParams: Promise<{ list?: string }>;
+  searchParams: Promise<{ list?: string; request?: string }>;
 }) {
   const { userId } = await params;
+  const sp = await searchParams;
   const [list, eminemKey] = await Promise.all([
-    resolveList((await searchParams).list),
+    resolveList(sp.list),
     getEminemListKey(),
   ]);
   const user = await db
@@ -61,6 +65,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    ...(sp.request && { robots: { index: false, follow: false } }),
     openGraph: {
       title,
       description,
@@ -80,18 +85,26 @@ export default async function SharePage({
   searchParams,
 }: {
   params: Promise<{ userId: string }>;
-  searchParams: Promise<{ view?: string; list?: string; all?: string }>;
+  searchParams: Promise<{ view?: string; list?: string; all?: string; request?: string }>;
 }) {
   const { userId } = await params;
   const sp = await searchParams;
   const [list, eminemKey] = await Promise.all([resolveList(sp.list), getEminemListKey()]);
-  const q = listQuery(list, eminemKey);
+  const listParam = listQuery(list, eminemKey);
+  const requestRef = parseRequestRef(sp.request);
+  const requestParam = requestRef ? `request=${requestRef}` : "";
+  const q = [listParam, requestParam].filter(Boolean).join("&");
   const view: View = sp.view === "tiers" ? "tiers" : "list";
   // Old "?view=full" links open with everything shown.
   const showAll = sp.all === "1" || sp.view === "full";
+  const viewParam = view === "tiers" ? "view=tiers" : showAll ? "all=1" : "";
+  const href = (query: string) => {
+    const params = [query, viewParam].filter(Boolean).join("&");
+    return rankingPath(userId) + (params ? `?${params}` : "");
+  };
 
   const user = await db
-    .select({ name: schema.users.name, image: schema.users.image })
+    .select({ name: schema.users.name })
     .from(schema.users)
     .where(eq(schema.users.id, userId))
     .get();
@@ -107,7 +120,7 @@ export default async function SharePage({
         <div className="text-xs font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
           Song · Ranker
         </div>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+        <h1 className="mt-2 text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl">
           {user.name ?? "Someone"}&apos;s{" "}
           {list.kind === "all" ? "all-artist" : list.label} ranking
         </h1>
@@ -117,6 +130,15 @@ export default async function SharePage({
           </div>
         )}
       </header>
+
+      <FriendRequest
+        senderId={userId}
+        name={user.name ?? "Someone"}
+        listKey={list.key}
+        requestRef={requestRef}
+        publicHref={href(listParam)}
+        requestHref={href(q)}
+      />
 
       <ShareTabs userId={userId} active={view} q={q} />
 
@@ -134,7 +156,7 @@ export default async function SharePage({
               </div>
             ) : (
               <Link
-                href={`/share/${userId}?${[q, "all=1"].filter(Boolean).join("&")}#rest`}
+                href={`${rankingPath(userId)}?${[q, "all=1"].filter(Boolean).join("&")}#rest`}
                 scroll={false}
                 className="mt-4 flex w-full items-center justify-center rounded-xl border border-(--border) bg-(--surface) py-3 text-sm font-semibold text-(--accent-soft) hover:border-(--accent-soft)"
               >
@@ -148,9 +170,9 @@ export default async function SharePage({
 
       <footer className="mt-10 text-center text-xs text-(--muted)">
         Made with{" "}
-        <a href="/" className="text-(--accent-soft) hover:underline">
+        <Link href="/" className="text-(--accent-soft) hover:underline">
           Song · Ranker
-        </a>{" "}
+        </Link>{" "}
         — rank your favorite artists yourself.
       </footer>
     </div>
@@ -167,7 +189,7 @@ function ShareTabs({ userId, active, q }: { userId: string; active: View; q: str
       <div className="flex items-center gap-1 rounded-full border border-(--border) bg-(--surface) p-1 text-sm">
         {tabs.map((t) => {
           const qs = [t.view === "list" ? "" : `view=${t.view}`, q].filter(Boolean).join("&");
-          const href = `/share/${userId}${qs ? `?${qs}` : ""}`;
+          const href = rankingPath(userId) + (qs ? `?${qs}` : "");
           const isActive = t.view === active;
           return (
             <Link
@@ -211,15 +233,17 @@ function Top10View({
             }`}
           >
             <div
-              className={`w-10 shrink-0 text-center font-mono text-2xl font-bold ${
+              className={`w-6 shrink-0 text-center font-mono text-xl font-bold sm:w-10 sm:text-2xl ${
                 isTop ? "text-(--accent-soft)" : "text-(--muted)"
               }`}
             >
               {displayRank}
             </div>
-            <SongImage song={song} size={isTop ? "md" : "sm"} />
+            <div className={isTop ? "shrink-0 max-sm:*:size-14" : "shrink-0"}>
+              <SongImage song={song} size={isTop ? "md" : "sm"} />
+            </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate font-semibold sm:text-lg">{song.title}</div>
+              <div className="line-clamp-2 font-semibold wrap-anywhere sm:text-lg">{song.title}</div>
               <div className="truncate text-sm text-(--muted)">
                 {song.primaryArtist}
                 {song.album && (

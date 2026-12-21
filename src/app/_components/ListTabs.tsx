@@ -24,8 +24,8 @@ export function ListTabs({
             href={tab.href}
             className={
               isActive
-                ? "rounded-full bg-(--accent) px-4 py-1.5 font-semibold text-white"
-                : "rounded-full px-4 py-1.5 text-(--muted) hover:text-foreground"
+                ? "rounded-full bg-(--accent) px-2.5 py-1.5 font-semibold text-white sm:px-4"
+                : "rounded-full px-2.5 py-1.5 text-(--muted) hover:text-foreground sm:px-4"
             }
           >
             {tab.label}
