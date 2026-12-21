@@ -1,0 +1,3 @@
+{
+  "buildCommand": "npm run build && node --import tsx scripts/migrate-friends.ts --production-release"
+}
