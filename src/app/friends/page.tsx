@@ -18,8 +18,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// Prefer the list selected in the header. If it's empty, offer the most
-// recently updated ranking instead. The dialog identifies it before sharing.
+// Prefer the selected music list, then another ranked artist. People who
+// only rank shows or movies can still invite friends from this page.
 async function inviteList(userId: string) {
   const { rankings } = schema;
   const key = await getCurrentListKey();
@@ -31,7 +31,22 @@ async function inviteList(userId: string) {
     .limit(1)
     .get();
   const listKey = parseListKey(row?.key);
-  return listKey ? getListInfo(listKey) : null;
+  if (listKey) {
+    const list = await getListInfo(listKey);
+    return { key: list.key, label: list.kind === "all" ? "all-artist" : list.label };
+  }
+  const screen = schema.screenRankings;
+  const fallback = await db
+    .select({ kind: screen.kind })
+    .from(screen)
+    .where(eq(screen.userId, userId))
+    .groupBy(screen.kind)
+    .orderBy(desc(count()), screen.kind)
+    .limit(1)
+    .get();
+  return fallback
+    ? { key: fallback.kind, label: fallback.kind === "shows" ? "TV show" : "movie" }
+    : null;
 }
 
 export default async function FriendsPage() {
@@ -64,8 +79,7 @@ export default async function FriendsPage() {
             <ShareLinkButton
               userId={userId}
               listKey={list.key}
-              label={list.kind === "all" ? "all-artist" : list.label}
-              isDefault={list.kind === "artist" && list.curated}
+              label={list.label}
               fromFriends
             />
           )}
@@ -97,7 +111,7 @@ export default async function FriendsPage() {
           <p className="max-w-sm text-sm leading-relaxed text-neutral-400">
             {list
               ? "Send an invite with your ranking or accept one from a friend. After you connect, you’ll both find each other’s lists here."
-              : "Accept a friend’s invite or rank a few songs to send one with your own list."}
+              : "Accept a friend’s invite or rank songs, TV shows or movies to send one with your own list."}
           </p>
           {!list && (
             <Link

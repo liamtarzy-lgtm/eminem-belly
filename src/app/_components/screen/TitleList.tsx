@@ -1,4 +1,5 @@
 import { rankToScore } from "@/lib/score";
+import { withScreenRanks } from "@/lib/screen/placement";
 import type { ScreenTitle } from "@/lib/screen/types";
 import { Score } from "../ScoreBadge";
 import { Poster } from "./Poster";
@@ -12,12 +13,22 @@ export function TitleList({
 }) {
   return (
     <ol className="flex flex-col gap-2">
-      {items.map((item, index) => (
+      {withScreenRanks(items).map((item) => (
         <li
           key={item.id}
           className="flex items-center gap-2.5 rounded-xl bg-(--surface) p-2.5 sm:gap-4 sm:px-4"
         >
-          <span className="min-w-5 text-center font-mono text-sm text-neutral-400">{index + 1}</span>
+          <span className="min-w-7 text-center font-mono text-sm text-neutral-400">
+            {item.tied ? (
+              <span className="text-(--accent-soft)">
+                <span className="sr-only">Tied for </span>
+                <span aria-hidden>T-</span>
+                {item.rank}
+              </span>
+            ) : (
+              item.rank
+            )}
+          </span>
           <Poster item={item} size="row" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold wrap-anywhere sm:text-base">{item.title}</p>
@@ -25,7 +36,7 @@ export function TitleList({
               {[item.year, ...item.genres.slice(0, 2)].filter(Boolean).join(" · ")}
             </p>
           </div>
-          <Score size="sm" score={rankToScore(index + 1, items.length)} />
+          <Score size="sm" score={rankToScore(item.rank, items.length)} />
           {edit?.(item)}
         </li>
       ))}

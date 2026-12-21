@@ -13,12 +13,26 @@ export async function getScreenRanking(userId: string, kind: ScreenKind): Promis
       year: titles.year,
       poster: titles.poster,
       genres: titles.genres,
+      tieGroup: ranks.tieGroup,
     })
     .from(ranks)
     .innerJoin(titles, and(eq(titles.kind, ranks.kind), eq(titles.id, ranks.titleId)))
     .where(and(eq(ranks.userId, userId), eq(ranks.kind, kind)))
     .orderBy(asc(ranks.position))
     .all();
+}
+
+// Removing or re-ranking one partner, or skipping a duplicate on guest
+// sign-in, may leave a single title where there used to be a tie.
+export function clearSingleTies(userId: string) {
+  return db.run(sql`
+    UPDATE ${ranks} SET tie_group = NULL
+    WHERE user_id = ${userId} AND tie_group IS NOT NULL AND (kind, tie_group) IN (
+      SELECT kind, tie_group FROM ${ranks}
+      WHERE user_id = ${userId} AND tie_group IS NOT NULL
+      GROUP BY kind, tie_group HAVING count(*) = 1
+    )
+  `);
 }
 
 /**
@@ -32,10 +46,29 @@ export async function placeScreenTitle(
   title: ScreenTitle,
   index: number,
   expectedIds: string[],
+  expectedTies: (string | null)[] = expectedIds.map(() => null),
+  tiedWith?: string,
 ): Promise<boolean> {
+  if (expectedTies.length !== expectedIds.length) return false;
   const previous = expectedIds.indexOf(title.id);
   const lastIndex = expectedIds.length - (previous === -1 ? 0 : 1);
   if (!Number.isInteger(index) || index < 0 || index > lastIndex) return false;
+
+  const expected = expectedIds.map((id, i) => [id, expectedTies[i]] as const);
+  const others = expected.filter(([id]) => id !== title.id);
+  const left = others[index - 1];
+  const right = others[index];
+  let tieGroup: string | null = null;
+  if (tiedWith !== undefined) {
+    const peer = others.find(([id]) => id === tiedWith);
+    if (!peer) return false;
+    const adjacent = [left, right].some(
+      (item) => item && (item === peer || (peer[1] && item[1] === peer[1])),
+    );
+    if (!adjacent) return false;
+    tieGroup = peer[1] ?? crypto.randomUUID();
+  }
+  if (left?.[1] && left[1] === right?.[1] && left[1] !== tieGroup) return false;
 
   // Positions start at one. A new title moves in from just beyond the end.
   const from = previous === -1 ? expectedIds.length + 1 : previous + 1;
@@ -43,7 +76,7 @@ export async function placeScreenTitle(
   const step = from > to ? 1 : -1;
   const list = sql`user_id = ${userId} AND kind = ${kind}`;
 
-  // The first write compares the ordered IDs inside the same transaction.
+  // The first write checks IDs and ties, since a tie can change with no move.
   // changes() gates subsequent writes on success. As in song ranking, stage
   // the moved interval at negative positions to avoid unique-index collisions.
   const [catalog] = await db.batch([
@@ -51,23 +84,36 @@ export async function placeScreenTitle(
       INSERT INTO ${titles} (kind, id, title, year, poster, genres)
       SELECT ${kind}, ${title.id}, ${title.title}, ${title.year}, ${title.poster}, ${JSON.stringify(title.genres)}
       WHERE EXISTS (SELECT 1 FROM ${users} WHERE id = ${userId})
-        AND (SELECT json_group_array(title_id) FROM (
-          SELECT title_id FROM ${ranks} WHERE ${list} ORDER BY position
-        )) = ${JSON.stringify(expectedIds)}
+        AND (SELECT json_group_array(json_array(title_id, tie_group)) FROM (
+          SELECT title_id, tie_group FROM ${ranks} WHERE ${list} ORDER BY position
+        )) = ${JSON.stringify(expected)}
       ON CONFLICT (kind, id) DO UPDATE SET
         title = excluded.title, year = excluded.year, poster = excluded.poster, genres = excluded.genres
     `),
     db.run(sql`
-      INSERT INTO ${ranks} (user_id, kind, title_id, position)
-      SELECT ${userId}, ${kind}, ${title.id}, ${-to} WHERE changes() = 1
-      ON CONFLICT (user_id, kind, title_id) DO UPDATE SET position = excluded.position
+      INSERT INTO ${ranks} (user_id, kind, title_id, position, tie_group)
+      SELECT ${userId}, ${kind}, ${title.id}, ${-to}, ${tieGroup} WHERE changes() = 1
+      ON CONFLICT (user_id, kind, title_id) DO UPDATE SET
+        position = excluded.position, tie_group = excluded.tie_group
     `),
     db.run(sql`
       UPDATE ${ranks} SET position = -(position + ${step})
       WHERE changes() = 1 AND ${list}
         AND position BETWEEN ${Math.min(from, to)} AND ${Math.max(from, to)}
     `),
+    // Only a successful placement has a staged target at -to.
+    ...(tiedWith
+      ? [
+          db.run(sql`
+        UPDATE ${ranks} SET tie_group = ${tieGroup}
+        WHERE ${list} AND title_id = ${tiedWith} AND EXISTS (
+          SELECT 1 FROM ${ranks} WHERE ${list} AND title_id = ${title.id} AND position = ${-to}
+        )
+      `),
+        ]
+      : []),
     db.run(sql`UPDATE ${ranks} SET position = -position WHERE ${list} AND position < 0`),
+    ...(expectedTies[previous] ? [clearSingleTies(userId)] : []),
   ]);
   return catalog.rowsAffected === 1;
 }
@@ -81,6 +127,7 @@ export async function removeScreenTitle(userId: string, kind: ScreenKind, id: st
     `),
     db.run(sql`DELETE FROM ${ranks} WHERE ${list} AND title_id = ${id}`),
     db.run(sql`UPDATE ${ranks} SET position = -position - 1 WHERE ${list} AND position < 0`),
+    clearSingleTies(userId),
     db.run(sql`
       DELETE FROM ${titles} WHERE kind = ${kind} AND id = ${id}
         AND NOT EXISTS (SELECT 1 FROM ${ranks} WHERE kind = ${kind} AND title_id = ${id})

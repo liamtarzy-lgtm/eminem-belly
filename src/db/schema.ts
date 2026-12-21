@@ -119,6 +119,8 @@ export const screenRankings = sqliteTable(
     kind: text("kind", { enum: ["shows", "movies"] }).notNull(),
     titleId: text("title_id").notNull(),
     position: integer("position").notNull(),
+    // Adjacent members share a display rank and keep unique storage positions.
+    tieGroup: text("tie_group"),
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.kind, t.titleId] }),

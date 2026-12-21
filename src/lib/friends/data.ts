@@ -3,8 +3,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, asc, count, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { parseListKey, type ListKey } from "@/lib/lists";
+import { isScreenKind } from "@/lib/screen/types";
 
-const { artists, friendInvites: invites, friendships, rankings, users } = schema;
+const { artists, friendInvites: invites, friendships, rankings, screenRankings, users } = schema;
 
 export type InviteStatus = "available" | "used" | "expired" | "invalid" | "friends" | "self";
 
@@ -17,6 +18,13 @@ function validToken(token: string) {
 }
 
 function hasRanking(userId: string, listKey: string) {
+  if (isScreenKind(listKey)) {
+    return exists(
+      db.select({ id: screenRankings.titleId })
+        .from(screenRankings)
+        .where(and(eq(screenRankings.userId, userId), eq(screenRankings.kind, listKey))),
+    );
+  }
   return exists(
     db.select({ id: rankings.id })
       .from(rankings)
@@ -24,8 +32,14 @@ function hasRanking(userId: string, listKey: string) {
   );
 }
 
+// Keep TV and movie keys out of the music list parser and selection cookie.
+export function inviteListKey(value: unknown) {
+  if (typeof value !== "string") return null;
+  return isScreenKind(value) ? value : parseListKey(value);
+}
+
 export async function createInvite(senderId: string, listKey: string): Promise<string> {
-  if (!senderId || senderId.startsWith("guest_") || !listKey || parseListKey(listKey) !== listKey) {
+  if (!senderId || senderId.startsWith("guest_") || !listKey || inviteListKey(listKey) !== listKey) {
     throw new Error("Invalid account or list.");
   }
 
@@ -35,7 +49,7 @@ export async function createInvite(senderId: string, listKey: string): Promise<s
     SELECT ${inviteId(token)}, ${token.slice(-4)}, ${senderId}, ${listKey}
     WHERE ${hasRanking(senderId, listKey)}
   `);
-  if (!result.rowsAffected) throw new Error("Rank a song before inviting a friend.");
+  if (!result.rowsAffected) throw new Error("Rank something before inviting a friend.");
   return token;
 }
 
@@ -153,7 +167,10 @@ export async function getPendingInvites(senderId: string) {
       suffix: invites.suffix,
       createdAt: invites.createdAt,
       expiresAt: invites.expiresAt,
-      label: sql<string>`coalesce(${artists.name}, 'All songs')`,
+      label: sql<string>`case ${invites.listKey}
+        when 'shows' then 'TV shows'
+        when 'movies' then 'Movies'
+        else coalesce(${artists.name}, 'All songs') end`,
     })
     .from(invites)
     .leftJoin(artists, eq(artists.id, sql`substr(${invites.listKey}, 3)`))

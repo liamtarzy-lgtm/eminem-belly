@@ -58,6 +58,8 @@ type Meta = {
   poster?: string;
   adult?: boolean;
   isAdult?: boolean;
+  trailers?: { type?: string; source?: string }[];
+  trailerStreams?: { title?: string; ytId?: string }[];
 };
 
 async function request(
@@ -126,12 +128,21 @@ export async function discoverTitles(kind: ScreenKind, genre: string | null): Pr
   }
 }
 
-async function details(kind: ScreenKind, id: string, timeout?: number): Promise<ScreenTitle | null> {
+// Keep trailer data out of ScreenTitle, ranking records and the picker response.
+// The same metadata checks apply to saved picks and on-demand previews.
+export async function catalogDetails(kind: ScreenKind, id: string, timeout?: number) {
   if (!isScreenKind(kind) || typeof id !== "string" || !ID.test(id)) return null;
+  const { meta } = await request(`/meta/${TYPES[kind]}/${id}.json`, DAY, timeout);
+  if (!meta || meta.id !== id) return null;
+  const title = normalize(kind, meta);
+  return title ? { title, trailers: meta.trailers, trailerStreams: meta.trailerStreams } : null;
+}
+
+async function details(kind: ScreenKind, id: string, timeout?: number): Promise<ScreenTitle | null> {
+  if (!isScreenKind(kind)) return null;
   const known = STARTERS[kind].find((t) => t.id === id);
   if (known) return known;
-  const { meta } = await request(`/meta/${TYPES[kind]}/${id}.json`, DAY, timeout);
-  return meta?.id === id ? normalize(kind, meta) : null;
+  return (await catalogDetails(kind, id, timeout))?.title ?? null;
 }
 
 export async function lookupTitle(kind: ScreenKind, id: string): Promise<ScreenTitle | null> {

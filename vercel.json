@@ -1,3 +1,0 @@
-{
-  "buildCommand": "npm run build && node --import tsx scripts/migrate-screen-ties.ts --production-release"
-}

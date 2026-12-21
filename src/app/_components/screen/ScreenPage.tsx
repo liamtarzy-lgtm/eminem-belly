@@ -1,4 +1,5 @@
 import { getViewer } from "@/lib/session";
+import { screenSharePath } from "@/lib/friends/screen-share";
 import { discoverTitles } from "@/lib/screen/catalog";
 import { getScreenRanking } from "@/lib/screen/data";
 import { screenGenre, type ScreenKind } from "@/lib/screen/types";
@@ -16,13 +17,15 @@ export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kin
     viewer ? getScreenRanking(viewer.userId, kind) : [],
     list ? [] : discoverTitles(kind, genre).catch(() => []),
   ]);
+  const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
   return (
     <ScreenRanker
       key={`${kind}-${genre}-${list}`}
       kind={kind}
       genre={genre}
       list={list}
-      accountId={viewer && !viewer.isGuest ? viewer.userId : null}
+      accountId={accountId}
+      sharePath={list && ranking.length && accountId ? screenSharePath(accountId, kind) : null}
       ranking={ranking}
       picks={picks}
     />

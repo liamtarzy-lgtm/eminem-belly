@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { rankTitle, removeTitle } from "@/lib/screen/actions";
 import { inGenre, placement } from "@/lib/screen/placement";
 import {
   SCREEN_GENRES,
   screenPath,
+  type ScreenChoice,
   type ScreenKind,
   type ScreenGenre,
   type ScreenTitle,
 } from "@/lib/screen/types";
-import { Poster } from "./Poster";
+import { ShareLinkButton } from "../ShareLinkButton";
+import { ScreenMatch } from "./ScreenMatch";
 import { TitleList } from "./TitleList";
 import { TitlePicker } from "./TitlePicker";
 
@@ -21,16 +23,16 @@ type Props = {
   genre: ScreenGenre | null;
   list: boolean;
   accountId: string | null;
+  sharePath: string | null;
   ranking: ScreenTitle[];
   picks: ScreenTitle[];
 };
 
-export function ScreenRanker({ kind, genre, list, accountId, ranking, picks }: Props) {
+export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking, picks }: Props) {
   const router = useRouter();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [pending, start] = useTransition();
   const [target, setTarget] = useState<ScreenTitle | null>(null);
-  const [choices, setChoices] = useState<boolean[]>([]);
+  const [choices, setChoices] = useState<ScreenChoice[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState("");
@@ -40,14 +42,13 @@ export function ScreenRanker({ kind, genre, list, accountId, ranking, picks }: P
   const opponent = step?.opponent;
   const listUrl = screenPath(kind, genre, true);
 
-  function choose(item: ScreenTitle, answers: boolean[]) {
+  function choose(item: ScreenTitle, answers: ScreenChoice[]) {
     setEditing("");
     setError("");
     setNote("");
     if (placement(ranking, genre, item.id, answers).opponent) {
       setChoices(answers);
       setTarget(item);
-      if (!dialog.current?.open) dialog.current?.showModal();
       return;
     }
     start(async () => {
@@ -59,13 +60,13 @@ export function ScreenRanker({ kind, genre, list, accountId, ranking, picks }: P
           genre,
           choices: answers,
           expectedIds: ranking.map((title) => title.id),
+          expectedTies: ranking.map((title) => title.tieGroup ?? null),
         });
         if ("error" in result) setError(result.error);
-        else setNote(`#${result.rank} · ${item.title}`);
+        else setNote(`${result.tied ? "Tied at " : ""}#${result.rank} · ${item.title}`);
       } catch {
         setError("Couldn’t save this pick. Please try again.");
       } finally {
-        dialog.current?.close();
         setTarget(null);
       }
     });
@@ -149,21 +150,30 @@ export function ScreenRanker({ kind, genre, list, accountId, ranking, picks }: P
       {list ? (
         <section className="mt-5">
           {ranking.length > 0 && (
-            <p className="mb-4 text-sm text-neutral-400">
-              {!accountId ? (
+            <div className="mb-4 flex items-center justify-between gap-3 text-sm">
+              {accountId && sharePath ? (
                 <>
+                  <p className="text-neutral-400">Your friends can see this ranking.</p>
+                  <ShareLinkButton
+                    key={sharePath}
+                    userId={accountId}
+                    listKey={kind}
+                    label={kind === "shows" ? "TV show" : "movie"}
+                    sharePath={sharePath}
+                  />
+                </>
+              ) : (
+                <p className="text-neutral-400">
                   <Link
                     href={`/sign-in?from=${encodeURIComponent(listUrl)}`}
                     className="font-semibold text-(--accent-soft) hover:underline"
                   >
                     Sign in
                   </Link>{" "}
-                  to keep this list across devices.
-                </>
-              ) : (
-                "Your friends can see this ranking."
+                  to share this list or send a friend invite.
+                </p>
               )}
-            </p>
+            </div>
           )}
           {items.length ? (
             <TitleList
@@ -234,77 +244,19 @@ export function ScreenRanker({ kind, genre, list, accountId, ranking, picks }: P
         />
       )}
 
-      <dialog
-        ref={dialog}
-        aria-labelledby="match-title"
-        onCancel={(event) => {
-          if (pending) event.preventDefault();
-        }}
-        onClose={() => setTarget(null)}
-        className="fixed inset-0 m-auto max-h-[94dvh] w-[calc(100%-1.25rem)] max-w-2xl rounded-2xl border border-(--border) bg-background p-3 text-foreground shadow-2xl backdrop:bg-black/85 sm:p-6"
-      >
-        {target && opponent && (
-          <>
-            <p className="text-center text-xs font-semibold tracking-wider text-(--accent-soft) uppercase">
-              {pending
-                ? "Saving…"
-                : step.comparisons === choices.length + 1
-                  ? "Final pick"
-                  : `Pick ${choices.length + 1} of up to ${step.comparisons}`}
-            </p>
-            <h2
-              id="match-title"
-              className="my-3 text-center text-xl font-bold tracking-tight sm:text-3xl"
-            >
-              Which do you like more?
-            </h2>
-            <div className="relative grid grid-cols-2 gap-2 sm:gap-4">
-              {[target, opponent].map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  disabled={pending}
-                  aria-label={`Choose ${item.title}`}
-                  className="group flex min-w-0 cursor-pointer flex-col items-center rounded-xl border border-(--border) bg-(--surface) p-2 transition hover:border-(--accent) focus-visible:outline-(--accent-soft) disabled:opacity-60 sm:p-5"
-                  onClick={() => choose(target, [...choices, target.id === item.id])}
-                >
-                  <Poster item={item} size="match" />
-                  <span className="mt-3 text-sm leading-tight font-semibold wrap-anywhere sm:text-lg">
-                    {item.title}
-                  </span>
-                  <span className="mt-1 text-xs text-neutral-400">{item.year}</span>
-                </button>
-              ))}
-              <span
-                aria-hidden
-                className="pointer-events-none absolute top-[42%] left-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-(--border) bg-background text-xs font-bold text-(--accent-soft)"
-              >
-                VS
-              </span>
-            </div>
-            <div className="mt-3 flex items-center justify-center gap-4 text-sm text-neutral-400">
-              {choices.length > 0 && (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => setChoices(choices.slice(0, -1))}
-                  className="p-2 hover:text-foreground"
-                >
-                  ← Back
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => dialog.current?.close()}
-                className="p-2 hover:text-foreground"
-              >
-                Cancel
-              </button>
-            </div>
-          </>
-        )}
-      </dialog>
+      {target && opponent && (
+        <ScreenMatch
+          kind={kind}
+          target={target}
+          opponent={opponent}
+          current={choices.length + 1}
+          total={step.comparisons}
+          pending={pending}
+          onChoose={(answer) => choose(target, [...choices, answer])}
+          onBack={() => setChoices(choices.slice(0, -1))}
+          onCancel={() => setTarget(null)}
+        />
+      )}
     </div>
   );
 }

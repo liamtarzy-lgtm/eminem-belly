@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { createInviteAction } from "@/lib/friends/actions";
 import { rankingPath } from "@/lib/friends/links";
+import { isScreenKind, screenPath } from "@/lib/screen/types";
 import { SocialIcon } from "./SocialIcon";
 
 type Kind = "public" | "invite";
@@ -12,13 +13,15 @@ type Feedback = { kind: Kind; message: string; url?: string; done?: boolean };
 export function ShareLinkButton({
   userId,
   listKey,
-  isDefault,
+  isDefault = false,
+  sharePath,
   label,
   fromFriends = false,
 }: {
   userId: string;
   listKey: string;
-  isDefault: boolean;
+  isDefault?: boolean;
+  sharePath?: string;
   label: string;
   fromFriends?: boolean;
 }) {
@@ -28,12 +31,13 @@ export function ShareLinkButton({
   const [inviteUrl, setInviteUrl] = useState("");
   const [busy, setBusy] = useState<Kind | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const screen = isScreenKind(listKey);
+  const publicPath = screen ? sharePath : rankingPath(userId, isDefault ? undefined : listKey);
 
   async function send(kind: Kind, method: "copy" | "share") {
     const inviting = kind === "invite";
-    let url = inviting
-      ? inviteUrl
-      : window.location.origin + rankingPath(userId, isDefault ? undefined : listKey);
+    if (!inviting && !publicPath) return;
+    let url = inviting ? inviteUrl : window.location.origin + publicPath;
     setBusy(kind);
     setFeedback(null);
     try {
@@ -180,10 +184,10 @@ export function ShareLinkButton({
             </button>
           </div>
           <p className="mt-1 text-sm text-neutral-400">
-            Anyone with {fromFriends ? "this" : "either"} link can see your name, full ranking and
-            tiers.
+            Anyone with {fromFriends ? "this" : "either"} link can see your name and{" "}
+            {screen ? `full ${label} ranking across all genres, including future updates.` : "full ranking and tiers."}
           </p>
-          {!fromFriends && (
+          {!fromFriends && publicPath && (
             <section className="my-5">
               <h3 className="flex items-center gap-2 font-semibold">
                 <SocialIcon name="globe" /> Public link
@@ -207,7 +211,7 @@ export function ShareLinkButton({
             <div className="mt-3 flex flex-wrap items-center justify-between gap-1 text-xs text-neutral-400">
               <span>One use · Expires in 7 days</span>
               <Link
-                href={fromFriends ? "/list" : "/friends"}
+                href={fromFriends ? (screen ? screenPath(listKey, null, true) : "/list") : "/friends"}
                 onClick={() => dialog.current?.close()}
                 className="underline underline-offset-2 hover:text-foreground"
               >

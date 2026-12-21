@@ -1,4 +1,5 @@
 export type ScreenKind = "shows" | "movies";
+export type ScreenChoice = boolean | "tie";
 
 export type ScreenTitle = {
   id: string;
@@ -6,6 +7,8 @@ export type ScreenTitle = {
   year: number | null;
   poster: string | null;
   genres: string[];
+  // Belongs to a person's ranking, never to catalog metadata.
+  tieGroup?: string | null;
 };
 
 export const SCREEN_GENRES = [

@@ -28,6 +28,10 @@ test("friend invitations", async (t) => {
     { id: 1, primaryArtist: "Eminem", title: "One", eminemRole: "primary" },
     { id: 2, primaryArtist: "Zed", title: "Two", eminemRole: "primary" },
   ]);
+  await db.insert(schema.screenTitles).values([
+    { id: "tt1234567", kind: "shows", title: "A show", genres: ["Comedy"] },
+    { id: "tt2345678", kind: "movies", title: "A movie", genres: ["Drama"] },
+  ]);
   t.beforeEach(async () => {
     // Foreign keys cascade to invites, friendships and rankings.
     await db.delete(schema.users);
@@ -61,6 +65,29 @@ test("friend invitations", async (t) => {
     assert.ok(!JSON.stringify(pending).includes(token));
     assert.equal(await findInvite(pending.id), null);
   });
+
+  for (const kind of ["shows", "movies"] as const) {
+    await t.test(`${kind} invites require the matching list and explicit acceptance`, async () => {
+      const other = kind === "shows" ? "movies" : "shows";
+      const titleId = kind === "shows" ? "tt1234567" : "tt2345678";
+      await assert.rejects(createInvite("alice", kind)); // Has songs only.
+      await db.insert(schema.screenRankings).values({ userId: "cam", kind, titleId, position: 1 });
+      await assert.rejects(createInvite("cam", other));
+      const token = await createInvite("cam", kind);
+      assert.deepEqual(await findInvite(token), { senderId: "cam", listKey: kind });
+      assert.equal((await getPendingInvites("cam"))[0].label, kind === "shows" ? "TV shows" : "Movies");
+      assert.equal(await getInviteStatus(token, "cam", kind, null), "available");
+      assert.equal(await acceptInvite(token, "cam", other, "bob"), "invalid");
+      assert.equal(await acceptInvite(token, "cam", kind, guest), "invalid");
+      assert.equal(await areFriends("cam", "bob"), false);
+      assert.equal(await acceptInvite(token, "cam", kind, "bob"), "friends");
+      assert.equal(await areFriends("bob", "cam"), true);
+      assert.equal(await acceptInvite(token, "cam", kind, "alice"), "used");
+      const next = await createInvite("cam", kind);
+      await db.delete(schema.screenRankings).where(eq(schema.screenRankings.userId, "cam"));
+      assert.equal(await acceptInvite(next, "cam", kind, "alice"), "invalid");
+    });
+  }
 
   await t.test("only a real account can accept a matching, non-self invitation", async () => {
     await assert.rejects(createInvite(guest, "all"));

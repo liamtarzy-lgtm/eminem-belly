@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { clearSingleTies } from "@/lib/screen/data";
 
 const { rankings, comparisons, insertionSessions, userArtists, savedSongs, users } = schema;
 const { screenRankings } = schema;
@@ -76,8 +77,8 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
     // Keep the account's order, then append new guest titles in guest order
     // independently for shows and movies. Merge and clean up in one transaction.
     db.run(sql`
-      INSERT INTO ${screenRankings} (user_id, kind, title_id, position)
-      SELECT ${userId}, guest.kind, guest.title_id,
+      INSERT INTO ${screenRankings} (user_id, kind, title_id, tie_group, position)
+      SELECT ${userId}, guest.kind, guest.title_id, guest.tie_group,
         coalesce(account.last_position, 0) +
           row_number() OVER (PARTITION BY guest.kind ORDER BY guest.position)
       FROM ${screenRankings} AS guest
@@ -90,6 +91,7 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
         WHERE mine.user_id = ${userId} AND mine.kind = guest.kind AND mine.title_id = guest.title_id
       )
     `),
+    clearSingleTies(userId),
     db.delete(screenRankings).where(eq(screenRankings.userId, guestId)),
     // Whatever didn't move goes away with the guest.
     db.delete(rankings).where(eq(rankings.userId, guestId)),

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { findInvite } from "@/lib/friends/data";
 import { inviteCookie } from "@/lib/friends/invitation";
 import { rankingPath } from "@/lib/friends/links";
+import { screenSharePath } from "@/lib/friends/screen-share";
+import { isScreenKind } from "@/lib/screen/types";
 
 // Keep the one-use secret out of the rendered page, analytics, Google sign-in
 // and any ranking URL someone copies from their browser. A preview bot or a
@@ -9,7 +11,12 @@ import { rankingPath } from "@/lib/friends/links";
 export async function GET(req: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const invite = await findInvite(token);
-  const url = new URL(invite ? rankingPath(invite.senderId, invite.listKey) : "/invite", req.url);
+  const path = !invite
+    ? "/invite"
+    : isScreenKind(invite.listKey)
+      ? screenSharePath(invite.senderId, invite.listKey)
+      : rankingPath(invite.senderId, invite.listKey);
+  const url = new URL(path, req.url);
   const ref = token.slice(-12);
   if (invite) url.searchParams.set("request", ref);
   // A relative redirect preserves the host the recipient opened, even behind

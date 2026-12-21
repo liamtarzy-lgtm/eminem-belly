@@ -2,18 +2,6 @@
 import { createDbClient } from "../src/db/client";
 
 async function main() {
-  if (process.argv.includes("--production-release")) {
-    if (process.env.VERCEL_ENV === "preview") return;
-    if (
-      process.env.VERCEL_ENV !== "production" ||
-      process.env.VERCEL_GIT_REPO_ID !== "1227544111" ||
-      process.env.VERCEL_GIT_COMMIT_REF !== "main" ||
-      !/^(libsql|https):\/\//.test(process.env.DATABASE_URL ?? "") ||
-      !process.env.TURSO_AUTH_TOKEN
-    ) {
-      throw new Error("Expected the SongRanker production environment.");
-    }
-  }
   if (!process.env.DATABASE_URL) {
     throw new Error("Set DATABASE_URL for the existing SongRanker database before migrating.");
   }
