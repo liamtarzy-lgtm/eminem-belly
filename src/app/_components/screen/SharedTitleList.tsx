@@ -5,7 +5,7 @@ import { useState } from "react";
 import { withScreenRanks } from "@/lib/screen/placement";
 import { baseScreenId } from "@/lib/screen/seasons";
 import { screenPath, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
-import { rankButtonClass, ViewerRank } from "../ViewerRank";
+import { rankButtonClass, restoreFocus, ViewerRank } from "../ViewerRank";
 import { TitleList } from "./TitleList";
 import { useScreenComparison } from "./useScreenComparison";
 
@@ -39,13 +39,12 @@ export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
 
   function viewerAction(item: ScreenTitle) {
     const rank = ranks.get(item.id);
-    if (rank !== undefined) return <ViewerRank rank={rank} />;
 
     // A whole series and its individual seasons can't coexist. Point to
     // the viewer's existing choice instead of offering an invalid addition.
     const seriesRank = ranks.get(baseScreenId(item.id));
     const count = seasons.get(item.id);
-    if (seriesRank || count) {
+    if (rank === undefined && (seriesRank || count)) {
       const label = seriesRank ? `Series #${seriesRank}` : `${count} season${count === 1 ? "" : "s"}`;
       return (
         <Link
@@ -59,23 +58,40 @@ export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
     }
 
     const selected = selectedId === item.id;
+    const focus = selected && !pending && !match ? restoreFocus : undefined;
+    function choose() {
+      setSelectedId(item.id);
+      setError("");
+      setNote("");
+      pick(item);
+    }
+
     return (
       <>
-        <button
-          type="button"
-          aria-label={`Rank ${item.title}`}
-          aria-haspopup={ranking.length ? "dialog" : undefined}
-          className={rankButtonClass}
-          disabled={pending}
-          onClick={() => {
-            setSelectedId(item.id);
-            setError("");
-            setNote("");
-            pick(item);
-          }}
-        >
-          {selected && pending ? "Saving…" : "Rank it"}
-        </button>
+        {rank !== undefined ? (
+          <ViewerRank
+            ref={focus}
+            rank={rank}
+            title={item.title}
+            disabled={pending}
+            onClick={choose}
+            status={ranking.length === 1
+              ? `Rank another ${kind === "shows" ? "show" : "movie"} first to compare.`
+              : undefined}
+          />
+        ) : (
+          <button
+            ref={focus}
+            type="button"
+            aria-label={`Rank ${item.title}`}
+            aria-haspopup={ranking.length ? "dialog" : undefined}
+            className={`${rankButtonClass} min-w-16`}
+            disabled={pending}
+            onClick={choose}
+          >
+            {selected && pending ? "Saving…" : "Rank it"}
+          </button>
+        )}
         {selected && error && (
           <span role="alert" className="mt-1 max-w-28 text-right text-xs text-(--accent-soft)">
             {error}

@@ -39,6 +39,14 @@ export default async function HomePage() {
     getCurrentList(),
   ]);
   const step = stepResult.step;
+  const search = (
+    <SearchAddSong
+      key={list.key}
+      artist={list.kind === "artist"
+        ? { key: list.key, name: list.label, sessionId: step?.sessionId ?? null }
+        : null}
+    />
+  );
 
   if (!stepResult.ok) {
     return (
@@ -50,6 +58,7 @@ export default async function HomePage() {
         <p className="text-(--muted)">
           The music catalog didn&apos;t respond. Give it a few seconds and try again.
         </p>
+        {list.kind === "artist" && <div className="w-full">{search}</div>}
         <Link
           href="/"
           className="rounded-lg bg-(--accent) px-5 py-2.5 font-semibold text-white hover:bg-(--accent-soft)"
@@ -77,11 +86,6 @@ export default async function HomePage() {
   // Eager-load the next few songs' covers so the next matchup paints instantly.
   for (const url of nextArt) preload(url, { as: "image" });
 
-  const placeholder =
-    list.kind === "all"
-      ? "Search any song to add to All..."
-      : `Search a ${list.label} song to rank...`;
-
   if (!step && list.kind === "all") {
     return (
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 px-6 py-16 text-center">
@@ -91,9 +95,7 @@ export default async function HomePage() {
           Songs you&apos;ve ranked for any artist show up here to compare
           head-to-head. Rank some artists first, or search for any song.
         </p>
-        <div className="w-full">
-          <SearchAddSong placeholder={placeholder} />
-        </div>
+        <div className="w-full">{search}</div>
       </div>
     );
   }
@@ -109,6 +111,7 @@ export default async function HomePage() {
           {list.label} legend status confirmed.{" "}
           {isGuest ? "Sign in to save and see your final list." : "Check your final list."}
         </p>
+        <div className="w-full">{search}</div>
         <Link
           href="/list"
           className="rounded-lg bg-(--accent) px-5 py-2.5 font-semibold text-white hover:bg-(--accent-soft)"
@@ -123,9 +126,7 @@ export default async function HomePage() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 pb-3 pt-2 sm:px-6 sm:pt-6 sm:pb-6">
-      <div className="mb-3 sm:mb-4">
-        <SearchAddSong placeholder={placeholder} />
-      </div>
+      <div className="mb-3 sm:mb-4">{search}</div>
       <div className="mb-2 flex items-center justify-between gap-3 px-1 sm:mb-4">
         <div className="min-w-0 flex items-center gap-2.5">
           <ListChip list={list} pictures={chipPictures} />

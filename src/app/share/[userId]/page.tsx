@@ -158,6 +158,7 @@ export default async function SharePage({
         accountId={viewer && !viewer.isGuest ? viewer.userId : null}
         listKey={list.key}
         enabled={viewerRanks !== null}
+        solo={viewerRanks?.size === 1}
       >
         {ranked.length === 0 ? (
           <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-10 text-center text-(--muted)">

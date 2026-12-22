@@ -2,44 +2,49 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  searchSongs,
-  startInsertion,
-  startInsertionFromDeezer,
-  startRecompare,
-  type SearchResult,
-} from "@/lib/ranking/actions";
-import { SongImage } from "./SongImage";
-import { PlayPreview } from "./PlayPreview";
+import { pickSong, type SearchResult } from "@/lib/ranking/actions";
+import { BrowseSongs, type BrowseArtist } from "./BrowseSongs";
+import { SongResults } from "./SongResults";
+import { filterSongs, normalize, useSongSearch, withRanks, type Catalog } from "./useSongSearch";
 
-export function SearchAddSong({ placeholder }: { placeholder: string }) {
+function matchingSongs(catalog: Catalog | undefined, query: string) {
+  const filter = normalize(query);
+  if (!catalog || !filter) return { songs: [], exact: false };
+  const matches = filterSongs(catalog.songs, filter);
+  const exact = matches.findIndex((song) => normalize(song.title) === filter);
+  // An album or artist match can otherwise push an exact title off screen.
+  if (exact > 0) matches.unshift(matches.splice(exact, 1)[0]);
+  return { songs: withRanks(matches.slice(0, 20), catalog.ranks), exact: exact >= 0 };
+}
+
+function mergeHits(local: SearchResult[], remote: SearchResult[]) {
+  if (!local.length || !remote.length) return local.length ? local : remote;
+  // The same recording may also be returned under a different release ID.
+  const recording = (song: SearchResult) => normalize(`${song.title}|${song.primaryArtist}`);
+  const keys = new Set(local.map((song) => song.key));
+  const titles = new Set(local.map(recording));
+  return [...local, ...remote.filter((song) => !keys.has(song.key) && !titles.has(recording(song)))];
+}
+
+export function SearchAddSong({ artist }: { artist: BrowseArtist | null }) {
+  const placeholder = artist
+    ? `Search for a song by ${artist.name}…`
+    : "Search any song to add to All...";
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
+  // Search and Browse share one artist's catalog. The page keys this
+  // component by list, so switching artists releases the previous catalog.
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
   const [pendingSong, setPendingSong] = useState<SearchResult | null>(null);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) {
-      setResults([]);
-      setOpen(false);
-      setSearching(false);
-      return;
-    }
-    setSearching(true);
-    const id = setTimeout(async () => {
-      const songs = await searchSongs(q);
-      setResults(songs);
-      setSearching(false);
-      setOpen(true);
-    }, 220);
-    return () => clearTimeout(id);
-  }, [query]);
+  const local = matchingSongs(catalog?.sessionId === artist?.sessionId ? catalog : undefined, query);
+  const remote = useSongSearch(open && !local.exact ? query : "", artist?.sessionId);
+  const songs = mergeHits(local.songs, remote.songs);
 
   // Close on outside click
   useEffect(() => {
@@ -62,9 +67,8 @@ export function SearchAddSong({ placeholder }: { placeholder: string }) {
 
   const reset = () => {
     setQuery("");
-    setResults([]);
     setOpen(false);
-    setSearching(false);
+    setError("");
     inputRef.current?.blur();
   };
 
@@ -75,14 +79,13 @@ export function SearchAddSong({ placeholder }: { placeholder: string }) {
     // matchup — runs inside one transition, so isPending stays true (and
     // the loading pill stays up) until the new comparison is on screen.
     startTransition(async () => {
-      // Already-ranked songs get re-ranked: pulled out of the list and
-      // re-inserted via a fresh set of comparisons.
-      if (song.rank !== null && song.songId) await startRecompare(song.songId);
-      else if (song.songId) await startInsertion(song.songId);
-      else if (song.deezerId) await startInsertionFromDeezer(song.deezerId);
-      // This component only lives on "/", so one refresh re-renders the
-      // matchup (push("/") + refresh() rendered the page twice).
-      router.refresh();
+      try {
+        const result = await pickSong(artist?.key ?? "all", song.songId, song.deezerId, song.rank !== null);
+        if (result?.error) setError(result.error);
+        else router.refresh();
+      } catch {
+        setError("Couldn’t start the comparison. Try again.");
+      }
     });
   };
 
@@ -95,8 +98,12 @@ export function SearchAddSong({ placeholder }: { placeholder: string }) {
           ref={inputRef}
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onFocus={() => results.length && setOpen(true)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+            setError("");
+          }}
+          onFocus={() => setOpen(true)}
           onKeyDown={(e) => {
             if (e.key === "Escape") reset();
           }}
@@ -114,6 +121,17 @@ export function SearchAddSong({ placeholder }: { placeholder: string }) {
           </button>
         )}
       </div>
+      {artist && (
+        <BrowseSongs
+          artist={artist}
+          catalog={catalog}
+          onCatalog={setCatalog}
+          onPick={onPick}
+          onOpen={reset}
+          disabled={isPending}
+        />
+      )}
+      {error && <p role="alert" className="mt-2 text-sm text-(--accent-soft)">{error}</p>}
       {loading && (
         <div
           role="status"
@@ -127,75 +145,13 @@ export function SearchAddSong({ placeholder }: { placeholder: string }) {
         </div>
       )}
       {open && query.trim() && (
-        <div className="absolute left-0 right-0 top-full mt-2 z-30 max-h-96 overflow-auto rounded-lg border border-(--border) bg-(--surface) shadow-xl">
-          {searching && (
-            <div className="p-3 text-center text-sm text-(--muted)">
-              searching...
+        <div className="absolute left-0 right-0 top-full mt-2 z-30 max-h-96 overflow-auto text-left rounded-lg border border-(--border) bg-(--surface) shadow-xl">
+          <SongResults songs={songs} artistName={artist?.name} onPick={onPick} disabled={isPending} />
+          {(remote.message || !songs.length) && (
+            <div role="status" className="sticky bottom-0 bg-(--surface) p-3 text-center text-sm text-(--muted)">
+              {remote.message || "No matches"}
             </div>
           )}
-          {!searching && results.length === 0 && (
-            <div className="p-3 text-center text-sm text-(--muted)">
-              no matches
-            </div>
-          )}
-          {results.map((song) => (
-            <div
-              key={song.key}
-              className="flex w-full items-center gap-3 border-b border-(--border) px-3 py-2 last:border-b-0 hover:bg-(--surface-2)"
-            >
-              {/* Cover + play: separate from the pick button (no nested buttons). */}
-              <div className="relative shrink-0">
-                <SongImage song={song} size="sm" />
-                {song.hasPreview && (
-                  <PlayPreview
-                    songId={song.songId ?? undefined}
-                    deezerId={song.songId === null ? (song.deezerId ?? undefined) : undefined}
-                    hasPreview={song.hasPreview}
-                    title={song.title}
-                    artist={song.primaryArtist}
-                    size="sm"
-                    className="absolute inset-0 m-auto"
-                  />
-                )}
-                {song.rank !== null && (
-                  <span className="pointer-events-none absolute -left-1.5 -top-1.5 rounded-full bg-(--accent) px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white shadow">
-                    #{song.rank}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => onPick(song)}
-                className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="truncate font-medium">{song.title}</div>
-                  <div className="truncate text-sm text-(--muted)">
-                    {song.primaryArtist}
-                    {song.isFeature && " · feature"}
-                    {song.album && (
-                      <span className="text-(--muted)/70"> · {song.album}</span>
-                    )}
-                  </div>
-                </div>
-                {isPending && pendingSong?.key === song.key ? (
-                  <span className="shrink-0 text-xs text-(--muted)">
-                    {song.rank !== null ? "loading..." : "adding..."}
-                  </span>
-                ) : song.rank !== null ? (
-                  <span className="flex shrink-0 flex-col items-end leading-tight">
-                    <span className="text-xs font-semibold tabular-nums text-foreground">
-                      ranked #{song.rank}
-                    </span>
-                    <span className="text-[11px] text-(--accent-soft)">re-rank ↺</span>
-                  </span>
-                ) : (
-                  <span className="shrink-0 text-xs text-(--accent-soft)">add +</span>
-                )}
-              </button>
-            </div>
-          ))}
         </div>
       )}
     </div>

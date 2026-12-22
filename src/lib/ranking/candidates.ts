@@ -1,11 +1,9 @@
 import "server-only";
-import { after } from "next/server";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import {
   getFullCatalog,
   getTopTracks,
-  warmFullCatalog,
   type CatalogTrack,
 } from "@/lib/deezer";
 import type { ListInfo } from "@/lib/lists";
@@ -64,13 +62,13 @@ export async function ensureSong(t: CatalogTrack): Promise<Song> {
 
 /**
  * Unranked tracks for an artist list, most popular first. Uses the fast
- * top-100 list until it's exhausted, then the full discography (and warms
- * the full catalog in the background meanwhile so it's ready).
+ * top-100 list while it has enough options for a new matchup.
  */
 async function liveQueue(
   userId: string,
   list: Extract<ListInfo, { kind: "artist" }>,
   excludeDeezerIds: number[],
+  coversOnly = false,
 ): Promise<CatalogTrack[]> {
   const { deezerArtistId, name } = list.artist;
   const [top, ranked] = await Promise.all([
@@ -79,21 +77,17 @@ async function liveQueue(
   ]);
   const skip = new Set([...ranked, ...excludeDeezerIds]);
   const fromTop = top.filter((t) => !skip.has(t.deezerId));
-  if (fromTop.length >= 6) {
-    after(() => warmFullCatalog(deezerArtistId, name));
-    return fromTop;
-  }
-  let full: CatalogTrack[];
+  // Preloading a few covers must never build the whole discography.
+  if (fromTop.length || coversOnly) return fromTop;
   try {
-    full = await getFullCatalog(deezerArtistId, name);
+    const full = await getFullCatalog(deezerArtistId, name);
+    return full.filter((t) => !skip.has(t.deezerId));
   } catch (e) {
     // Couldn't build the discography. If the top list also failed we can't
     // tell "nothing left" from "Deezer unreachable" — surface the error.
     if (top.length === 0) throw e;
     return fromTop;
   }
-  const seen = new Set(fromTop.map((t) => t.deezerId));
-  return [...fromTop, ...full.filter((t) => !skip.has(t.deezerId) && !seen.has(t.deezerId))];
 }
 
 /** Next song to place in this list, or null when there's nothing left. */
@@ -136,6 +130,7 @@ export async function upcomingArt(
     userId,
     list,
     exclude.map((s) => s.deezerTrackId).filter((x): x is number => x !== null),
+    true,
   ).catch(() => [] as CatalogTrack[]);
   return queue
     .slice(0, n)

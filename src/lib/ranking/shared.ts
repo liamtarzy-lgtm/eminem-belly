@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getListInfo, parseListKey } from "@/lib/lists";
 import type { Viewer } from "@/lib/session";
+import type { SongReorder } from "./reorder";
 import { getActiveSession, getRankingForSong, getSongInRangeExcluding } from "./queries";
 
 export type SharedSongAnswer = {
@@ -18,6 +19,7 @@ export type SharedSongRequest = {
   songId: number;
   replaceSessionId?: number;
   answer?: SharedSongAnswer;
+  reorder?: SongReorder;
 };
 
 // Resolve the song against the shared list, independently of the viewer's
@@ -46,9 +48,15 @@ export async function resolveSharedSong(viewer: Viewer | null, input: SharedSong
     viewer && getActiveSession(viewer.userId, key),
   ]);
   if (!shared) return unavailable;
-  if (ranked) return { kind: "ranked" } as const;
+  if (ranked && input.reorder === undefined) return { kind: "ranked" } as const;
   const list = await getListInfo(key);
   if (list.key !== key) return unavailable;
+  if (input.reorder !== undefined) {
+    if (!ranked || !viewer || answer !== undefined) return unavailable;
+    return {
+      kind: "reorder", userId: viewer.userId, list, target: shared.song, draft: input.reorder,
+    } as const;
+  }
   // A stale dialog must never start a new insertion, replace a newer one,
   // or apply its answer to the next opponent in another tab.
   if (answer !== undefined) {

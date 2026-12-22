@@ -1,0 +1,124 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import type { ListKey } from "@/lib/lists";
+import { getSongById } from "./queries";
+
+const { rankings, insertionSessions, comparisons } = schema;
+const draftSchema = z.object({
+  version: z.string().optional(),
+  choices: z.array(z.enum(["target", "opponent", "tie"])).max(32),
+});
+export type SongReorder = z.infer<typeof draftSchema>;
+const unavailable = { kind: "unavailable" } as const;
+
+// Replaying a short set of choices keeps the old rank visible until the
+// last pick. Closing the dialog or going back requires no rollback.
+export async function reorderSong(
+  userId: string, listKey: ListKey, songId: number, draft: SongReorder, replaceSessionId?: number,
+) {
+  const parsed = draftSchema.safeParse(draft);
+  if (!parsed.success) return unavailable;
+  const { choices } = parsed.data;
+  const inList = and(eq(rankings.userId, userId), eq(rankings.listKey, listKey));
+  const fields = { id: rankings.songId, tie: rankings.tiedWithSongId };
+  const rows = await db.select(fields).from(rankings).where(inList).orderBy(asc(rankings.position));
+  const version = createHash("sha256").update(JSON.stringify(rows)).digest("base64url");
+  if ((choices.length || draft.version !== undefined) && draft.version !== version) return unavailable;
+  if (rows.length < 2 || !rows.some((row) => row.id === songId)) return unavailable;
+
+  // Recover adjacent tie groups before taking the target out, so removing
+  // the middle member of a tie leaves its other members together.
+  const groups: number[][] = [];
+  for (const [i, row] of rows.entries()) {
+    const prev = rows[i - 1];
+    if (prev && (prev.tie === row.id || row.tie === prev.id)) groups.at(-1)!.push(row.id);
+    else groups.push([row.id]);
+  }
+  const original = groups.find((group) => group.includes(songId))!;
+  original.splice(original.indexOf(songId), 1);
+  const peers = groups.filter((group) => group.length);
+  const max = Math.ceil(Math.log2(peers.length + 1));
+  let low = 0;
+  let high = peers.length;
+  let tied = false;
+  const opponents: number[] = [];
+  for (const choice of choices) {
+    if (low === high || tied) return unavailable;
+    const mid = Math.floor((low + high) / 2);
+    opponents.push(peers[mid][0]);
+    if (choice === "target") high = mid;
+    else if (choice === "opponent") low = mid + 1;
+    else {
+      low = mid;
+      tied = true;
+    }
+  }
+  if (!tied && low < high) {
+    const opponent = await getSongById(peers[Math.floor((low + high) / 2)][0]);
+    if (!opponent) return unavailable;
+    return {
+      kind: "compare", opponent, progress: { current: choices.length + 1, max },
+      reorder: { version, choices },
+    } as const;
+  }
+
+  if (tied) peers[low].push(songId);
+  else peers.splice(low, 0, [songId]);
+  const oldRows = new Map(rows.map((row, i) => [row.id, { ...row, position: i + 1 }]));
+  let position = 0;
+  const moves = peers.flatMap((group) => group.map((id, i) => {
+    const old = oldRows.get(id)!;
+    // Only rebuild links in the groups we edited. A link from each member
+    // to the previous one is sufficient for the display-rank calculation.
+    const tie = group === original || group === peers[low] || old.tie === songId
+      ? group[i - 1] ?? null : old.tie;
+    return { id, position: ++position, tie };
+  })).filter((move) => {
+    const old = oldRows.get(move.id)!;
+    return old.position !== move.position || old.tie !== move.tie;
+  });
+  if (!moves.length) return { kind: "ranked" } as const;
+
+  return db.transaction(async (tx) => {
+    // Recheck under the write lock. A different tab may have changed either
+    // the ranking or the unfinished insertion while the dialog was open.
+    const fresh = await tx.select(fields).from(rankings).where(inList).orderBy(asc(rankings.position));
+    if (JSON.stringify(fresh) !== JSON.stringify(rows)) return unavailable;
+    const active = and(
+      eq(insertionSessions.userId, userId), eq(insertionSessions.listKey, listKey),
+      eq(insertionSessions.status, "active"),
+    );
+    const current = await tx.select().from(insertionSessions).where(active).get();
+    if (current?.questionsAsked && current.id !== replaceSessionId) {
+      return { kind: "confirm", sessionId: current.id } as const;
+    }
+    const now = new Date();
+    if (current) {
+      await tx.update(insertionSessions).set({ status: "abandoned", completedAt: now }).where(active);
+    }
+    // Stage only changed rows at negative positions to avoid unique-index
+    // collisions. A single bound JSON value also works for long lists.
+    const patch = JSON.stringify(moves);
+    await tx.run(sql`UPDATE rankings SET position = -position
+      WHERE user_id = ${userId} AND list_key = ${listKey}
+      AND song_id IN (SELECT value ->> 'id' FROM json_each(${patch}))`);
+    await tx.run(sql`UPDATE rankings SET position = value ->> 'position',
+      tied_with_song_id = value ->> 'tie', updated_at = unixepoch()
+      FROM json_each(${patch})
+      WHERE user_id = ${userId} AND list_key = ${listKey} AND song_id = value ->> 'id'`);
+    const placed = moves.find((move) => move.id === songId)?.position ?? oldRows.get(songId)!.position;
+    const [session] = await tx.insert(insertionSessions).values({
+      userId, listKey, targetSongId: songId, isRecompare: true, status: "completed",
+      completedAt: now, low: placed, high: placed, questionsAsked: choices.length, maxQuestions: max,
+    }).returning({ id: insertionSessions.id });
+    await tx.insert(comparisons).values(opponents.map((opponent, i) => ({
+      userId, listKey, sessionId: session.id,
+      winnerSongId: choices[i] === "opponent" ? opponent : songId,
+      loserSongId: choices[i] === "opponent" ? songId : opponent,
+    })));
+    return { kind: "ranked" } as const;
+  });
+}

@@ -3,7 +3,6 @@
 import { refresh, revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getFriendRanks, type FriendRanks } from "@/lib/friends/affinity";
@@ -11,9 +10,6 @@ import { getCurrentUserId, getOrCreateViewerId, getViewer, requireAccountId } fr
 import {
   getDeezerArtist,
   getDeezerTrack,
-  warmFullCatalog,
-  searchAllTracks,
-  searchArtistTracks,
   searchArtists,
   type DeezerArtist,
 } from "@/lib/deezer";
@@ -28,17 +24,16 @@ import {
   type ListKey,
 } from "@/lib/lists";
 import { ensureSong, nextCandidate } from "./candidates";
+import { getSongOptions, getSongRanks } from "./catalog";
 import { resolveSharedSong, type SharedSongRequest } from "./shared";
+import { reorderSong, type SongReorder } from "./reorder";
 import {
   getActiveSession,
-  getRanking,
   getRankingCount,
   getRankingForSong,
   getSongAtPosition,
   getSongById,
   getSongInRangeExcluding,
-  searchCatalog,
-  withDisplayRanks,
 } from "./queries";
 
 const { rankings, comparisons, insertionSessions } = schema;
@@ -333,8 +328,18 @@ export async function rankSharedSong(input: SharedSongRequest) {
     refresh();
     return pick;
   }
-  let step: Step | null;
-  if (pick.kind === "start") {
+  let step: Step | (Omit<CompareStep, "sessionId" | "isPair"> & { reorder: SongReorder }) | null;
+  if (pick.kind === "reorder") {
+    const result = await reorderSong(
+      pick.userId, pick.list.key, pick.target.id, pick.draft, input.replaceSessionId,
+    );
+    if (result.kind !== "compare") {
+      if (result.kind === "ranked") safeRevalidate("/", "/list");
+      if (result.kind !== "confirm") refresh();
+      return result;
+    }
+    step = { ...result, target: pick.target };
+  } else if (pick.kind === "start") {
     step = await startInsertionIn(await getOrCreateViewerId(), pick.list, pick.target, "solo");
   } else if (pick.kind === "resume") {
     step = await getSessionStep(pick.session);
@@ -357,13 +362,14 @@ export async function rankSharedSong(input: SharedSongRequest) {
     refresh();
     return { kind: "ranked" } as const;
   }
-  const { sessionId, progress, target, opponent } = step;
+  const { progress, target, opponent } = step;
   const friends: FriendRanks = viewer && !viewer.isGuest
     ? await getFriendRanks(viewer.userId, pick.list.key, [String(target.id), String(opponent.id)])
         .catch(() => ({}))
     : {};
   return {
-    kind: "compare", sessionId, progress, scope: pick.list.label, friends,
+    kind: "compare", progress, scope: pick.list.label, friends,
+    ...("reorder" in step ? { reorder: step.reorder } : { sessionId: step.sessionId }),
     target: sharedCard(target), opponent: sharedCard(opponent),
   } as const;
 }
@@ -765,54 +771,31 @@ export async function searchSongs(query: string): Promise<SearchResult[]> {
   const userId = await getCurrentUserId();
   const list = await getCurrentList();
 
-  const rankingPromise = getRanking(userId, list.key).then(withDisplayRanks);
-
-  if (list.kind === "artist" && list.curated) {
-    const [songs, ranked] = await Promise.all([
-      searchCatalog(query, list.artist.id, 20),
-      rankingPromise,
-    ]);
-    const rankBySong = new Map(ranked.map((r) => [r.song.id, r.displayRank]));
-    return songs.map((s) => ({
-      key: `s${s.id}`,
-      songId: s.id,
-      deezerId: s.deezerTrackId,
-      title: s.title,
-      primaryArtist: s.primaryArtist,
-      album: s.album,
-      artUrl: s.artUrl,
-      isFeature: s.eminemRole === "feature",
-      hasPreview: !!(s.previewUrl || s.deezerTrackId),
-      rank: rankBySong.get(s.id) ?? null,
-    }));
-  }
-
-  const [tracks, ranked] = await Promise.all([
-    list.kind === "artist"
-      ? searchArtistTracks(list.artist.deezerArtistId, list.artist.name, query)
-      : searchAllTracks(query),
-    rankingPromise,
+  const [songs, ranks] = await Promise.all([
+    getSongOptions(list, query),
+    getSongRanks(userId, list),
   ]);
-  const byDeezer = new Map(
-    ranked
-      .filter((r) => r.song.deezerTrackId !== null)
-      .map((r) => [r.song.deezerTrackId!, r]),
-  );
-  return tracks.map((t) => {
-    const r = byDeezer.get(t.deezerId);
-    return {
-      key: `d${t.deezerId}`,
-      songId: r?.song.id ?? null,
-      deezerId: t.deezerId,
-      title: t.title,
-      primaryArtist: t.primaryArtist,
-      album: t.album,
-      artUrl: t.artUrl,
-      isFeature: list.kind === "artist" && t.primaryArtist !== list.artist.name,
-      hasPreview: true,
-      rank: r?.displayRank ?? null,
-    };
+  return songs.map((song) => {
+    const ranked = ranks[song.key];
+    return { ...song, songId: ranked?.songId ?? song.songId, rank: ranked?.rank ?? null };
   });
+}
+
+// Switching artists in another tab changes the list cookie. A cached result
+// must never start a comparison against that other list.
+export async function pickSong(
+  listKey: string, songId: number | null, deezerId: number | null, rerank: boolean,
+) {
+  const list = await getCurrentList();
+  if (list.key !== listKey) return { error: "Your list changed. Refresh and try again." };
+  if (songId && Number.isSafeInteger(songId) && songId > 0) {
+    if (rerank) await startRecompare(songId);
+    else await startInsertion(songId);
+  } else if (deezerId && Number.isSafeInteger(deezerId) && deezerId > 0) {
+    await startInsertionFromDeezer(deezerId);
+  } else {
+    return { error: "That song is unavailable." };
+  }
 }
 
 // ── Artists & lists ─────────────────────────────────────────────────────
@@ -854,8 +837,6 @@ export async function selectArtist(deezerArtistId: number): Promise<void> {
   await recordUserArtist(userId, row.id);
   await setListCookie(artistListKey(row.id));
 
-  // Warm the full discography so search + later picks are instant.
-  after(() => warmFullCatalog(a.id, a.name));
   safeRevalidate("/", "/list");
 }
 

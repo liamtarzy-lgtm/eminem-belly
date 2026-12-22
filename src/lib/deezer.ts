@@ -246,6 +246,14 @@ function titleCredits(title: string, artistName: string): boolean {
   return re.test(title);
 }
 
+// Joint singles often have a plain title and just one primary artist.
+// Use the actual credit IDs, including co-leads, when Deezer supplies them.
+function creditedTo(track: RawTrack, artistId: number, artistName: string) {
+  return track.artist.id === artistId ||
+    track.contributors?.some((artist) => artist.id === artistId) ||
+    titleCredits(track.title, artistName);
+}
+
 function featuredFromTitle(title: string): string[] {
   const m = title.match(/[([](?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)[)\]]/i);
   if (!m) return [];
@@ -365,9 +373,8 @@ export const getTopTracks = unstable_cache(buildTopTracks, ["deezer-top-v2"], {
 
 /**
  * Full catalog: every album/EP/single tracklist + top tracks + features
- * found by search (tracks whose title credits the artist). Slower when cold
- * (one call per release), so it's warmed in the background when an artist
- * is picked.
+ * found by search. Only built for
+ * browsing or when the regular queue runs low on popular songs.
  */
 export async function buildFullCatalog(
   artistId: number,
@@ -388,7 +395,7 @@ export async function buildFullCatalog(
           if (!res) failedAlbums++;
           const meta = albumMeta(a);
           const tracks = (res?.data ?? []).filter(
-            (t) => t.artist.id === artistId || titleCredits(t.title, artistName),
+            (t) => creditedTo(t, artistId, artistName),
           );
           for (const t of tracks) noteAlbum(originals, t, meta);
           return tracks.map((t) => ({ track: toCatalog(t, meta), type: a.record_type }));
@@ -411,23 +418,24 @@ export async function buildFullCatalog(
         ),
       ),
     ]);
-    const features = searchPages
-      .flatMap((p) => p?.data ?? [])
-      .filter((t) => t.artist.id !== artistId && titleCredits(t.title, artistName))
+    const results = searchPages.flatMap((p) => p?.data ?? []);
+    const features = results
+      .filter((t) => t.artist.id !== artistId && creditedTo(t, artistId, artistName))
       .map((t) => toCatalog(t));
+    const known = [...top, ...own.map((o) => o.track), ...features];
+    const collaborations = await checkCredits(artistId, artistName, results, known, 8);
 
     // One entry per song (the most popular recording), credited to the
     // album that recording first appeared on.
     return dedupe(
-      [...top, ...own.map((o) => o.track), ...features]
-        .filter((t) => !isVariant(t.title))
+      [...known, ...collaborations].filter((t) => !isVariant(t.title))
         .map((t) => withOriginalAlbum(t, originals)),
     );
   }
 }
-export const getFullCatalog = unstable_cache(
+const cachedFullCatalog = unstable_cache(
   buildFullCatalog,
-  ["deezer-full-v2"],
+  ["deezer-full-v3"],
   { revalidate: DAY },
 );
 
@@ -453,28 +461,65 @@ function dedupe(tracks: CatalogTrack[], byPopularity = true): CatalogTrack[] {
   return byPopularity ? out.sort((a, b) => b.popularity - a.popularity) : out;
 }
 
+// Search rows often omit co-leads and guest performers. Only a credit on
+// the actual track qualifies. Neither a matching title nor an album credit
+// establishes that this artist appears on this song.
+async function checkCredits(
+  artistId: number, artistName: string, candidates: RawTrack[], known: CatalogTrack[], limit: number,
+) {
+  const seen = new Set(known.map((t) => `${songKey(t.title)}|${songKey(t.primaryArtist)}`));
+  const ids = new Set<number>();
+  for (const track of candidates) {
+    if (track.contributors?.length || isVariant(track.title) || creditedTo(track, artistId, artistName)) continue;
+    const key = `${songKey(track.title)}|${songKey(track.artist.name)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ids.add(track.id);
+    if (ids.size === limit) break;
+  }
+  const details = await pool([...ids], 2, (id) => dz<RawTrack>(`/track/${id}`), limit > 4 ? 250 : 0);
+  return details.flatMap((track) =>
+    track?.artist && ids.has(track.id) && creditedTo(track, artistId, artistName) ? [toCatalog(track)] : [],
+  );
+}
+
 /** Track search scoped to one artist (their own songs + features). */
 export async function searchArtistTracks(
   artistId: number,
   artistName: string,
   query: string,
+  useTopTracks = true,
 ): Promise<CatalogTrack[]> {
-  const q = query.trim();
-  if (!q) return [];
+  const q = query.trim().slice(0, 150);
+  const key = songKey(q);
+  if (!key) return [];
+  const words = key.split(" ");
+  function matches(title: string, primary: string) {
+    const text = `${songKey(title)} ${songKey(primary)}`;
+    return words.every((word) => text.includes(word));
+  }
+  const exact = (track: CatalogTrack) => songKey(track.title) === key;
+  // The normal matchup queue already has the artist's top tracks, including
+  // co-billed songs. Don't build a full discography on each keystroke.
+  const top = useTopTracks ? await getTopTracks(artistId).catch(() => []) : [];
+  const known = top.filter((t) => matches(t.title, t.primaryArtist));
+  const bestFirst = (a: CatalogTrack, b: CatalogTrack) => Number(exact(b)) - Number(exact(a));
+  if (known.some(exact)) return known.sort(bestFirst).slice(0, 20);
+
   const res = await dz<{ data: RawTrack[] }>(
     `/search?q=${encodeURIComponent(`${q} ${artistName}`)}&limit=50`,
     60 * 60,
   );
-  return dedupe(
-    (res?.data ?? [])
-      .filter(
-        (t) =>
-          (t.artist.id === artistId || titleCredits(t.title, artistName)) &&
-          !isVariant(t.title),
-      )
-      .map((t) => toCatalog(t)),
-    false,
-  ).slice(0, 20);
+  const candidates = (res?.data ?? []).filter((t) =>
+    !isVariant(t.title) && matches(t.title, t.artist.name),
+  );
+  if (!res && !known.length) throw new CatalogUnavailableError("track search");
+  const hits = [...known, ...candidates.filter((t) => creditedTo(t, artistId, artistName)).map((t) => toCatalog(t))];
+  if (key.length >= 3 && !hits.some(exact)) {
+    candidates.sort((a, b) => Number(songKey(b.title) === key) - Number(songKey(a.title) === key));
+    hits.push(...await checkCredits(artistId, artistName, candidates, hits, 4));
+  }
+  return dedupe(hits, false).sort(bestFirst).slice(0, 20);
 }
 
 /** Global track search (the All list). */
@@ -491,15 +536,13 @@ export async function searchAllTracks(query: string): Promise<CatalogTrack[]> {
   ).slice(0, 20);
 }
 
-// One in-flight full-catalog build per artist per server instance, so a
-// burst of page loads before the cache is warm doesn't start parallel
-// builds (which would blow through the rate limit).
-const inflight = new Map<number, Promise<unknown>>();
-export function warmFullCatalog(artistId: number, artistName: string): Promise<unknown> {
+// Share a cold build between simultaneous browse and comparison requests.
+// Keep only in-flight work in memory. Next caches the finished catalog.
+const inflight = new Map<number, Promise<CatalogTrack[]>>();
+export function getFullCatalog(artistId: number, artistName: string): Promise<CatalogTrack[]> {
   const existing = inflight.get(artistId);
   if (existing) return existing;
-  const p = getFullCatalog(artistId, artistName)
-    .catch(() => {})
+  const p = cachedFullCatalog(artistId, artistName)
     .finally(() => inflight.delete(artistId));
   inflight.set(artistId, p);
   return p;

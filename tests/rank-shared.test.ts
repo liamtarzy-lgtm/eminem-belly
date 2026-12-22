@@ -39,6 +39,18 @@ test("ranking an item from a shared list uses its catalog metadata and the viewe
   assert.deepEqual(mine.map(({ id, rank }) => [id, rank]), [[season.id, 1], [show.id, 2]]);
   assert.deepEqual(await getScreenRanking("owner", "shows"), original);
 
+  // Re-ranking a shared season excludes itself from the choices. Opening
+  // the comparison (or dismissing it) leaves the old order intact.
+  const rerank = placement(mine, null, target.id, []);
+  assert.equal(rerank.opponent?.id, show.id);
+  assert.deepEqual(withScreenRanks(await getScreenRanking("viewer", "shows")), mine);
+  const loss = placement(mine, null, target.id, [false]);
+  assert.equal(loss.index, 1);
+  assert.ok(await placeScreenTitle("viewer", "shows", target, loss.index, mine.map((row) => row.id)));
+  const updated = withScreenRanks(await getScreenRanking("viewer", "shows"));
+  assert.deepEqual(updated.map(({ id, rank }) => [id, rank]), [[show.id, 1], [season.id, 2]]);
+  assert.deepEqual(await getScreenRanking("owner", "shows"), original);
+
   // A first guest pick needs no comparisons and changes only the guest list.
   const first = await getSavedScreenTitle("movies", movie.id);
   assert.deepEqual(first, movie);

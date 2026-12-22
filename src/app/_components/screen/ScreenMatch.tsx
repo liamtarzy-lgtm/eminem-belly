@@ -33,6 +33,7 @@ export function ScreenMatch({
   onCancel,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const firstChoice = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<ScreenTitle | null>(null);
   const [hints, setHints] = useState<{ query: string; ranks: FriendRanks }>();
   const query = new URLSearchParams([
@@ -58,9 +59,21 @@ export function ScreenMatch({
 
   useEffect(() => {
     const el = dialog.current!;
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = "hidden";
     el.showModal();
-    return () => el.close();
+    return () => {
+      el.close();
+      root.style.overflow = overflow;
+    };
   }, []);
+
+  // Choosing the opponent replaces its button. Keep keyboard focus on a
+  // choice when the next matchup appears, including after going back.
+  useEffect(() => {
+    firstChoice.current?.focus({ preventScroll: true });
+  }, [target.id, opponent.id]);
 
   function choose(answer: ScreenChoice) {
     setPreview(null);
@@ -95,6 +108,7 @@ export function ScreenMatch({
           return (
             <div key={item.id} className="flex min-w-0 flex-col items-center">
               <button
+                ref={item.id === target.id ? firstChoice : undefined}
                 type="button"
                 disabled={pending}
                 aria-label={`Choose ${item.title}`}
