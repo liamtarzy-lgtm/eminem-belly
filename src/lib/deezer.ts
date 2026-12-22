@@ -31,6 +31,7 @@ export type DeezerArtist = {
 };
 
 type RawTrack = {
+  isrc?: string;
   id: number;
   title: string;
   title_short?: string;
@@ -333,7 +334,7 @@ export async function getDeezerTrack(id: number, credit?: { deezerArtistId: numb
   const t = await dz<RawTrack>(`/track/${id}`);
   if (t?.id !== id || !t.artist?.id) return null;
   if (credit && !creditedTo(t, credit.deezerArtistId, credit.name)) return null;
-  return { ...toCatalog(t), artistId: t.artist.id };
+  return { ...toCatalog(t), artistId: t.artist.id, isrc: t.isrc };
 }
 
 // ── Catalogs ────────────────────────────────────────────────────────────

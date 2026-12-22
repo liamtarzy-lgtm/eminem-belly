@@ -364,7 +364,7 @@ export async function rankPickedSong(input: {
   // the underlying home matchup only when the browser closes.
   const ranks = await getSongRanks(userId, list, true);
   return {
-    kind: "ranked", scope: list.label, rank: ranks[`s${song.id}`]?.rank,
+    kind: "ranked", listKey: list.key, scope: list.label, rank: ranks[`s${song.id}`]?.rank,
     ranks: browsing ? ranks : undefined,
   } as const;
 }

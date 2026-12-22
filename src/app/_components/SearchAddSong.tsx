@@ -6,6 +6,7 @@ import { pickSong, type SearchResult } from "@/lib/ranking/actions";
 import { BrowseSongs, type BrowseArtist } from "./BrowseSongs";
 import { SongResults } from "./SongResults";
 import { useSongPicker } from "./useSongPicker";
+import { AppleMusicButton } from "./AppleMusicButton";
 import { filterSongs, normalize, useSongSearch, withRanks, type Catalog } from "./useSongSearch";
 
 function matchingSongs(catalog: Catalog | undefined, query: string) {
@@ -27,7 +28,9 @@ function mergeHits(local: SearchResult[], remote: SearchResult[]) {
   return [...local, ...remote.filter((song) => !keys.has(song.key) && !titles.has(recording(song)))];
 }
 
-export function SearchAddSong({ artist, accountId }: { artist: BrowseArtist | null; accountId: string | null }) {
+export function SearchAddSong({ artist, accountId, appleMusic }: {
+  artist: BrowseArtist | null; accountId: string | null; appleMusic: boolean;
+}) {
   const placeholder = artist
     ? `Search for a song by ${artist.name}…`
     : "Search for any song…";
@@ -140,6 +143,9 @@ export function SearchAddSong({ artist, accountId }: { artist: BrowseArtist | nu
           onOpen={reset}
           disabled={isPending}
         />
+      )}
+      {appleMusic && accountId && (
+        <AppleMusicButton key={accountId} accountId={accountId} disabled={isPending} onOpen={reset} />
       )}
       {error && <p role="alert" className="mt-2 text-sm text-(--accent-soft)">{error}</p>}
       {loading && (

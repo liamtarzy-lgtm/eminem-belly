@@ -20,6 +20,7 @@ import { SongImage } from "./_components/SongImage";
 import { PlayPreview } from "./_components/PlayPreview";
 import { SaveButton } from "./_components/SaveButton";
 import { SearchAddSong } from "./_components/SearchAddSong";
+import { appleMusicEnabled } from "@/lib/apple/developer";
 import { Landing } from "./_components/Landing";
 import { ListAvatar } from "./_components/ListAvatar";
 
@@ -43,6 +44,7 @@ export default async function HomePage() {
     <SearchAddSong
       key={list.key}
       accountId={isGuest ? null : userId}
+      appleMusic={appleMusicEnabled()}
       artist={list.kind === "artist"
         ? { key: list.key, name: list.label, sessionId: step?.sessionId ?? null }
         : null}

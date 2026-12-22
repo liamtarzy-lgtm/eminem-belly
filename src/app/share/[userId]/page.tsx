@@ -11,6 +11,7 @@ import { getViewer } from "@/lib/session";
 import { rankingPath } from "@/lib/friends/links";
 import { SongImage } from "../../_components/SongImage";
 import { SharedSongRank, SharedSongControls } from "./SharedSongRank";
+import { PlaylistButton } from "../../_components/PlaylistButton";
 import { FriendRequest } from "./FriendRequest";
 
 export const dynamic = "force-dynamic";
@@ -152,6 +153,17 @@ export default async function SharePage({
       />
 
       <ShareTabs userId={userId} active={view} q={q} />
+
+      {viewer && !viewer.isGuest && total > 0 && (
+        <div className="mb-4">
+          <PlaylistButton
+            key={userId + list.key + viewParam}
+            accountId={viewer.userId}
+            name={`${user.name ?? "SongRanker"} · ${list.label}`}
+            songs={view === "list" && !showAll ? ranked.slice(0, 10) : ranked}
+          />
+        </div>
+      )}
 
       <SharedSongControls
         ownerId={userId}

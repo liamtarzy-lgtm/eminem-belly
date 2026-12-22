@@ -4,7 +4,7 @@ import { useState } from "react";
 
 type Item = { title: string; artist: string };
 
-export function ExportToMusic({ songs }: { songs: Item[] }) {
+export function ExportToMusic({ songs, manual = false }: { songs: Item[]; manual?: boolean }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<"plain" | "spotify-search" | null>(
     null,
@@ -36,7 +36,7 @@ export function ExportToMusic({ songs }: { songs: Item[] }) {
         <div className="flex items-center gap-3">
           <div className="text-2xl">🍎</div>
           <div>
-            <div className="text-sm font-semibold">Export to Apple Music</div>
+            <div className="text-sm font-semibold">{manual ? "Copy saved songs as text" : "Export to Apple Music"}</div>
             <div className="text-xs text-(--muted)">
               {songs.length} saved song{songs.length === 1 ? "" : "s"} →
               consolidated playlist
@@ -49,7 +49,7 @@ export function ExportToMusic({ songs }: { songs: Item[] }) {
       {open && (
         <div className="border-t border-(--border) p-4 sm:p-5 flex flex-col gap-4">
           <div className="text-xs text-(--muted) leading-relaxed">
-            SongRanker currently exports a text list. Copy it into a playlist
+            Copy your saved songs into a playlist
             transfer service and choose Apple Music as the destination.
           </div>
 

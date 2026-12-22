@@ -20,8 +20,10 @@ type Song = typeof schema.songs.$inferSelect;
  * (it's the target of a comparison). Reuses an existing row with the same
  * Deezer id — e.g. a Drake ft. Eminem song already in the curated catalog.
  */
-export async function ensureSong(t: CatalogTrack): Promise<Song> {
-  const existing = await db
+export async function ensureSong(
+  t: CatalogTrack, client: Pick<typeof db, "select" | "insert" | "update"> = db,
+): Promise<Song> {
+  const existing = await client
     .select()
     .from(schema.songs)
     .where(eq(schema.songs.deezerTrackId, t.deezerId))
@@ -36,12 +38,12 @@ export async function ensureSong(t: CatalogTrack): Promise<Song> {
       (existing.album !== t.album || existing.artUrl !== t.artUrl)
     ) {
       const patch = { album: t.album, artUrl: t.artUrl, releaseDate: t.releaseDate };
-      await db.update(schema.songs).set(patch).where(eq(schema.songs.id, existing.id)).run();
+      await client.update(schema.songs).set(patch).where(eq(schema.songs.id, existing.id)).run();
       return { ...existing, ...patch };
     }
     return existing;
   }
-  const [row] = await db
+  const [row] = await client
     .insert(schema.songs)
     .values({
       title: t.title,

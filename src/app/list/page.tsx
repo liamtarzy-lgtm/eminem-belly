@@ -17,6 +17,8 @@ import { ListTabs } from "../_components/ListTabs";
 import { StatStrip } from "../_components/StatStrip";
 import { SavedList } from "../_components/SavedList";
 import { ExportToMusic } from "../_components/ExportToMusic";
+import { PlaylistButton } from "../_components/PlaylistButton";
+import { appleMusicEnabled } from "@/lib/apple/developer";
 import { TierList } from "../_components/TierList";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
 import { getCurrentList, hasMusicList } from "@/lib/lists";
@@ -94,6 +96,16 @@ export default async function ListPage({
 
       <ListTabs active={view} showAlbums={hasAlbums} />
 
+      {view !== "albums" && (
+        <PlaylistButton
+          key={list.key + view}
+          accountId={userId}
+          name={`SongRanker · ${view === "saved" ? "Saved songs" : list.label}`}
+          songs={view === "saved" ? savedSongs : ranking}
+          saved={view === "saved"}
+        />
+      )}
+
       {view === "albums" && (
         <section className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between">
@@ -150,6 +162,7 @@ export default async function ListPage({
             )}
           </div>
           <ExportToMusic
+            manual={appleMusicEnabled()}
             songs={savedSongs.map((s) => ({
               title: s.song.title,
               artist: s.song.primaryArtist,
