@@ -3,28 +3,24 @@ import type { Viewer } from "@/lib/session";
 import type { ListKey } from "@/lib/lists";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
 import { getScreenRanking } from "@/lib/screen/data";
-import { withScreenRanks } from "@/lib/screen/placement";
-import { isScreenKind, type ScreenKind } from "@/lib/screen/types";
-import { areFriends } from "./data";
+import type { ScreenKind } from "@/lib/screen/types";
 
-export type ViewerRanks = ReadonlyMap<number | string, number>;
+// These helpers only read the viewer's own ranking. Each route must authorize
+// access to the owner's list independently, before using it for comparisons.
+// null hides comparison controls on self views. An empty list allows a first pick.
+export async function getViewerRanks(viewer: Viewer | null, ownerId: string, list: ListKey) {
+  if (viewer?.userId === ownerId) return null;
+  const rows = viewer ? await getRanking(viewer.userId, list) : [];
+  // Compute ties before filtering to shared songs so display ranks don't shift.
+  return new Map(withDisplayRanks(rows).map(({ song, displayRank }) => [song.id, displayRank]));
+}
 
-// A public URL or an unaccepted invite doesn't establish a friendship.
-// Keep null distinct from a friend's empty list for the friends-only route.
-export async function getViewerRanks(
+export async function getViewerScreenRanking(
   viewer: Viewer | null,
   ownerId: string,
-  list: ListKey | ScreenKind,
-): Promise<ViewerRanks | null> {
-  if (!viewer || viewer.isGuest || viewer.userId === ownerId) return null;
-  if (!(await areFriends(viewer.userId, ownerId))) return null;
-
-  // Compute ties in the original list before matching. Filtering to shared
-  // items first would change the viewer's rank and could split a tie.
-  if (isScreenKind(list)) {
-    const items = withScreenRanks(await getScreenRanking(viewer.userId, list));
-    return new Map(items.map((item) => [item.id, item.rank]));
-  }
-  const songs = withDisplayRanks(await getRanking(viewer.userId, list));
-  return new Map(songs.map(({ song, displayRank }) => [song.id, displayRank]));
+  kind: ScreenKind,
+) {
+  if (viewer?.userId === ownerId) return null;
+  // A comparison may need opponents that aren't on the shared list.
+  return viewer ? getScreenRanking(viewer.userId, kind) : [];
 }

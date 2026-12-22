@@ -121,7 +121,7 @@ Before enabling TV shows or movies on an existing database, run `npx tsx scripts
 
 After creating the TV and movie tables, run `npx tsx scripts/migrate-screen-ties.ts` before deploying ties. This adds the nullable `tie_group` column without changing existing positions. Both migrations can be repeated. For local development, use `npx tsx --env-file=.env.local scripts/migrate-screen-ties.ts`. TV and movie share links use the same signing secret as authentication. Rotating `AUTH_SECRET` invalidates previously shared links.
 
-Before deploying Friends to an existing database, set `DATABASE_URL` and `TURSO_AUTH_TOKEN` for that database and run `npx tsx scripts/migrate-friends.ts`. For a local database configured in `.env.local`, run `npx tsx --env-file=.env.local scripts/migrate-friends.ts`. The migration only adds the invitation and friendship tables and their indexes. It is safe to run again. Fresh databases created in step 3 already include these tables.
+Before deploying Friends or upgrading an earlier Friends installation, set `DATABASE_URL` and `TURSO_AUTH_TOKEN` for that database and run `npx tsx scripts/migrate-friends.ts`. For a local database configured in `.env.local`, run `npx tsx --env-file=.env.local scripts/migrate-friends.ts`. The migration adds the friend request table and indexes and the browser and account fields for one-use invites. It preserves existing friendships and invite links and is safe to repeat. Fresh databases created in step 3 already include these changes.
 
 Once everything's wired, every `git push origin main` triggers an auto-deploy on Vercel. About 60 seconds later it's live.
 

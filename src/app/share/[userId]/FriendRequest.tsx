@@ -1,10 +1,13 @@
 import Link from "next/link";
-import { areFriends, getInviteStatus } from "@/lib/friends/data";
+import { getInviteStatus } from "@/lib/friends/data";
 import { readInvite } from "@/lib/friends/invitation";
+import { getRequestState } from "@/lib/friends/requests";
 import { getViewer } from "@/lib/session";
 import { SignInButton } from "../../_components/SignInButton";
 import { SocialIcon } from "../../_components/SocialIcon";
+import { RequestButtons } from "../../friends/RequestButtons";
 import { AcceptRequest } from "./AcceptRequest";
+import { OpenInvite } from "./OpenInvite";
 
 export async function FriendRequest({
   senderId,
@@ -21,18 +24,43 @@ export async function FriendRequest({
   publicHref: string;
   requestHref: string;
 }) {
+  if (senderId.startsWith("guest_")) return null;
   const viewer = await getViewer();
   const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
-  const token = requestRef && (await readInvite(requestRef));
-  const status = token
-    ? await getInviteStatus(token, senderId, listKey, accountId)
-    : accountId && accountId !== senderId && (await areFriends(accountId, senderId))
-      ? "friends"
-      : null;
+  if (accountId === senderId) {
+    return requestRef ? (
+      <p className="mb-5 text-center text-sm text-neutral-400">
+        This is your invite.{" "}
+        <Link className="text-(--accent-soft) hover:underline" href="/friends">
+          Manage invites →
+        </Link>
+      </p>
+    ) : null;
+  }
 
-  if (status === "friends") {
+  const ticket = requestRef && (await readInvite(requestRef));
+  const [relationship, invite] = await Promise.all([
+    accountId ? getRequestState(accountId, senderId) : null,
+    ticket ? getInviteStatus(ticket, senderId, listKey, accountId) : null,
+  ]);
+  const friends = relationship?.status === "friends" || invite === "friends";
+  const opening = requestRef && invite === "unclaimed" && (
+    <OpenInvite
+      key={`${requestRef}-${accountId}`}
+      accountId={accountId}
+      senderId={senderId}
+      listKey={listKey}
+      requestRef={requestRef}
+      silent={friends}
+    />
+  );
+
+  // A new link sent to an existing friend is consumed silently. Never
+  // prompt them to connect again, even if the original invite expired.
+  if (friends) {
     return (
       <div className="mb-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
+        {opening}
         <span className="inline-flex items-center gap-1.5 font-medium">
           <SocialIcon name="check" size={16} /> You’re friends
         </span>
@@ -42,29 +70,58 @@ export async function FriendRequest({
       </div>
     );
   }
-  if (!requestRef) return null;
+  if (opening) return opening;
 
-  if (status === "self") {
+  // Until sign-in we can't tell whether the viewer is already a friend.
+  // Only describe a pending invitation after checking their account.
+  if (!accountId || !relationship) {
     return (
-      <p className="mb-5 text-center text-sm text-neutral-400">
-        This is your invite.{" "}
-        <Link className="text-(--accent-soft) hover:underline" href="/friends">
-          Manage invites →
-        </Link>
-      </p>
+      <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-(--border) bg-(--surface) p-4 text-sm">
+        <div className="min-w-40 flex-1 wrap-anywhere">
+          <h2 className="font-semibold">List by {name}</h2>
+          <p className="mt-0.5 text-neutral-400">
+            Sign in to add friends and save your rankings.
+            {invite === "available" && " Continue in this browser."}
+          </p>
+        </div>
+        <div>
+          <SignInButton
+            next={invite === "available" ? requestHref : publicHref}
+            label="Sign in with Google"
+            primary
+          />
+        </div>
+      </section>
     );
   }
 
-  if (status !== "available") {
+  if (invite !== "available" || !requestRef) {
+    const incoming = relationship?.status === "incoming";
+    const outgoing = relationship?.status === "outgoing";
     return (
-      <p className="mb-5 text-center text-sm text-neutral-400">
-        {status === "expired"
-          ? "This friend invite expired."
-          : status === "used"
-            ? "This friend invite has already been used."
-            : "This friend invite is unavailable."}{" "}
-        You can still view the ranking.
-      </p>
+      <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-(--border) bg-(--surface) p-4">
+        <div className="min-w-40 flex-1 text-sm wrap-anywhere">
+          <h2 className="font-semibold">
+            {incoming ? `${name} sent you a friend request` : `List by ${name}`}
+          </h2>
+          <p className="mt-0.5 text-neutral-400">
+            {incoming
+              ? "Friends can see each other’s current and future rankings."
+              : outgoing
+                ? "Waiting for approval."
+                : invite === "expired"
+                  ? "This invite expired. You can send a new request."
+                  : "Become friends to see each other’s lists."}
+          </p>
+        </div>
+        <RequestButtons
+          accountId={accountId}
+          target={{ userId: senderId }}
+          name={name}
+          status={relationship.status}
+          requestId={relationship.requestId}
+        />
+      </section>
     );
   }
 
@@ -77,24 +134,16 @@ export async function FriendRequest({
         <h2 className="font-semibold wrap-anywhere">{name} sent you a friend request</h2>
       </div>
       <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-        Friends can see each other’s name, photo and all current and future rankings.
-        Saved songs stay private.
-        {!accountId && " You decide whether to accept after signing in."}
+        Friends can see each other’s current and future rankings. Saved songs stay private.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        {accountId ? (
-          <AcceptRequest
-            accountId={accountId}
-            senderId={senderId}
-            listKey={listKey}
-            requestRef={requestRef}
-            publicHref={publicHref}
-          />
-        ) : (
-          <div className="text-sm">
-            <SignInButton next={requestHref} label="Sign in with Google" primary />
-          </div>
-        )}
+        <AcceptRequest
+          accountId={accountId}
+          senderId={senderId}
+          listKey={listKey}
+          requestRef={requestRef}
+          publicHref={publicHref}
+        />
         <Link
           href={publicHref}
           replace

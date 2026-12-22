@@ -17,11 +17,10 @@ export default async function SignInPage({
   const path = from?.split("?")[0];
   let message =
     "Sign in to save your ranking and see your full list. Anything you’ve ranked so far comes with you.";
-  if (from?.startsWith("/share/") && from.includes("request=")) {
-    message =
-      "Sign in to review your friend request. You’ll choose whether to accept when you get back to the ranking.";
+  if (from?.startsWith("/share/")) {
+    message = "Sign in to return to the shared ranking. You can decide whether to connect there.";
   } else if (path === "/friends") {
-    message = "Sign in to find your friends’ rankings and invite friends to see yours.";
+    message = "Sign in to find people by name, manage friend requests and compare rankings.";
   } else if (path === "/shows" || path === "/movies") {
     const category = path === "/shows" ? "TV show" : "movie";
     message = `Sign in to save your ${category} ranking and pick up where you left off on any device.`;
@@ -39,7 +38,8 @@ export default async function SignInPage({
       <SignInButton next={from} />
 
       <p className="text-center text-xs text-(--muted)">
-        Your friends can see your name, profile photo and rankings. Your saved songs stay private.
+        Signed-in users can find you by name and see your profile photo.
+        Friends can see your rankings. Saved songs stay private.
       </p>
     </div>
   );

@@ -1,16 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/session";
-import { acceptInvite, createInvite, inviteListKey, removeFriend, revokeInvite } from "./data";
+import { sameAccount } from "./account";
+import { acceptInvite, createInvite, inviteListKey, openInvite, removeFriend, revokeInvite } from "./data";
 import { readInvite } from "./invitation";
-
-// Check the rendered account as well as the current session. Never send or
-// accept an invite for a different account after a sign-in change in another tab.
-async function sameAccount(expectedId: string) {
-  const viewer = await getViewer();
-  return viewer && !viewer.isGuest && viewer.userId === expectedId ? viewer.userId : null;
-}
 
 export async function createInviteAction(accountId: string, key: string) {
   const senderId = await sameAccount(accountId);
@@ -21,6 +15,23 @@ export async function createInviteAction(accountId: string, key: string) {
   return `/invite/${token}`;
 }
 
+export async function openInviteAction(
+  accountId: string | null,
+  senderId: string,
+  key: string,
+  ref: string,
+) {
+  const viewer = await getViewer();
+  const viewerId = viewer && !viewer.isGuest ? viewer.userId : null;
+  const ticket = await readInvite(ref);
+  const listKey = inviteListKey(key);
+  if (accountId !== viewerId || !ticket || !listKey || typeof senderId !== "string") return false;
+  const result = await openInvite(ticket, senderId, listKey, viewerId);
+  if (result === "invalid") return false;
+  refresh();
+  return true;
+}
+
 export async function acceptInviteAction(
   accountId: string,
   senderId: string,
@@ -29,10 +40,10 @@ export async function acceptInviteAction(
 ) {
   const viewerId = await sameAccount(accountId);
   if (!viewerId) return "signed-out";
-  const token = await readInvite(ref);
+  const ticket = await readInvite(ref);
   const listKey = inviteListKey(key);
-  if (!token || !listKey || typeof senderId !== "string") return "invalid";
-  const result = await acceptInvite(token, senderId, listKey, viewerId);
+  if (!ticket || !listKey || typeof senderId !== "string") return "invalid";
+  const result = await acceptInvite(ticket, senderId, listKey, viewerId);
   if (result === "friends") revalidatePath("/friends");
   return result;
 }

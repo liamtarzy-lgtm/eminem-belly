@@ -6,8 +6,9 @@ test("comparing a friend's ranking with the signed-in viewer", async (t) => {
   process.env.DATABASE_URL = "file::memory:";
   delete process.env.TURSO_AUTH_TOKEN;
   const { db, schema } = await import("@/db");
-  const { getViewerRanks } = await import("@/lib/friends/comparison");
-  const { createInvite, acceptInvite, removeFriend } = await import("@/lib/friends/data");
+  const { withScreenRanks } = await import("@/lib/screen/placement");
+  const { getViewerRanks, getViewerScreenRanking } = await import("@/lib/friends/comparison");
+  const { createInvite, openInvite, acceptInvite, removeFriend } = await import("@/lib/friends/data");
   t.after(() => db.$client.close());
   await db.$client.batch(
     await generateSQLiteMigration(
@@ -34,14 +35,20 @@ test("comparing a friend's ranking with the signed-in viewer", async (t) => {
     { userId: viewer.userId, listKey: "a:1", songId: 4, position: 4 },
     { userId: viewer.userId, listKey: "all", songId: 3, position: 1 },
   ]);
-  const token = await createInvite(owner, "a:1");
-  assert.equal(await getViewerRanks(viewer, owner, "a:1"), null);
-  assert.equal(await acceptInvite(token, owner, "a:1", viewer.userId), "friends");
+  const ticket = { token: await createInvite(owner, "a:1"), browserKey: "x".repeat(43) };
+  await openInvite(ticket, owner, "a:1", viewer.userId);
+  assert.equal((await getViewerRanks(viewer, owner, "a:1"))?.get(3), 2);
+  assert.equal(await acceptInvite(ticket, owner, "a:1", viewer.userId), "friends");
 
-  await t.test("anonymous, guest and owner views never include comparisons", async () => {
-    assert.equal(await getViewerRanks(null, owner, "a:1"), null);
-    assert.equal(await getViewerRanks({ ...viewer, isGuest: true }, owner, "a:1"), null);
+  await t.test("visitors can make a first pick, guests see their own numbers and owners have no controls", async () => {
+    assert.equal((await getViewerRanks(null, owner, "a:1"))?.size, 0);
+    assert.deepEqual(await getViewerScreenRanking(null, owner, "shows"), []);
+    const guest = { userId: "guest_00000000-0000-4000-8000-000000000000", isGuest: true };
+    await db.insert(schema.users).values({ id: guest.userId });
+    await db.insert(schema.rankings).values({ userId: guest.userId, listKey: "a:1", songId: 3, position: 1 });
+    assert.equal((await getViewerRanks(guest, owner, "a:1"))?.get(3), 1);
     assert.equal(await getViewerRanks(viewer, viewer.userId, "a:1"), null);
+    assert.equal(await getViewerScreenRanking(viewer, viewer.userId, "movies"), null);
   });
 
   await t.test("keeps artist and all-song ranks separate and counts ties before overlap", async () => {
@@ -64,7 +71,12 @@ test("comparing a friend's ranking with the signed-in viewer", async (t) => {
         tieGroup: index < 2 ? "pair" : null,
       });
     }
-    const tv = await getViewerRanks(viewer, owner, "shows");
+    const screenRanks = async (kind: "shows" | "movies") => {
+      const items = await getViewerScreenRanking(viewer, owner, kind);
+      assert.ok(items);
+      return new Map(withScreenRanks(items).map((item) => [item.id, item.rank]));
+    };
+    const tv = await screenRanks("shows");
     assert.equal(tv?.get("tt5673782:s1"), 1);
     assert.equal(tv?.get("tt5673782:s2"), undefined);
     assert.equal(tv?.get("tt5673782"), undefined);
@@ -79,12 +91,12 @@ test("comparing a friend's ranking with the signed-in viewer", async (t) => {
       kind: "movies",
       position: 1,
     });
-    const movies = await getViewerRanks(viewer, owner, "movies");
+    const movies = await screenRanks("movies");
     assert.equal(movies?.get(movie), 1);
     assert.equal(movies?.get("tt0903747"), undefined);
   });
 
   await removeFriend(viewer.userId, owner);
-  assert.equal(await getViewerRanks(viewer, owner, "a:1"), null);
-  assert.equal(await getViewerRanks(viewer, owner, "shows"), null);
+  assert.equal((await getViewerRanks(viewer, owner, "a:1"))?.get(3), 2);
+  assert.equal((await getViewerScreenRanking(viewer, owner, "shows"))?.length, 3);
 });

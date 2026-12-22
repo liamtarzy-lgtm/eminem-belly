@@ -4,13 +4,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getViewerRanks } from "@/lib/friends/comparison";
+import { getViewerScreenRanking } from "@/lib/friends/comparison";
 import { parseRequestRef } from "@/lib/friends/invitation";
 import { screenSharePath, validScreenShare } from "@/lib/friends/screen-share";
 import { getScreenRanking } from "@/lib/screen/data";
 import { getViewer } from "@/lib/session";
 import { SITE_NAME } from "@/lib/site";
 import { TitleList } from "../../../../_components/screen/TitleList";
+import { SharedTitleList } from "../../../../_components/screen/SharedTitleList";
 import { FriendRequest } from "../../FriendRequest";
 
 export const dynamic = "force-dynamic";
@@ -56,7 +57,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ScreenSharePage({ params, searchParams }: Props) {
   const { userId, kind: rawKind, signature } = await params;
   const { name, title, items, href, kind } = await sharedRanking(userId, rawKind, signature);
-  const viewerRanks = items.length ? await getViewerRanks(await getViewer(), userId, kind) : null;
+  const viewer = await getViewer();
+  const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
+  const ranking = items.length ? await getViewerScreenRanking(viewer, userId, kind) : null;
   const requestRef = parseRequestRef((await searchParams).request);
   const label = kind === "shows" ? "TV show" : "movie";
   return (
@@ -79,10 +82,12 @@ export default async function ScreenSharePage({ params, searchParams }: Props) {
         publicHref={href}
         requestHref={requestRef ? `${href}?request=${requestRef}` : href}
       />
-      {items.length ? (
-        <TitleList items={items} viewerRanks={viewerRanks} />
-      ) : (
+      {!items.length ? (
         <p className="text-center text-sm text-neutral-400">This list is empty.</p>
+      ) : ranking ? (
+        <SharedTitleList items={items} kind={kind} ranking={ranking} accountId={accountId} />
+      ) : (
+        <TitleList items={items} />
       )}
       <Link
         href={`/${kind}`}

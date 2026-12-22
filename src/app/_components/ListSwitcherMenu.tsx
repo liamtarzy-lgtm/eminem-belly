@@ -83,12 +83,12 @@ export function ListSwitcherMenu({
   const mineIds = new Set(artists.map((a) => a.label.toLowerCase()));
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="min-w-0">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-full border border-(--border) bg-(--surface) py-1 pl-1 pr-3 text-sm font-semibold hover:border-(--accent-soft)"
+        className="flex max-w-full items-center gap-2 rounded-full border border-(--border) bg-(--surface) py-1 pl-1 pr-3 text-sm font-semibold hover:border-(--accent-soft)"
       >
         <ListAvatar
           pictures={isPending ? [] : shown.pictures}
@@ -104,7 +104,7 @@ export function ListSwitcherMenu({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-(--border) bg-(--surface) shadow-2xl">
+        <div className="absolute left-0 top-full z-40 mt-2 max-h-[55dvh] w-full max-w-xs overflow-y-auto rounded-xl border border-(--border) bg-(--surface) shadow-2xl">
           <div className="max-h-56 overflow-auto py-1">
             {lists.map((l) => (
               <button

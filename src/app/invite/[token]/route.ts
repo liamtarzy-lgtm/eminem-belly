@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { findInvite } from "@/lib/friends/data";
 import { inviteCookie } from "@/lib/friends/invitation";
@@ -6,8 +7,8 @@ import { screenSharePath } from "@/lib/friends/screen-share";
 import { isScreenKind } from "@/lib/screen/types";
 
 // Keep the one-use secret out of the rendered page, analytics, Google sign-in
-// and any ranking URL someone copies from their browser. A preview bot or a
-// visit only opens the ranking. Redemption requires a separate signed-in POST.
+// and any ranking URL someone copies from their browser. GET previews don't
+// reserve invites. The first visible page to POST reserves its browser key.
 export async function GET(req: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const invite = await findInvite(token);
@@ -28,8 +29,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Robots-Tag", "noindex");
-  if (invite) {
-    response.cookies.set(inviteCookie(ref), token, {
+  // Never overwrite the winning browser's cookie on a return visit.
+  if (invite?.canOpen) {
+    const browserKey = randomBytes(32).toString("base64url");
+    response.cookies.set(inviteCookie(ref), `${token}.${browserKey}`, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",

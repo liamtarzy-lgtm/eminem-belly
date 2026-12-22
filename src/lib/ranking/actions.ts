@@ -1,12 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getCurrentUserId, getOrCreateViewerId, requireAccountId } from "@/lib/session";
+import { getCurrentUserId, getOrCreateViewerId, getViewer, requireAccountId } from "@/lib/session";
 import {
   getDeezerArtist,
   getDeezerTrack,
@@ -27,6 +27,7 @@ import {
   type ListKey,
 } from "@/lib/lists";
 import { ensureSong, nextCandidate } from "./candidates";
+import { resolveSharedSong, type SharedSongRequest } from "./shared";
 import {
   getActiveSession,
   getRanking,
@@ -210,6 +211,7 @@ async function startInsertionIn(
   userId: string,
   list: ListInfo,
   target: Song,
+  firstPick: "pair" | "solo" = "pair",
 ): Promise<Step> {
   const listKey = list.key;
   const [existing, N] = await Promise.all([
@@ -222,8 +224,9 @@ async function startInsertionIn(
 
   if (N === 0) {
     if (list.kind === "artist") await recordUserArtist(userId, list.artist.id);
-    // Empty list: first question is target vs another unranked song.
-    const pair = await nextCandidate(userId, list, [target]);
+    // From a shared list, the visitor explicitly chose this song. They can
+    // place it first without having to rank a second, unfamiliar track.
+    const pair = firstPick === "solo" ? null : await nextCandidate(userId, list, [target]);
     if (!pair) {
       await db.batch([
         abandonActiveSessionsQuery(userId, listKey),
@@ -313,6 +316,22 @@ export async function startInsertion(songId: number): Promise<Step> {
   const [list, target] = await Promise.all([getCurrentList(), getSongById(songId)]);
   if (!target) throw new Error(`Song ${songId} not found`);
   return startInsertionIn(userId, list, target);
+}
+
+export async function rankSharedSong(input: SharedSongRequest) {
+  const pick = await resolveSharedSong(await getViewer(), input);
+  if (pick.kind === "ranked") {
+    refresh();
+    return pick;
+  }
+  if (pick.kind !== "start" && pick.kind !== "resume") return pick;
+  const step = pick.kind === "start"
+    ? await startInsertionIn(await getOrCreateViewerId(), pick.list, pick.target, "solo")
+    : null;
+  await setListCookie(pick.list.key);
+  safeRevalidate("/", "/list");
+  if (step?.kind === "done") return { kind: "ranked" } as const;
+  return { kind: "compare" } as const;
 }
 
 /** Place a live Deezer track (search result in an artist / All list). */

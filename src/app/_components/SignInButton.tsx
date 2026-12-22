@@ -1,4 +1,5 @@
 import { signIn } from "@/auth";
+import { signInReturnPath } from "@/lib/site";
 
 /**
  * "Continue with Google". After sign-in the visitor passes through /claim,
@@ -14,7 +15,7 @@ export function SignInButton({
   label?: string;
   primary?: boolean;
 }) {
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+  const safeNext = signInReturnPath(next);
   return (
     <form
       action={async () => {

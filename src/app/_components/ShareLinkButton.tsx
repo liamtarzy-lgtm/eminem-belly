@@ -192,7 +192,9 @@ export function ShareLinkButton({
               <h3 className="flex items-center gap-2 font-semibold">
                 <SocialIcon name="globe" /> Public link
               </h3>
-              <p className="mt-1 text-sm text-neutral-400">Share anywhere. No friend request.</p>
+              <p className="mt-1 text-sm text-neutral-400">
+                Share anywhere. People can ask to be friends. You decide who to accept.
+              </p>
               {actions("public")}
             </section>
           )}
@@ -204,8 +206,8 @@ export function ShareLinkButton({
               Friend invite
             </h3>
             <p className="mt-1 text-sm text-neutral-400">
-              Send privately. The first person to accept becomes your friend. You’ll see each other’s
-              profile photos and all current and future rankings in Friends.
+              Send privately to one person. Only the first browser to open the list can accept.
+              Once you’re friends, you’ll see each other’s current and future rankings.
             </p>
             {actions("invite")}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-1 text-xs text-neutral-400">

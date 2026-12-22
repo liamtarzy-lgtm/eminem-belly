@@ -62,6 +62,9 @@ export const friendInvites = sqliteTable(
     expiresAt: integer("expires_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch() + 604800)`),
+    // The first browser reserves the invitation, even before signing in.
+    openerHash: text("opener_hash"),
+    recipientId: text("recipient_id"),
     usedAt: integer("used_at", { mode: "timestamp" }),
   },
   (t) => [index("friend_invites_sender_idx").on(t.senderId, t.usedAt, t.expiresAt)],
@@ -88,6 +91,31 @@ export const friendships = sqliteTable(
     check("friendships_ordered", sql`${t.userA} < ${t.userB}`),
     check("friendships_sender", sql`${t.senderId} IN (${t.userA}, ${t.userB})`),
     index("friendships_user_b_idx").on(t.userB),
+  ],
+);
+
+// One pending request per pair, with a fresh ID on every new request so a
+// stale accept or cancel can't act on a replacement.
+export const friendRequests = sqliteTable(
+  "friend_requests",
+  {
+    id: text("id").primaryKey(),
+    userA: text("user_a")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userB: text("user_b")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    senderId: text("sender_id").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (t) => [
+    uniqueIndex("friend_requests_pair_uq").on(t.userA, t.userB),
+    index("friend_requests_user_b_idx").on(t.userB),
+    check("friend_requests_ordered", sql`${t.userA} < ${t.userB}`),
+    check("friend_requests_sender", sql`${t.senderId} IN (${t.userA}, ${t.userB})`),
   ],
 );
 

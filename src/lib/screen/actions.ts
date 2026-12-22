@@ -6,6 +6,7 @@ import { getOrCreateViewerId, getViewer } from "@/lib/session";
 import { lookupTitle } from "./catalog";
 import {
   conflictsWithShow,
+  getSavedScreenTitle,
   getScreenRanking,
   placeScreenTitle,
   removeScreenTitle,
@@ -72,9 +73,12 @@ export async function rankTitle(
   }
   if (result.index === undefined) return { error: "Finish the comparison first." };
 
-  // Never persist client-supplied metadata. Re-ranking works even when the
-  // external catalog is unavailable. Browsing never creates a guest account.
-  const title = ranking.find((item) => item.id === id) ?? (await lookupTitle(kind, id));
+  // Shared titles and re-ranks already have verified metadata. Only a
+  // title new to the app needs to reach the external catalog.
+  const title =
+    ranking.find((item) => item.id === id) ??
+    (await getSavedScreenTitle(kind, id)) ??
+    (await lookupTitle(kind, id));
   if (!title || title.id !== id || !inGenre(title, genre)) {
     return { error: "Couldn’t verify that title. Try again or search in All genres." };
   }

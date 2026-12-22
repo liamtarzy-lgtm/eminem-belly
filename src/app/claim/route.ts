@@ -3,13 +3,13 @@ import { cookies } from "next/headers";
 import { auth } from "@/auth";
 import { claimGuest } from "@/lib/guest";
 import { GUEST_COOKIE, parseGuestId } from "@/lib/session";
+import { signInReturnPath } from "@/lib/site";
 
 // Landing spot after sign-in: hand the guest's rankings to the account,
 // drop the guest cookie, and carry on to where they were going.
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const rawNext = url.searchParams.get("next");
-  const next = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : null;
+  const next = signInReturnPath(url.searchParams.get("next"));
 
   const session = await auth();
   const userId = session?.user?.id;
@@ -22,6 +22,13 @@ export async function GET(req: Request) {
     moved = await claimGuest(guestId, userId);
     jar.delete(GUEST_COOKIE);
   }
-  // Fresh from ranking as a guest → show them the list they just saved.
-  return NextResponse.redirect(new URL(next ?? (moved > 0 ? "/list" : "/"), url));
+  // Stay on the browser's host even if the server sees a different one.
+  // Both the sign-in session and the invite cookie are host-specific.
+  return new NextResponse(null, {
+    status: 303,
+    headers: {
+      Location: next ?? (moved > 0 ? "/list" : "/"),
+      "Cache-Control": "private, no-store",
+    },
+  });
 }

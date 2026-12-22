@@ -3,19 +3,18 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { changeSeason, rankTitle, removeTitle } from "@/lib/screen/actions";
+import { changeSeason, removeTitle } from "@/lib/screen/actions";
 import { anthologyFor } from "@/lib/screen/seasons";
-import { inGenre, placement } from "@/lib/screen/placement";
+import { inGenre } from "@/lib/screen/placement";
 import {
   SCREEN_GENRES,
   screenPath,
-  type ScreenChoice,
   type ScreenKind,
   type ScreenGenre,
   type ScreenTitle,
 } from "@/lib/screen/types";
 import { ShareLinkButton } from "../ShareLinkButton";
-import { ScreenMatch } from "./ScreenMatch";
+import { useScreenComparison } from "./useScreenComparison";
 import { SeasonPicker } from "./SeasonPicker";
 import { TitleList } from "./TitleList";
 import { TitlePicker } from "./TitlePicker";
@@ -32,22 +31,23 @@ type Props = {
 
 export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking, picks }: Props) {
   const router = useRouter();
-  const [pending, start] = useTransition();
-  const [target, setTarget] = useState<ScreenTitle | null>(null);
-  const [choices, setChoices] = useState<ScreenChoice[]>([]);
+  const [editingPending, start] = useTransition();
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState("");
   const [seasonPicker, setSeasonPicker] = useState<ScreenTitle | null>(null);
   const items = ranking.filter((item) => inGenre(item, genre));
   const label = kind === "shows" ? "TV shows" : "movies";
-  const step = target && placement(ranking, genre, target.id, choices);
-  const opponent = step?.opponent;
+  const comparison = useScreenComparison({ kind, genre, accountId, ranking }, (item, result) => {
+    if ("error" in result) setError(result.error);
+    else setNote(`${result.tied ? "Tied at " : ""}#${result.rank} · ${item.title}`);
+  });
+  const pending = editingPending || comparison.pending;
   const listUrl = screenPath(kind, genre, true);
 
   function pickSeason(item: ScreenTitle, replaceId?: string) {
     setSeasonPicker(null);
-    if (!replaceId) return choose(item, []);
+    if (!replaceId) return choose(item);
     setEditing("");
     setError("");
     setNote("");
@@ -68,34 +68,11 @@ export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking,
     });
   }
 
-  function choose(item: ScreenTitle, answers: ScreenChoice[]) {
+  function choose(item: ScreenTitle) {
     setEditing("");
     setError("");
     setNote("");
-    if (placement(ranking, genre, item.id, answers).opponent) {
-      setChoices(answers);
-      setTarget(item);
-      return;
-    }
-    start(async () => {
-      try {
-        const result = await rankTitle({
-          kind,
-          accountId,
-          id: item.id,
-          genre,
-          choices: answers,
-          expectedIds: ranking.map((title) => title.id),
-          expectedTies: ranking.map((title) => title.tieGroup ?? null),
-        });
-        if ("error" in result) setError(result.error);
-        else setNote(`${result.tied ? "Tied at " : ""}#${result.rank} · ${item.title}`);
-      } catch {
-        setError("Couldn’t save this pick. Please try again.");
-      } finally {
-        setTarget(null);
-      }
-    });
+    comparison.pick(item);
   }
 
   function remove(item: ScreenTitle) {
@@ -220,7 +197,7 @@ export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking,
                       <button
                         type="button"
                         className="p-1 hover:underline"
-                        onClick={() => choose(item, [])}
+                        onClick={() => choose(item)}
                       >
                         Re-rank
                       </button>
@@ -275,7 +252,7 @@ export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking,
           picks={picks}
           ranking={ranking}
           onPick={(item) =>
-            kind === "shows" && anthologyFor(item.id) ? setSeasonPicker(item) : choose(item, [])
+            kind === "shows" && anthologyFor(item.id) ? setSeasonPicker(item) : choose(item)
           }
           disabled={pending}
         />
@@ -290,20 +267,7 @@ export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking,
           onCancel={() => setSeasonPicker(null)}
         />
       )}
-      {target && opponent && (
-        <ScreenMatch
-          kind={kind}
-          signedIn={!!accountId}
-          target={target}
-          opponent={opponent}
-          current={choices.length + 1}
-          total={step.comparisons}
-          pending={pending}
-          onChoose={(answer) => choose(target, [...choices, answer])}
-          onBack={() => setChoices(choices.slice(0, -1))}
-          onCancel={() => setTarget(null)}
-        />
-      )}
+      {comparison.match}
     </div>
   );
 }

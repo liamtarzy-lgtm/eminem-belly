@@ -10,7 +10,7 @@ import { getViewerRanks } from "@/lib/friends/comparison";
 import { getViewer } from "@/lib/session";
 import { rankingPath } from "@/lib/friends/links";
 import { SongImage } from "../../_components/SongImage";
-import { ViewerRank } from "../../_components/ViewerRank";
+import { SharedSongRank, SharedSongControls } from "./SharedSongRank";
 import { FriendRequest } from "./FriendRequest";
 
 export const dynamic = "force-dynamic";
@@ -114,9 +114,10 @@ export default async function SharePage({
     .get();
   if (!user) notFound();
 
+  const viewer = await getViewer();
   const [ranking, viewerRanks] = await Promise.all([
     getRanking(userId, list.key),
-    getViewer().then((viewer) => getViewerRanks(viewer, userId, list.key)),
+    getViewerRanks(viewer, userId, list.key),
   ]);
   const total = ranking.length;
   const ranked = withDisplayRanks(ranking).map((item) => ({
@@ -152,31 +153,38 @@ export default async function SharePage({
 
       <ShareTabs userId={userId} active={view} q={q} />
 
-      {ranked.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-10 text-center text-(--muted)">
-          {user.name ?? "This user"} hasn&apos;t ranked any songs yet.
-        </div>
-      ) : view === "list" ? (
-        <>
-          <Top10View ranked={ranked} total={total} />
-          {total > 10 &&
-            (showAll ? (
-              <div id="rest" className="mt-2">
-                <FullView ranked={ranked.slice(10)} total={total} />
-              </div>
-            ) : (
-              <Link
-                href={`${rankingPath(userId)}?${[q, "all=1"].filter(Boolean).join("&")}#rest`}
-                scroll={false}
-                className="mt-4 flex w-full items-center justify-center rounded-xl border border-(--border) bg-(--surface) py-3 text-sm font-semibold text-(--accent-soft) hover:border-(--accent-soft)"
-              >
-                Show all {total} songs ↓
-              </Link>
-            ))}
-        </>
-      ) : (
-        <TiersView ranked={ranked} total={total} />
-      )}
+      <SharedSongControls
+        ownerId={userId}
+        accountId={viewer && !viewer.isGuest ? viewer.userId : null}
+        listKey={list.key}
+        enabled={viewerRanks !== null}
+      >
+        {ranked.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-10 text-center text-(--muted)">
+            {user.name ?? "This user"} hasn&apos;t ranked any songs yet.
+          </div>
+        ) : view === "list" ? (
+          <>
+            <Top10View ranked={ranked} total={total} />
+            {total > 10 &&
+              (showAll ? (
+                <div id="rest" className="mt-2">
+                  <FullView ranked={ranked.slice(10)} total={total} />
+                </div>
+              ) : (
+                <Link
+                  href={`${rankingPath(userId)}?${[q, "all=1"].filter(Boolean).join("&")}#rest`}
+                  scroll={false}
+                  className="mt-4 flex w-full items-center justify-center rounded-xl border border-(--border) bg-(--surface) py-3 text-sm font-semibold text-(--accent-soft) hover:border-(--accent-soft)"
+                >
+                  Show all {total} songs ↓
+                </Link>
+              ))}
+          </>
+        ) : (
+          <TiersView ranked={ranked} total={total} />
+        )}
+      </SharedSongControls>
 
       <footer className="mt-10 text-center text-xs text-(--muted)">
         Made with{" "}
@@ -265,7 +273,7 @@ function Top10View({
               <span className="font-mono text-xl font-bold tabular-nums sm:text-2xl">
                 {formatScore(score)}
               </span>
-              <ViewerRank rank={viewerRank} />
+              <SharedSongRank rank={viewerRank} songId={song.id} title={song.title} />
             </div>
           </li>
         );
@@ -305,7 +313,7 @@ function FullView({
               <span className={`font-mono text-base font-bold tabular-nums ${c.text}`}>
                 {formatScore(score)}
               </span>
-              <ViewerRank rank={viewerRank} />
+              <SharedSongRank rank={viewerRank} songId={song.id} title={song.title} />
             </div>
           </li>
         );
@@ -367,7 +375,7 @@ function TiersView({
                   <div className="mt-1 line-clamp-2 text-center text-[10px] leading-tight text-(--muted)">
                     {r.song.title}
                   </div>
-                  <ViewerRank rank={r.viewerRank} />
+                  <SharedSongRank rank={r.viewerRank} songId={r.song.id} title={r.song.title} />
                 </div>
               ))
             )}

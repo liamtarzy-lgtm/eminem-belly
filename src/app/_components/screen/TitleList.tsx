@@ -1,18 +1,16 @@
 import { rankToScore } from "@/lib/score";
-import type { ViewerRanks } from "@/lib/friends/comparison";
 import { withScreenRanks } from "@/lib/screen/placement";
 import type { ScreenTitle } from "@/lib/screen/types";
 import { Score } from "../ScoreBadge";
-import { ViewerRank } from "../ViewerRank";
 import { Poster, SeasonCredit } from "./Poster";
 
 export function TitleList({
   items,
-  viewerRanks,
+  viewerAction,
   edit,
 }: {
   items: ScreenTitle[];
-  viewerRanks?: ViewerRanks | null;
+  viewerAction?: (item: ScreenTitle) => React.ReactNode;
   edit?: (item: ScreenTitle) => React.ReactNode;
 }) {
   return (
@@ -43,7 +41,7 @@ export function TitleList({
             </div>
             <div className="flex shrink-0 flex-col items-end">
               <Score size="sm" score={rankToScore(item.rank, items.length)} />
-              <ViewerRank rank={viewerRanks?.get(item.id)} />
+              {viewerAction?.(item)}
             </div>
             {edit?.(item)}
           </li>

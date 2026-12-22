@@ -2,30 +2,11 @@
 import { createDbClient } from "../src/db/client";
 
 async function main() {
-  if (process.argv.includes("--production-release")) {
-    if (process.env.VERCEL_ENV === "preview") return;
-    if (
-      process.env.VERCEL_ENV !== "production" ||
-      process.env.VERCEL_GIT_REPO_ID !== "1227544111" ||
-      process.env.VERCEL_GIT_COMMIT_REF !== "main" ||
-      !/^(libsql|https):\/\//.test(process.env.DATABASE_URL ?? "") ||
-      !process.env.TURSO_AUTH_TOKEN
-    ) {
-      throw new Error("Expected the SongRanker production environment.");
-    }
-  }
   if (!process.env.DATABASE_URL) {
     throw new Error("Set DATABASE_URL for the existing SongRanker database before migrating.");
   }
   const client = createDbClient().$client;
   try {
-    if (process.argv.includes("--production-release")) {
-      // This upgrade targets the existing service. Verify the previous release
-      // is present without reading any personal data.
-      await client.execute("SELECT user_id, kind, title_id, tie_group FROM screen_rankings LIMIT 0");
-      await client.execute("SELECT sender_id, list_key, used_at FROM friend_invites LIMIT 0");
-      await client.execute("SELECT user_a, user_b FROM friendships LIMIT 0");
-    }
     const columns = await client.execute("PRAGMA table_info(friend_invites)");
     const missing = ["opener_hash", "recipient_id"].filter(
       (name) => !columns.rows.some((column) => column.name === name),

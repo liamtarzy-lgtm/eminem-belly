@@ -5,17 +5,27 @@ import type { ScreenKind, ScreenTitle } from "@/lib/screen/types";
 import { baseScreenId, isScreenId } from "./seasons";
 
 const { screenTitles: titles, screenRankings: ranks, users } = schema;
+const titleFields = {
+  id: titles.id,
+  title: titles.title,
+  year: titles.year,
+  poster: titles.poster,
+  genres: titles.genres,
+};
+
+// Reuse verified catalog metadata from a shared list without relying on
+// the client or copying anybody's position or tie group.
+export function getSavedScreenTitle(kind: ScreenKind, id: string) {
+  return db
+    .select(titleFields)
+    .from(titles)
+    .where(and(eq(titles.kind, kind), eq(titles.id, id)))
+    .get();
+}
 
 export async function getScreenRanking(userId: string, kind: ScreenKind): Promise<ScreenTitle[]> {
   return db
-    .select({
-      id: titles.id,
-      title: titles.title,
-      year: titles.year,
-      poster: titles.poster,
-      genres: titles.genres,
-      tieGroup: ranks.tieGroup,
-    })
+    .select({ ...titleFields, tieGroup: ranks.tieGroup })
     .from(ranks)
     .innerJoin(titles, and(eq(titles.kind, ranks.kind), eq(titles.id, ranks.titleId)))
     .where(and(eq(ranks.userId, userId), eq(ranks.kind, kind)))

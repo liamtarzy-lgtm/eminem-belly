@@ -6,6 +6,8 @@ import { HeaderUser } from "./_components/HeaderUser";
 import { HeaderNav } from "./_components/HeaderNav";
 import { NowPlaying } from "./_components/NowPlaying";
 import { ListSwitcher } from "./_components/ListSwitcher";
+import { hasIncomingRequests } from "@/lib/friends/requests";
+import { getViewer } from "@/lib/session";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
@@ -64,6 +66,12 @@ export const viewport = {
   initialScale: 1,
 };
 
+async function MainNavigation() {
+  const viewer = await getViewer();
+  const incoming = viewer && !viewer.isGuest ? await hasIncomingRequests(viewer.userId) : false;
+  return <HeaderNav incoming={incoming} />;
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -83,7 +91,7 @@ export default function RootLayout({
             >
               Song<span className="text-(--accent)"> · </span>Ranker
             </Link>
-            <HeaderNav />
+            <MainNavigation />
             <HeaderUser />
           </div>
           <ListSwitcher />

@@ -3,11 +3,10 @@ import { getCurrentList, getUserArtists, hasMusicList } from "@/lib/lists";
 import { ListBar } from "./ListBar";
 import { ListSwitcherMenu } from "./ListSwitcherMenu";
 
-// Server wrapper: which list you're on + the artists you've picked.
-// Nothing to switch between until a visitor has picked their first artist.
+// Category links are available even before a visitor picks their first artist.
 export async function ListSwitcher() {
   const viewer = await getViewer();
-  if (!viewer || !(await hasMusicList(viewer.userId))) return null;
+  if (!viewer || !(await hasMusicList(viewer.userId))) return <ListBar />;
   const [current, artists] = await Promise.all([
     getCurrentList(),
     getUserArtists(viewer.userId),

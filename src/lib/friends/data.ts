@@ -1,13 +1,14 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, count, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { parseListKey, type ListKey } from "@/lib/lists";
 import { isScreenKind } from "@/lib/screen/types";
 
 const { artists, friendInvites: invites, friendships, rankings, screenRankings, users } = schema;
 
-export type InviteStatus = "available" | "used" | "expired" | "invalid" | "friends" | "self";
+export type InviteStatus = "unclaimed" | "available" | "used" | "expired" | "invalid" | "friends" | "self";
+export type InviteTicket = { token: string; browserKey: string };
 
 function inviteId(token: string) {
   return createHash("sha256").update(token).digest("hex");
@@ -15,6 +16,10 @@ function inviteId(token: string) {
 
 function validToken(token: string) {
   return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token);
+}
+
+function validTicket(ticket: InviteTicket) {
+  return validToken(ticket.token) && validToken(ticket.browserKey);
 }
 
 function hasRanking(userId: string, listKey: string) {
@@ -53,10 +58,16 @@ export async function createInvite(senderId: string, listKey: string): Promise<s
   return token;
 }
 
+const pending = and(isNull(invites.usedAt), gt(invites.expiresAt, sql`unixepoch()`));
+
 export async function findInvite(token: string) {
   if (!validToken(token)) return null;
   const invite = await db
-    .select({ senderId: invites.senderId, listKey: invites.listKey })
+    .select({
+      senderId: invites.senderId,
+      listKey: invites.listKey,
+      canOpen: sql`${pending} AND ${isNull(invites.openerHash)}`.mapWith(Boolean),
+    })
     .from(invites)
     .where(eq(invites.id, inviteId(token)))
     .get();
@@ -86,40 +97,78 @@ function matchInvite(token: string, senderId: string, listKey: string) {
 }
 
 export async function getInviteStatus(
-  token: string,
+  ticket: InviteTicket,
   senderId: string,
   listKey: string,
   viewerId: string | null,
 ): Promise<InviteStatus> {
-  if (!validToken(token)) return "invalid";
+  if (!validTicket(ticket)) return "invalid";
   const row = await db
     .select({
+      openerHash: invites.openerHash,
+      recipientId: invites.recipientId,
       usedAt: invites.usedAt,
       expired: sql<number>`${invites.expiresAt} <= unixepoch()`,
       ranked: hasRanking(senderId, listKey),
       friends: exists(db.select().from(friendships).where(pair(viewerId ?? "", senderId))),
     })
     .from(invites)
-    .where(matchInvite(token, senderId, listKey))
+    .where(matchInvite(ticket.token, senderId, listKey))
     .get();
   if (!row) return "invalid";
   if (viewerId === senderId) return "self";
-  if (row.friends) return "friends";
-  if (row.usedAt) return "used";
+  if (row.usedAt) return row.friends ? "friends" : "used";
   if (row.expired) return "expired";
-  return row.ranked ? "available" : "invalid";
+  if (!row.ranked) return "invalid";
+  if (row.openerHash && row.openerHash !== inviteId(ticket.browserKey)) return "used";
+  if (row.recipientId && viewerId && row.recipientId !== viewerId) return "used";
+  if (!row.openerHash || (viewerId && !row.recipientId)) return "unclaimed";
+  return row.friends ? "friends" : "available";
 }
 
-const pending = and(isNull(invites.usedAt), gt(invites.expiresAt, sql`unixepoch()`));
+// The invite URL and a fresh browser secret are separate credentials. A
+// second browser may have loaded the same link before the first POST lands.
+// Only the winner can bind the reservation to an account after Google sign-in.
+export async function openInvite(
+  ticket: InviteTicket,
+  senderId: string,
+  listKey: string,
+  viewerId: string | null,
+): Promise<InviteStatus> {
+  if (!validTicket(ticket) || viewerId?.startsWith("guest_")) return "invalid";
+  if (viewerId === senderId) return "self";
+  const hash = inviteId(ticket.browserKey);
+  await db.update(invites)
+    .set({
+      openerHash: hash,
+      recipientId: viewerId,
+      // An existing friend shouldn't be able to revive an old invitation
+      // after either person removes the friendship.
+      usedAt: viewerId
+        ? sql`CASE WHEN ${exists(db.select().from(friendships).where(pair(viewerId, senderId)))} THEN unixepoch() END`
+        : null,
+    })
+    .where(and(
+      matchInvite(ticket.token, senderId, listKey),
+      pending,
+      isNull(invites.recipientId),
+      or(isNull(invites.openerHash), eq(invites.openerHash, hash)),
+      hasRanking(senderId, listKey),
+      viewerId ? exists(db.select({ id: users.id }).from(users).where(eq(users.id, viewerId))) : undefined,
+    ))
+    .run();
+  const status = await getInviteStatus(ticket, senderId, listKey, viewerId);
+  return status === "unclaimed" ? "invalid" : status;
+}
 
 export async function acceptInvite(
-  token: string,
+  ticket: InviteTicket,
   senderId: string,
   listKey: string,
   viewerId: string,
 ): Promise<InviteStatus> {
-  if (!validToken(token) || !viewerId || viewerId.startsWith("guest_")) return "invalid";
-  if (viewerId === senderId) return getInviteStatus(token, senderId, listKey, viewerId);
+  if (!validTicket(ticket) || !viewerId || viewerId.startsWith("guest_")) return "invalid";
+  if (viewerId === senderId) return getInviteStatus(ticket, senderId, listKey, viewerId);
 
   // In a single libSQL transaction, only the first redemption updates a row.
   // SQLite's changes() ties the insert to that update, even across racing requests.
@@ -128,7 +177,9 @@ export async function acceptInvite(
       .set({ usedAt: sql`unixepoch()` })
       .where(
         and(
-          matchInvite(token, senderId, listKey),
+          matchInvite(ticket.token, senderId, listKey),
+          eq(invites.openerHash, inviteId(ticket.browserKey)),
+          eq(invites.recipientId, viewerId),
           pending,
           hasRanking(senderId, listKey),
           exists(db.select({ id: users.id }).from(users).where(eq(users.id, viewerId))),
@@ -140,11 +191,16 @@ export async function acceptInvite(
       WHERE changes() = 1
       ON CONFLICT (user_a, user_b) DO NOTHING
     `),
+    db.run(sql`
+      DELETE FROM ${schema.friendRequests}
+      WHERE user_a = min(${senderId}, ${viewerId}) AND user_b = max(${senderId}, ${viewerId})
+        AND changes() = 1
+    `),
   ]);
 
   if (claim.rowsAffected) return "friends";
-  const status = await getInviteStatus(token, senderId, listKey, viewerId);
-  return status === "available" ? "invalid" : status;
+  const status = await getInviteStatus(ticket, senderId, listKey, viewerId);
+  return status === "available" || status === "unclaimed" ? "invalid" : status;
 }
 
 export async function revokeInvite(senderId: string, id: string) {
@@ -156,7 +212,20 @@ export async function revokeInvite(senderId: string, id: string) {
 }
 
 export async function removeFriend(viewerId: string, friendId: string) {
-  const result = await db.delete(friendships).where(pair(viewerId, friendId)).run();
+  const [result] = await db.batch([
+    db.delete(friendships).where(pair(viewerId, friendId)),
+    // Superseded invitations must not restore a removed friendship.
+    db.update(invites)
+      .set({ usedAt: sql`unixepoch()` })
+      .where(and(
+        sql`changes() = 1`,
+        pending,
+        or(
+          and(eq(invites.senderId, viewerId), eq(invites.recipientId, friendId)),
+          and(eq(invites.senderId, friendId), eq(invites.recipientId, viewerId)),
+        ),
+      )),
+  ]);
   return result.rowsAffected > 0;
 }
 
@@ -165,6 +234,7 @@ export async function getPendingInvites(senderId: string) {
     .select({
       id: invites.id,
       suffix: invites.suffix,
+      opened: sql`${isNotNull(invites.openerHash)}`.mapWith(Boolean),
       createdAt: invites.createdAt,
       expiresAt: invites.expiresAt,
       label: sql<string>`case ${invites.listKey}

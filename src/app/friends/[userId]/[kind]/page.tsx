@@ -3,11 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getViewerRanks } from "@/lib/friends/comparison";
+import { areFriends } from "@/lib/friends/data";
 import { getScreenRanking } from "@/lib/screen/data";
 import { isScreenKind } from "@/lib/screen/types";
 import { requireAccountId } from "@/lib/session";
-import { TitleList } from "../../../_components/screen/TitleList";
+import { SharedTitleList } from "../../../_components/screen/SharedTitleList";
 
 export const metadata: Metadata = {
   title: "Friend’s ranking",
@@ -22,11 +22,11 @@ export default async function FriendRanking({
   const { userId, kind } = await params;
   if (!isScreenKind(kind)) notFound();
   const viewerId = await requireAccountId(`/friends/${encodeURIComponent(userId)}/${kind}`);
-  const viewerRanks = await getViewerRanks({ userId: viewerId, isGuest: false }, userId, kind);
-  if (!viewerRanks) notFound();
-  const [user, items] = await Promise.all([
+  if (!(await areFriends(viewerId, userId))) notFound();
+  const [user, items, ranking] = await Promise.all([
     db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)).get(),
     getScreenRanking(userId, kind),
+    getScreenRanking(viewerId, kind),
   ]);
   if (!user) notFound();
 
@@ -38,7 +38,11 @@ export default async function FriendRanking({
       <h1 className="text-3xl font-bold tracking-tight wrap-anywhere">
         {user.name || "Your friend"}’s {kind === "shows" ? "TV shows" : "movies"}
       </h1>
-      {items.length ? <TitleList items={items} viewerRanks={viewerRanks} /> : <p>No rankings yet.</p>}
+      {items.length ? (
+        <SharedTitleList items={items} kind={kind} ranking={ranking} accountId={viewerId} />
+      ) : (
+        <p>No rankings yet.</p>
+      )}
     </div>
   );
 }
