@@ -4,9 +4,12 @@ import { createContext, useContext, useState, useTransition } from "react";
 import { rankSharedSong } from "@/lib/ranking/actions";
 import type { SharedSongAnswer, SharedSongRequest } from "@/lib/ranking/shared";
 import { rankButtonClass, restoreFocus, ViewerRank } from "../../_components/ViewerRank";
-import { SongMatch, type Match } from "./SongMatch";
+import { SongMatch, type Match } from "../../_components/SongMatch";
+import { RankSongButton } from "../../_components/RankSongButton";
 
 type Controls = {
+  accountId: string | null;
+  overall: boolean;
   rank: (songId: number, options?: Pick<SharedSongRequest, "answer" | "reorder">) => void;
   solo: boolean;
   pendingSong: number | null;
@@ -77,6 +80,8 @@ export function SharedSongControls({
 
   return (
     <SongControls value={enabled ? {
+      accountId,
+      overall: listKey === "all",
       rank,
       solo,
       pendingSong: pending ? selected : null,
@@ -100,9 +105,14 @@ export function SharedSongControls({
   );
 }
 
-export function SharedSongRank({ rank, songId, title }: { rank?: number; songId: number; title: string }) {
+export function SharedSongRank({ rank, songId, title, primaryArtist }: {
+  rank?: number; songId: number; title: string; primaryArtist: string;
+}) {
   const controls = useContext(SongControls);
   if (!controls) return null;
+  if (controls.overall && rank === undefined) {
+    return <RankSongButton accountId={controls.accountId} songId={songId} title={title} primaryArtist={primaryArtist} />;
+  }
   const focus = controls.focusSong === songId ? restoreFocus : undefined;
   // Keep the control's footprint when the result replaces it, including
   // near the bottom of a list where a shorter row would move the viewport.

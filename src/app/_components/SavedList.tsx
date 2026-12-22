@@ -3,8 +3,9 @@ import { SongImage } from "./SongImage";
 import { PlayPreview } from "./PlayPreview";
 import { SaveButton } from "./SaveButton";
 import { AppleMusicLink } from "./AppleMusicLink";
+import { RankSongButton } from "./RankSongButton";
 
-export function SavedList({ items }: { items: SavedSongRow[] }) {
+export function SavedList({ items, accountId }: { items: SavedSongRow[]; accountId: string }) {
   if (items.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-8 text-center">
@@ -45,6 +46,7 @@ export function SavedList({ items }: { items: SavedSongRow[] }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            <RankSongButton accountId={accountId} songId={song.id} title={song.title} primaryArtist={song.primaryArtist} />
             <AppleMusicLink title={song.title} artist={song.primaryArtist} />
             <SaveButton songId={song.id} initialSaved size="sm" />
           </div>

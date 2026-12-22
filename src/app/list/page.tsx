@@ -155,7 +155,7 @@ export default async function ListPage({
               artist: s.song.primaryArtist,
             }))}
           />
-          <SavedList items={savedSongs} />
+          <SavedList items={savedSongs} accountId={userId} />
         </section>
       )}
     </div>

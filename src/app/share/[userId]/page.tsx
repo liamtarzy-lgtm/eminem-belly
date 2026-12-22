@@ -274,7 +274,7 @@ function Top10View({
               <span className="font-mono text-xl font-bold tabular-nums sm:text-2xl">
                 {formatScore(score)}
               </span>
-              <SharedSongRank rank={viewerRank} songId={song.id} title={song.title} />
+              <SharedSongRank rank={viewerRank} songId={song.id} title={song.title} primaryArtist={song.primaryArtist} />
             </div>
           </li>
         );
@@ -314,7 +314,7 @@ function FullView({
               <span className={`font-mono text-base font-bold tabular-nums ${c.text}`}>
                 {formatScore(score)}
               </span>
-              <SharedSongRank rank={viewerRank} songId={song.id} title={song.title} />
+              <SharedSongRank rank={viewerRank} songId={song.id} title={song.title} primaryArtist={song.primaryArtist} />
             </div>
           </li>
         );
@@ -376,7 +376,7 @@ function TiersView({
                   <div className="mt-1 line-clamp-2 text-center text-[10px] leading-tight text-(--muted)">
                     {r.song.title}
                   </div>
-                  <SharedSongRank rank={r.viewerRank} songId={r.song.id} title={r.song.title} />
+                  <SharedSongRank rank={r.viewerRank} songId={r.song.id} title={r.song.title} primaryArtist={r.song.primaryArtist} />
                 </div>
               ))
             )}

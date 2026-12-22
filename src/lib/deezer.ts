@@ -329,10 +329,11 @@ export async function findArtistBySlug(slug: string): Promise<DeezerArtist | nul
   return exact.reduce((best, a) => (a.fans > best.fans ? a : best));
 }
 
-export async function getDeezerTrack(id: number): Promise<CatalogTrack | null> {
+export async function getDeezerTrack(id: number, credit?: { deezerArtistId: number; name: string }) {
   const t = await dz<RawTrack>(`/track/${id}`);
-  if (!t?.id) return null;
-  return toCatalog(t);
+  if (t?.id !== id || !t.artist?.id) return null;
+  if (credit && !creditedTo(t, credit.deezerArtistId, credit.name)) return null;
+  return { ...toCatalog(t), artistId: t.artist.id };
 }
 
 // ── Catalogs ────────────────────────────────────────────────────────────

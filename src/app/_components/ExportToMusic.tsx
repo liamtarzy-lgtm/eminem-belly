@@ -49,11 +49,8 @@ export function ExportToMusic({ songs }: { songs: Item[] }) {
       {open && (
         <div className="border-t border-(--border) p-4 sm:p-5 flex flex-col gap-4">
           <div className="text-xs text-(--muted) leading-relaxed">
-            Apple doesn&apos;t let us create playlists on your account directly
-            (their rules require an Apple Developer account, $99/yr — out of
-            scope). The next-best path: copy this list, paste it into a free
-            transfer service, and they&apos;ll build the playlist on your
-            Apple Music account.
+            SongRanker currently exports a text list. Copy it into a playlist
+            transfer service and choose Apple Music as the destination.
           </div>
 
           <div className="flex flex-col gap-2">

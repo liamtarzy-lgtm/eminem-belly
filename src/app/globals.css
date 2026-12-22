@@ -24,6 +24,11 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Browse can stay open underneath a song comparison. Unlock on the last close. */
+html:has(dialog[data-song-dialog][open]) {
+  overflow: hidden;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

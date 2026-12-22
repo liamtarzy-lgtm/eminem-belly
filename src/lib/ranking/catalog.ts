@@ -50,14 +50,13 @@ export async function getSongOptions(list: ListInfo, query?: string) {
   }));
 }
 
-export async function getSongRanks(userId: string, list: ListInfo) {
+export async function getSongRanks(userId: string, list: ListInfo, includeStoredIds = false) {
   const ranking = withDisplayRanks(await getRanking(userId, list.key));
   const ranks: Record<string, { rank: number; songId: number }> = {};
   const curated = list.kind === "artist" && list.curated;
   for (const { song, displayRank } of ranking) {
-    if (!curated && !song.deezerTrackId) continue;
     const value = { rank: displayRank, songId: song.id };
-    if (curated) ranks[`s${song.id}`] = value;
+    if (curated || includeStoredIds) ranks[`s${song.id}`] = value;
     // Deep search can surface a credited track outside a curated catalog.
     if (song.deezerTrackId && (!curated || song.catalogArtistId === null)) {
       ranks[`d${song.deezerTrackId}`] = value;

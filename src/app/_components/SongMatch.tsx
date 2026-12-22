@@ -3,35 +3,30 @@
 import { useEffect, useRef } from "react";
 import type { rankSharedSong } from "@/lib/ranking/actions";
 import type { SharedSongAnswer } from "@/lib/ranking/shared";
-import { FriendRankHint } from "../../_components/FriendRankHint";
-import { PlayPreview } from "../../_components/PlayPreview";
-import { SongImage } from "../../_components/SongImage";
+import { FriendRankHint } from "./FriendRankHint";
+import { PlayPreview } from "./PlayPreview";
+import { SongImage } from "./SongImage";
 
 export type Match = Extract<Awaited<ReturnType<typeof rankSharedSong>>, { kind: "compare" }>;
 
 type Props = {
   match: Match;
+  showScope?: boolean;
   pending: boolean;
   error?: string;
   onChoose: (choice: SharedSongAnswer["choice"]) => void;
   onClose: () => void;
 };
 
-export function SongMatch({ match, pending, error, onChoose, onClose }: Props) {
+export function SongMatch({ match, showScope, pending, error, onChoose, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const firstChoice = useRef<HTMLButtonElement>(null);
   const { target, opponent, progress: { current, max }, scope, friends } = match;
 
   useEffect(() => {
     const el = dialog.current!;
-    const root = document.documentElement;
-    const overflow = root.style.overflow;
-    root.style.overflow = "hidden";
     el.showModal();
-    return () => {
-      el.close();
-      root.style.overflow = overflow;
-    };
+    return () => el.close();
   }, []);
 
   // The choices are disabled during submission. Return focus to the new
@@ -43,6 +38,7 @@ export function SongMatch({ match, pending, error, onChoose, onClose }: Props) {
   return (
     <dialog
       ref={dialog}
+      data-song-dialog
       aria-labelledby="song-match-title"
       onCancel={(event) => {
         event.preventDefault();
@@ -51,6 +47,7 @@ export function SongMatch({ match, pending, error, onChoose, onClose }: Props) {
       className="fixed inset-0 m-auto max-h-[94dvh] w-[calc(100%-1.25rem)] max-w-2xl overscroll-contain rounded-2xl border border-(--border) bg-background p-3 text-foreground shadow-2xl backdrop:bg-black/85 sm:p-6"
     >
       <p role="status" className="text-center text-xs font-semibold tracking-wider text-(--accent-soft) uppercase">
+        {showScope && <>{scope} · </>}
         {pending ? "Saving…" : current >= max ? "Final pick" : `Pick ${current} of up to ${max}`}
       </p>
       <h2 id="song-match-title" className="my-3 text-center text-xl font-bold tracking-tight sm:text-3xl">

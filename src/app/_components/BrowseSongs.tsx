@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { SearchResult } from "@/lib/ranking/actions";
+import { useRouter } from "next/navigation";
 import type { SongOption, SongRanks } from "@/lib/ranking/catalog";
 import { SongResults } from "./SongResults";
+import { useSongPicker } from "./useSongPicker";
 import { filterSongs, normalize, useSongSearch, withRanks, type Catalog } from "./useSongSearch";
 
 export type BrowseArtist = { key: string; name: string; sessionId: number | null };
@@ -13,26 +14,24 @@ type Props = {
   onCatalog: (catalog: Catalog) => void;
   disabled: boolean;
   onOpen: () => void;
-  onPick: (song: SearchResult) => void;
+  accountId: string | null;
 };
 
 const pageSize = 20;
 
-export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, onPick }: Props) {
+export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, accountId }: Props) {
+  const router = useRouter();
+  const changed = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const ready = catalog && catalog.sessionId === artist.sessionId;
-
-  useEffect(() => {
-    if (!open) return;
-    const root = document.documentElement;
-    const overflow = root.style.overflow;
-    root.style.overflow = "hidden";
-    return () => { root.style.overflow = overflow; };
-  }, [open]);
+  const picker = useSongPicker(accountId, ({ ranks }) => {
+    if (catalog && ranks) onCatalog({ ...catalog, ranks });
+    changed.current = true;
+  });
 
   useEffect(() => {
     if (!open || ready || error) return;
@@ -69,7 +68,9 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, onPi
   const start = page * pageSize;
   const visible = catalog && filtered.length
     ? withRanks(filtered.slice(start, start + pageSize), catalog.ranks)
-    : remote.songs.slice(start, start + pageSize);
+    : remote.songs.slice(start, start + pageSize).map((song) => ({
+        ...song, ...catalog?.ranks[song.key],
+      }));
 
   return (
     <>
@@ -94,8 +95,16 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, onPi
       </div>
       <dialog
         ref={dialog}
+        data-song-dialog
         aria-labelledby="song-browser-title"
-        onClose={() => setOpen(false)}
+        onCancel={(event) => { if (picker.pending) event.preventDefault(); }}
+        onClose={() => {
+          setOpen(false);
+          if (changed.current) {
+            changed.current = false;
+            router.refresh();
+          }
+        }}
         className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-xl overflow-hidden rounded-2xl border border-(--border) bg-background text-left text-foreground shadow-2xl backdrop:bg-black/80 open:flex open:flex-col"
       >
         <header className="space-y-3 border-b border-(--border) p-4">
@@ -106,6 +115,7 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, onPi
             <button
               type="button"
               aria-label="Close"
+              disabled={picker.pending}
               className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-(--surface-2) text-xl hover:bg-(--border)"
               onClick={() => dialog.current?.close()}
             >
@@ -140,10 +150,8 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, onPi
             <SongResults
               songs={visible}
               artistName={artist.name}
-              onPick={(song) => {
-                dialog.current?.close();
-                onPick(song);
-              }}
+              disabled={picker.pending}
+              onPick={(song) => picker.pick(song, artist.key)}
             />
           )}
         </div>
@@ -170,7 +178,9 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, onPi
             </button>
           </div>
         )}
+        {picker.notice}
       </dialog>
+      {picker.dialog}
     </>
   );
 }

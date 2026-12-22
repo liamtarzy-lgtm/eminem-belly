@@ -26,7 +26,8 @@ import {
 import { ensureSong, nextCandidate } from "./candidates";
 import { getSongOptions, getSongRanks } from "./catalog";
 import { resolveSharedSong, type SharedSongRequest } from "./shared";
-import { reorderSong, type SongReorder } from "./reorder";
+import { reorderSong, placePickedSong, type SongReorder } from "./reorder";
+import { pickSchema, resolvePick, type SongDestination } from "./pick";
 import {
   getActiveSession,
   getRankingCount,
@@ -203,12 +204,14 @@ async function placePairAndComplete(
 
 // ── Starting a placement ────────────────────────────────────────────────
 
+async function startInsertionIn(userId: string, list: ListInfo, target: Song, firstPick?: "pair" | "solo"): Promise<Step>;
+async function startInsertionIn(userId: string, list: ListInfo, target: Song, firstPick: "suggest"): Promise<Step | null>;
 async function startInsertionIn(
   userId: string,
   list: ListInfo,
   target: Song,
-  firstPick: "pair" | "solo" = "pair",
-): Promise<Step> {
+  firstPick: "pair" | "solo" | "suggest" = "pair",
+): Promise<Step | null> {
   const listKey = list.key;
   const [existing, N] = await Promise.all([
     getRankingForSong(userId, listKey, target.id),
@@ -224,6 +227,9 @@ async function startInsertionIn(
     // place it first without having to rank a second, unfamiliar track.
     const pair = firstPick === "solo" ? null : await nextCandidate(userId, list, [target]);
     if (!pair) {
+      // Refreshing All songs after an artist-only pick can surface that
+      // recording as the sole recommendation. Wait for an explicit pick.
+      if (firstPick === "suggest" && list.kind === "all") return null;
       await db.batch([
         abandonActiveSessionsQuery(userId, listKey),
         db.insert(rankings).values({
@@ -319,6 +325,50 @@ function sharedCard(song: Song) {
   return { id, title, primaryArtist, album, artUrl, hasPreview: !!(previewUrl || deezerTrackId) };
 }
 
+async function matchCards(userId: string | null, list: ListInfo, target: Song, opponent: Song) {
+  const friends: FriendRanks = userId
+    ? await getFriendRanks(userId, list.key, [String(target.id), String(opponent.id)])
+        .catch(() => ({}))
+    : {};
+  return { scope: list.label, friends, target: sharedCard(target), opponent: sharedCard(opponent) };
+}
+
+export async function rankPickedSong(input: {
+  accountId: string | null;
+  songId: number | null;
+  deezerId: number | null;
+  destination: SongDestination;
+  draft: SongReorder;
+  replaceSessionId?: number;
+}) {
+  const parsed = pickSchema.safeParse(input);
+  if (!parsed.success) return { kind: "unavailable" } as const;
+  const viewer = await getViewer();
+  const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
+  if (parsed.data.accountId !== accountId) return { kind: "account-changed" } as const;
+  const browsing = parsed.data.destination.kind === "browse";
+  const pick = await resolvePick(parsed.data, browsing ? await getCurrentList() : null);
+  if (!pick) return { kind: "unavailable" } as const;
+  const { song, list } = pick;
+  const userId = viewer?.userId ?? await getOrCreateViewerId();
+  const result = await placePickedSong(
+    userId, list.key, song.id, input.draft, parsed.data.replaceSessionId, browsing,
+  );
+  if (result.kind === "compare") {
+    const cards = await matchCards(accountId, list, song, result.opponent);
+    return { kind: "compare", ...cards, progress: result.progress, reorder: result.reorder } as const;
+  }
+  if (result.kind !== "ranked") return result;
+  if (list.kind === "artist") await recordUserArtist(userId, list.artist.id);
+  // Browse owns its scroll position and the catalog. Let the client refresh
+  // the underlying home matchup only when the browser closes.
+  const ranks = await getSongRanks(userId, list, true);
+  return {
+    kind: "ranked", scope: list.label, rank: ranks[`s${song.id}`]?.rank,
+    ranks: browsing ? ranks : undefined,
+  } as const;
+}
+
 // Advance only the selected song. The home page's artist cookie and its
 // automatic "next song" behavior don't apply on someone else's list.
 export async function rankSharedSong(input: SharedSongRequest) {
@@ -363,14 +413,10 @@ export async function rankSharedSong(input: SharedSongRequest) {
     return { kind: "ranked" } as const;
   }
   const { progress, target, opponent } = step;
-  const friends: FriendRanks = viewer && !viewer.isGuest
-    ? await getFriendRanks(viewer.userId, pick.list.key, [String(target.id), String(opponent.id)])
-        .catch(() => ({}))
-    : {};
+  const cards = await matchCards(viewer && !viewer.isGuest ? viewer.userId : null, pick.list, target, opponent);
   return {
-    kind: "compare", progress, scope: pick.list.label, friends,
+    kind: "compare", progress, ...cards,
     ...("reorder" in step ? { reorder: step.reorder } : { sessionId: step.sessionId }),
-    target: sharedCard(target), opponent: sharedCard(opponent),
   } as const;
 }
 
@@ -883,7 +929,8 @@ export async function getOrStartNextStep(): Promise<CompareStep | null> {
     const rec = await nextCandidate(userId, list, tried);
     if (!rec) return null;
     tried.push(rec);
-    const result = await startInsertionIn(userId, list, rec);
+    const result = await startInsertionIn(userId, list, rec, "suggest");
+    if (!result) return null;
     if (result.kind === "compare") return result;
   }
   return null;

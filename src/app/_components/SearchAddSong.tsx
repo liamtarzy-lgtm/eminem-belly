@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { pickSong, type SearchResult } from "@/lib/ranking/actions";
 import { BrowseSongs, type BrowseArtist } from "./BrowseSongs";
 import { SongResults } from "./SongResults";
+import { useSongPicker } from "./useSongPicker";
 import { filterSongs, normalize, useSongSearch, withRanks, type Catalog } from "./useSongSearch";
 
 function matchingSongs(catalog: Catalog | undefined, query: string) {
@@ -26,10 +27,10 @@ function mergeHits(local: SearchResult[], remote: SearchResult[]) {
   return [...local, ...remote.filter((song) => !keys.has(song.key) && !titles.has(recording(song)))];
 }
 
-export function SearchAddSong({ artist }: { artist: BrowseArtist | null }) {
+export function SearchAddSong({ artist, accountId }: { artist: BrowseArtist | null; accountId: string | null }) {
   const placeholder = artist
     ? `Search for a song by ${artist.name}…`
-    : "Search any song to add to All...";
+    : "Search for any song…";
   const router = useRouter();
   const [query, setQuery] = useState("");
   // Search and Browse share one artist's catalog. The page keys this
@@ -72,7 +73,16 @@ export function SearchAddSong({ artist }: { artist: BrowseArtist | null }) {
     inputRef.current?.blur();
   };
 
+  const picker = useSongPicker(accountId, () => {
+    reset();
+    router.refresh();
+  });
+
   const onPick = (song: SearchResult) => {
+    if (!artist) {
+      picker.pick(song);
+      return;
+    }
     setPendingSong(song);
     reset();
     // Everything — the action AND the page refresh that renders the new
@@ -80,7 +90,7 @@ export function SearchAddSong({ artist }: { artist: BrowseArtist | null }) {
     // the loading pill stays up) until the new comparison is on screen.
     startTransition(async () => {
       try {
-        const result = await pickSong(artist?.key ?? "all", song.songId, song.deezerId, song.rank !== null);
+        const result = await pickSong(artist.key, song.songId, song.deezerId, song.rank !== null);
         if (result?.error) setError(result.error);
         else router.refresh();
       } catch {
@@ -126,7 +136,7 @@ export function SearchAddSong({ artist }: { artist: BrowseArtist | null }) {
           artist={artist}
           catalog={catalog}
           onCatalog={setCatalog}
-          onPick={onPick}
+          accountId={accountId}
           onOpen={reset}
           disabled={isPending}
         />
@@ -146,7 +156,7 @@ export function SearchAddSong({ artist }: { artist: BrowseArtist | null }) {
       )}
       {open && query.trim() && (
         <div className="absolute left-0 right-0 top-full mt-2 z-30 max-h-96 overflow-auto text-left rounded-lg border border-(--border) bg-(--surface) shadow-xl">
-          <SongResults songs={songs} artistName={artist?.name} onPick={onPick} disabled={isPending} />
+          <SongResults songs={songs} artistName={artist?.name} onPick={onPick} disabled={isPending || picker.pending} />
           {(remote.message || !songs.length) && (
             <div role="status" className="sticky bottom-0 bg-(--surface) p-3 text-center text-sm text-(--muted)">
               {remote.message || "No matches"}
@@ -154,6 +164,8 @@ export function SearchAddSong({ artist }: { artist: BrowseArtist | null }) {
           )}
         </div>
       )}
+      {picker.dialog}
+      {picker.notice}
     </div>
   );
 }

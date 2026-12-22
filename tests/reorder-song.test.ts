@@ -2,35 +2,42 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { generateSQLiteDrizzleJson, generateSQLiteMigration } from "drizzle-kit/api";
 import { eq } from "drizzle-orm";
 
-test("re-ranking on a shared song list commits only a completed comparison", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "song-reorder-"));
+let dir: string;
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), "song-reorder-"));
   process.env.DATABASE_URL = "file:" + join(dir, "test.db");
   delete process.env.TURSO_AUTH_TOKEN;
+  const { db, schema } = await import("@/db");
+  await db.$client.batch(await generateSQLiteMigration(
+    await generateSQLiteDrizzleJson({}), await generateSQLiteDrizzleJson(schema),
+  ));
+  await db.insert(schema.users).values([{ id: "owner" }, { id: "reader" }]);
+  await db.insert(schema.songs).values([1, 2, 3, 4, 5, 6].map(id => ({
+    id, title: "Song " + id, primaryArtist: "Artist", eminemRole: "primary" as const,
+  })));
+});
+
+after(async () => {
+  const { db } = await import("@/db");
+  db.$client.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+test("re-ranking on a shared song list commits only a completed comparison", async () => {
   const { db, schema } = await import("@/db");
   const { getRanking, withDisplayRanks } = await import("@/lib/ranking/queries");
   const { resolveSharedSong } = await import("@/lib/ranking/shared");
   const { reorderSong } = await import("@/lib/ranking/reorder");
-  t.after(async () => {
-    db.$client.close();
-    await rm(dir, { recursive: true, force: true });
-  });
-  await db.$client.batch(await generateSQLiteMigration(
-    await generateSQLiteDrizzleJson({}), await generateSQLiteDrizzleJson(schema),
-  ));
-  const { users, songs, rankings, insertionSessions } = schema;
+  const { rankings, insertionSessions } = schema;
   const viewer = { userId: "reader", isGuest: false };
   const userId = viewer.userId;
   const listKey = "all";
   const songId = 5;
   const input = { accountId: userId, ownerId: "owner", songId, listKey, reorder: { choices: [] } };
-  await db.insert(users).values([{ id: "owner" }, { id: userId }]);
-  await db.insert(songs).values([1, 2, 3, 4, 5, 6].map(id => ({
-    id, title: "Song " + id, primaryArtist: "Artist", eminemRole: "primary" as const,
-  })));
   await db.insert(rankings).values([
     { userId: "owner", listKey, position: 1, songId },
     { userId: "owner", listKey, position: 2, songId: 6 },
@@ -78,4 +85,139 @@ test("re-ranking on a shared song list commits only a completed comparison", asy
   })).kind, "ranked");
   assert.deepEqual(await mine(), [[3, 1], [1, 2], [2, 3], [5, 3], [4, 5]]);
   assert.deepEqual(await getRanking("owner", listKey), owner);
+});
+
+test("a first browse pick replaces an unasked pair and requires no comparison", async () => {
+  const { db, schema } = await import("@/db");
+  const { placePickedSong, reorderSong } = await import("@/lib/ranking/reorder");
+  const { getRanking, getActiveSession } = await import("@/lib/ranking/queries");
+  const userId = "reader", listKey = "a:1";
+  await db.insert(schema.insertionSessions).values({
+    userId, listKey, targetSongId: 1, pairSongId: 2, low: 1, high: 1,
+  });
+  const draft = { choices: [] };
+  assert.equal((await reorderSong(userId, listKey, 3, draft)).kind, "unavailable");
+  assert.equal((await placePickedSong(userId, listKey, 3, draft)).kind, "ranked");
+  assert.equal(await getActiveSession(userId, listKey), undefined);
+  assert.equal((await placePickedSong(userId, listKey, 3, draft)).kind, "solo");
+  assert.equal((await reorderSong(userId, listKey, 3, draft)).kind, "unavailable");
+  const rows = await getRanking(userId, listKey);
+  assert.deepEqual(rows.map(r => [r.song.id, r.position]), [[3, 1]]);
+  assert.equal((await db.select().from(schema.comparisons)
+    .where(eq(schema.comparisons.listKey, listKey))).length, 0);
+});
+
+test("artist browsing borrows a starter opponent and saves just the two compared songs", async () => {
+  const { db, schema } = await import("@/db");
+  const { placePickedSong } = await import("@/lib/ranking/reorder");
+  const { getActiveSession, getRanking, withDisplayRanks } = await import("@/lib/ranking/queries");
+  const userId = "reader";
+  for (const [listKey, songId, opponent, choice, expected] of [
+    ["a:6", 1, 2, "target",   [[1, 1], [2, 2]]],
+    ["a:7", 2, 1, "opponent", [[1, 1], [2, 2]]],
+    ["a:8", 3, 1, "tie",      [[3, 1], [1, 1]]],
+  ] as const) {
+    const [starter] = await db.insert(schema.insertionSessions).values({
+      userId, listKey, targetSongId: 1, pairSongId: 2, low: 1, high: 1,
+    }).returning();
+    const pick = await placePickedSong(userId, listKey, songId, { choices: [] }, undefined, true);
+    assert.equal(pick.kind, "compare");
+    assert.equal(pick.opponent.id, opponent);
+    assert.deepEqual(pick.progress, { current: 1, max: 1 });
+    assert.deepEqual(await getActiveSession(userId, listKey), starter);
+    assert.deepEqual(await getRanking(userId, listKey), []);
+    const result = await placePickedSong(userId, listKey, songId, {
+      version: pick.reorder.version, choices: [choice],
+    }, undefined, true);
+    assert.equal(result.kind, "ranked");
+    assert.deepEqual(withDisplayRanks(await getRanking(userId, listKey))
+      .map(row => [row.song.id, row.displayRank]), expected);
+    assert.equal(await getActiveSession(userId, listKey), undefined);
+    const [, done] = await db.select().from(schema.insertionSessions)
+      .where(eq(schema.insertionSessions.listKey, listKey)).orderBy(schema.insertionSessions.id);
+    assert.equal(done.pairSongId, opponent);
+    assert.equal(done.isRecompare, false);
+    assert.equal(done.status, "completed");
+  }
+});
+
+test("a starter swap invalidates the dialog and an empty list without a starter accepts a solo pick", async () => {
+  const { db, schema } = await import("@/db");
+  const { placePickedSong } = await import("@/lib/ranking/reorder");
+  const { getRanking } = await import("@/lib/ranking/queries");
+  const userId = "reader", listKey = "a:9";
+  const [starter] = await db.insert(schema.insertionSessions).values({
+    userId, listKey, targetSongId: 1, pairSongId: 2, low: 1, high: 1,
+  }).returning();
+  const pick = await placePickedSong(userId, listKey, 1, { choices: [] }, undefined, true);
+  assert.equal(pick.kind, "compare");
+  await db.update(schema.insertionSessions).set({ pairSongId: 3 }).where(eq(schema.insertionSessions.id, starter.id));
+  assert.equal((await placePickedSong(userId, listKey, 1, {
+    version: pick.reorder.version, choices: ["opponent"],
+  }, undefined, true)).kind, "unavailable");
+  assert.deepEqual(await getRanking(userId, listKey), []);
+  assert.equal((await placePickedSong(userId, "a:10", 4, { choices: [] }, undefined, true)).kind, "ranked");
+  assert.deepEqual((await getRanking(userId, "a:10")).map(row => [row.song.id, row.position]), [[4, 1]]);
+});
+
+test("browse drafts cannot cross accounts, lists or selected songs with identical rankings", async () => {
+  const { db, schema } = await import("@/db");
+  const { placePickedSong } = await import("@/lib/ranking/reorder");
+  const { getRanking } = await import("@/lib/ranking/queries");
+  for (const [userId, listKey] of [["reader", "a:2"], ["reader", "a:3"], ["owner", "a:2"]] as const) {
+    await db.insert(schema.rankings).values({ userId, listKey, songId: 1, position: 1 });
+  }
+  const pick = await placePickedSong("reader", "a:2", 2, { choices: [] });
+  assert.equal(pick.kind, "compare");
+  const { version } = pick.reorder;
+  for (const [userId, listKey, songId] of [
+    ["owner", "a:2", 2], ["reader", "a:3", 2], ["reader", "a:2", 3],
+  ] as const) {
+    assert.equal((await placePickedSong(userId, listKey, songId, { version, choices: ["target"] })).kind, "unavailable");
+    assert.equal((await getRanking(userId, listKey)).length, 1);
+  }
+  assert.equal((await placePickedSong("reader", "a:2", 2, { version, choices: ["opponent"] })).kind, "ranked");
+  assert.equal((await placePickedSong("reader", "a:2", 2, { version, choices: ["target"] })).kind, "unavailable");
+  assert.deepEqual((await getRanking("reader", "a:2")).map(r => r.song.id), [1, 2]);
+});
+
+test("browse compares against whole ties and protects unfinished sessions through the last pick", async () => {
+  const { db, schema } = await import("@/db");
+  const { placePickedSong } = await import("@/lib/ranking/reorder");
+  const { getActiveSession, getRanking, withDisplayRanks } = await import("@/lib/ranking/queries");
+  const userId = "reader", listKey = "a:4";
+  const mine = async () => withDisplayRanks(await getRanking(userId, listKey))
+    .map(r => [r.song.id, r.position, r.displayRank]);
+  await db.insert(schema.rankings).values([1, 2, 3, 4].map(songId => ({
+    userId, listKey, songId, position: songId, tiedWithSongId: songId === 3 ? 2 : null,
+  })));
+  const [same, other] = await db.insert(schema.insertionSessions)
+    .values([listKey, "a:5"].map(key => ({
+      userId, listKey: key, targetSongId: 6, low: 1, high: 3, questionsAsked: 1,
+    }))).returning();
+  const before = await mine();
+  const start = await placePickedSong(userId, listKey, 5, { choices: [] });
+  assert.equal(start.kind, "compare");
+  assert.equal(start.opponent.id, 2);
+  const { version } = start.reorder;
+  const next = await placePickedSong(userId, listKey, 5, { version, choices: ["target"] });
+  assert.equal(next.kind, "compare");
+  assert.equal(next.opponent.id, 1);
+  assert.deepEqual(await mine(), before);
+  assert.deepEqual(await getActiveSession(userId, listKey), same);
+  const save = (id?: number) => placePickedSong(userId, listKey, 5, { version, choices: ["tie"] }, id);
+  assert.deepEqual(await save(), { kind: "confirm", sessionId: same.id });
+  assert.deepEqual(await save(other.id), { kind: "confirm", sessionId: same.id });
+  assert.deepEqual(await mine(), before);
+  assert.equal((await save(same.id)).kind, "ranked");
+  assert.deepEqual(await mine(), [[1, 1, 1], [2, 2, 2], [3, 3, 2], [5, 4, 2], [4, 5, 5]]);
+  assert.equal(await getActiveSession(userId, listKey), undefined);
+  assert.deepEqual(await getActiveSession(userId, "a:5"), other);
+
+  const rerank = await placePickedSong(userId, listKey, 5, { choices: [] });
+  assert.equal(rerank.kind, "compare");
+  assert.equal((await placePickedSong(userId, listKey, 5, {
+    version: rerank.reorder.version, choices: ["target", "target"],
+  })).kind, "ranked");
+  assert.deepEqual(await mine(), [[5, 1, 1], [1, 2, 2], [2, 3, 3], [3, 4, 3], [4, 5, 5]]);
 });

@@ -42,6 +42,7 @@ export default async function HomePage() {
   const search = (
     <SearchAddSong
       key={list.key}
+      accountId={isGuest ? null : userId}
       artist={list.kind === "artist"
         ? { key: list.key, name: list.label, sessionId: step?.sessionId ?? null }
         : null}

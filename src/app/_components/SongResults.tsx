@@ -58,7 +58,7 @@ export function SongResults({ songs, onPick, disabled, artistName }: {
             <span className="text-[11px] text-(--accent-soft)">re-rank ↺</span>
           </span>
         ) : (
-          <span className="shrink-0 text-xs text-(--accent-soft)">add +</span>
+          <span className="shrink-0 text-xs font-semibold text-(--accent-soft)">Rank it</span>
         )}
       </button>
     </div>
