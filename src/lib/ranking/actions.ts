@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { getFriendRanks, type FriendRanks } from "@/lib/friends/affinity";
 import { getCurrentUserId, getOrCreateViewerId, getViewer, requireAccountId } from "@/lib/session";
 import {
   getDeezerArtist,
@@ -318,20 +319,53 @@ export async function startInsertion(songId: number): Promise<Step> {
   return startInsertionIn(userId, list, target);
 }
 
+function sharedCard(song: Song) {
+  const { id, title, primaryArtist, album, artUrl, previewUrl, deezerTrackId } = song;
+  return { id, title, primaryArtist, album, artUrl, hasPreview: !!(previewUrl || deezerTrackId) };
+}
+
+// Advance only the selected song. The home page's artist cookie and its
+// automatic "next song" behavior don't apply on someone else's list.
 export async function rankSharedSong(input: SharedSongRequest) {
-  const pick = await resolveSharedSong(await getViewer(), input);
+  const viewer = await getViewer();
+  const pick = await resolveSharedSong(viewer, input);
   if (pick.kind === "ranked") {
     refresh();
     return pick;
   }
-  if (pick.kind !== "start" && pick.kind !== "resume") return pick;
-  const step = pick.kind === "start"
-    ? await startInsertionIn(await getOrCreateViewerId(), pick.list, pick.target, "solo")
-    : null;
-  await setListCookie(pick.list.key);
-  safeRevalidate("/", "/list");
-  if (step?.kind === "done") return { kind: "ranked" } as const;
-  return { kind: "compare" } as const;
+  let step: Step | null;
+  if (pick.kind === "start") {
+    step = await startInsertionIn(await getOrCreateViewerId(), pick.list, pick.target, "solo");
+  } else if (pick.kind === "resume") {
+    step = await getSessionStep(pick.session);
+  } else if (pick.kind === "answer") {
+    const { session, answer: { choice, opponentSongId } } = pick;
+    if (choice === "back") {
+      const undone = await undoLastIn(session.userId, pick.list.key, session.id);
+      step = undone.ok ? await getActiveStepIn(session.userId, pick.list.key) : null;
+      if (step?.sessionId !== session.id) return { kind: "unavailable" } as const;
+    } else {
+      step = choice === "tie"
+        ? await tooToughChoice(session.id, opponentSongId)
+        : await submitChoice(session.id, opponentSongId, choice === "target");
+    }
+  } else {
+    return pick;
+  }
+  if (!step) return { kind: "unavailable" } as const;
+  if (step.kind === "done") {
+    refresh();
+    return { kind: "ranked" } as const;
+  }
+  const { sessionId, progress, target, opponent } = step;
+  const friends: FriendRanks = viewer && !viewer.isGuest
+    ? await getFriendRanks(viewer.userId, pick.list.key, [String(target.id), String(opponent.id)])
+        .catch(() => ({}))
+    : {};
+  return {
+    kind: "compare", sessionId, progress, scope: pick.list.label, friends,
+    target: sharedCard(target), opponent: sharedCard(opponent),
+  } as const;
 }
 
 /** Place a live Deezer track (search result in an artist / All list). */
@@ -580,7 +614,10 @@ export async function startRecompare(songId: number): Promise<Step> {
 export async function undoLastAction(): Promise<{ ok: boolean }> {
   const userId = await getCurrentUserId();
   const { key: listKey } = await getCurrentList();
+  return undoLastIn(userId, listKey);
+}
 
+async function undoLastIn(userId: string, listKey: ListKey, activeSessionId?: number) {
   const lastComparison = await db
     .select()
     .from(comparisons)
@@ -589,6 +626,7 @@ export async function undoLastAction(): Promise<{ ok: boolean }> {
     .limit(1)
     .get();
   if (!lastComparison?.sessionId) return { ok: false };
+  if (activeSessionId !== undefined && lastComparison.sessionId !== activeSessionId) return { ok: false };
 
   const session = await db
     .select()
@@ -596,6 +634,7 @@ export async function undoLastAction(): Promise<{ ok: boolean }> {
     .where(eq(insertionSessions.id, lastComparison.sessionId))
     .get();
   if (!session || session.userId !== userId) return { ok: false };
+  if (activeSessionId !== undefined && session.status !== "active") return { ok: false };
 
   // First-question pair: un-place both songs and reopen the question.
   if (session.pairSongId) {
@@ -874,8 +913,12 @@ async function getActiveStepIn(
   listKey: ListKey,
 ): Promise<CompareStep | null> {
   const session = await getActiveSession(userId, listKey);
-  if (!session) return null;
+  return session ? getSessionStep(session) : null;
+}
 
+async function getSessionStep(session: Session): Promise<CompareStep | null> {
+  const { userId } = session;
+  const listKey = listKeyOf(session);
   if (session.pairSongId) {
     const [target, pair] = await Promise.all([
       getSongById(session.targetSongId),

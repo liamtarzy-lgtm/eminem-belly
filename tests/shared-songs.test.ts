@@ -65,4 +65,28 @@ test("rank a song from another person's list", async (t) => {
     assert.equal((await db.select().from(schema.rankings)).length, rows.length);
     assert.equal((await db.select().from(schema.insertionSessions))[0].status, "active");
   });
+
+  await t.test("answers only the current opponent on the viewer's active shared song", async () => {
+    await db.insert(schema.rankings).values({
+      userId: viewer.userId, listKey: input.listKey, songId: 2, position: 1,
+    });
+    const [session] = await db.update(schema.insertionSessions)
+      .set({ targetSongId: 1, questionsAsked: 0 }).returning();
+    const answer = { sessionId: session.id, opponentSongId: 2, choice: "target" as const };
+    for (const choice of ["target", "opponent", "tie"] as const) {
+      const resolved = await resolveSharedSong(viewer, { ...input, answer: { ...answer, choice } });
+      assert.equal(resolved.kind, "answer");
+      assert.equal(resolved.session.id, session.id);
+      assert.equal(resolved.list.key, input.listKey);
+    }
+    for (const patch of [
+      { sessionId: session.id + 1 }, { opponentSongId: 1 }, { choice: "back" as const },
+    ]) {
+      const stale = await resolveSharedSong(viewer, { ...input, answer: { ...answer, ...patch } });
+      assert.equal(stale.kind, "unavailable");
+    }
+    assert.equal((await resolveSharedSong(null, { ...input, answer })).kind, "account-changed");
+    await db.update(schema.insertionSessions).set({ status: "abandoned" });
+    assert.equal((await resolveSharedSong(viewer, { ...input, answer })).kind, "unavailable");
+  });
 });

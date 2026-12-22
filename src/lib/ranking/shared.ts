@@ -3,7 +3,13 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getListInfo, parseListKey } from "@/lib/lists";
 import type { Viewer } from "@/lib/session";
-import { getActiveSession, getRankingForSong } from "./queries";
+import { getActiveSession, getRankingForSong, getSongInRangeExcluding } from "./queries";
+
+export type SharedSongAnswer = {
+  sessionId: number;
+  opponentSongId: number;
+  choice: "target" | "opponent" | "tie" | "back";
+};
 
 export type SharedSongRequest = {
   accountId: string | null;
@@ -11,6 +17,7 @@ export type SharedSongRequest = {
   listKey: string;
   songId: number;
   replaceSessionId?: number;
+  answer?: SharedSongAnswer;
 };
 
 // Resolve the song against the shared list, independently of the viewer's
@@ -18,7 +25,7 @@ export type SharedSongRequest = {
 export async function resolveSharedSong(viewer: Viewer | null, input: SharedSongRequest) {
   const unavailable = { kind: "unavailable" } as const;
   if (!input || typeof input !== "object") return unavailable;
-  const { accountId, ownerId, listKey, songId, replaceSessionId } = input;
+  const { accountId, ownerId, listKey, songId, replaceSessionId, answer } = input;
   if ((viewer && !viewer.isGuest ? viewer.userId : null) !== accountId) {
     return { kind: "account-changed" } as const;
   }
@@ -42,8 +49,24 @@ export async function resolveSharedSong(viewer: Viewer | null, input: SharedSong
   if (ranked) return { kind: "ranked" } as const;
   const list = await getListInfo(key);
   if (list.key !== key) return unavailable;
+  // A stale dialog must never start a new insertion, replace a newer one,
+  // or apply its answer to the next opponent in another tab.
+  if (answer !== undefined) {
+    if (
+      !answer || !active || active.id !== answer.sessionId ||
+      (active.targetSongId !== songId && active.pairSongId !== songId) ||
+      !["target", "opponent", "tie", "back"].includes(answer.choice) ||
+      (answer.choice === "back" && !active.questionsAsked)
+    ) return unavailable;
+    const opponentId = active.pairSongId ?? (await getSongInRangeExcluding(
+      active.userId, key, active.low, active.high,
+      [...active.skippedOpponentIds, active.targetSongId],
+    ))?.song.id;
+    if (!opponentId || opponentId !== answer.opponentSongId) return unavailable;
+    return { kind: "answer", list, session: active, answer } as const;
+  }
   if (active?.targetSongId === songId || active?.pairSongId === songId) {
-    return { kind: "resume", list } as const;
+    return { kind: "resume", list, session: active } as const;
   }
   if (active?.questionsAsked && active.id !== replaceSessionId) {
     return { kind: "confirm", sessionId: active.id } as const;
