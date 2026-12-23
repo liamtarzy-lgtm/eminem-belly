@@ -2,6 +2,14 @@
 
 SongRanker uses [MusicKit on the web](https://developer.apple.com/musickit/) for listener authorization. A signed-in SongRanker account can open Replay from the rank page or create a private playlist from a ranked, saved, or shared song list. Preview builds and local copies without credentials hide the controls.
 
+## Playlist selection
+
+Ranked lists suggest the top quarter, rounded to the nearest five, with a minimum of 10 and a maximum of 25. Lists under 10 songs and saved lists start with every song selected. Listeners can use a preset, enter any count up to the list size, or choose all. Shared top 10 previews offer those ten songs until the listener opens the full ranking.
+
+Review checks only the selected songs in order. If a catalog ID and text search fail, SongRanker looks up the public Deezer track’s recording code (ISRC). The browser checks that code against Apple’s search results and, if necessary, [Apple’s catalog by ISRC](https://developer.apple.com/documentation/applemusicapi/get-multiple-catalog-songs-by-isrc). An exact code can resolve a duration discrepancy. Song title, version, artist and playback checks still apply.
+
+The listener confirms the matched songs before SongRanker writes a playlist. The confirmation lists skipped songs by title and artist. Lower-ranked tracks never replace a missing song, and zero matches leave the library unchanged.
+
 ## Production
 
 The website uses [Vercel OIDC with a custom audience](https://vercel.com/docs/oidc/api) to call the separate `songranker-musickit` Vercel project. That project holds the MusicKit credentials. Its function verifies the production project identity, accepts only the two SongRanker origins, and issues one-hour developer tokens. Both the web client and the server catalog lookup use origin-bound tokens. The signer receives no listener identity, history, playlist, or Music User Token.

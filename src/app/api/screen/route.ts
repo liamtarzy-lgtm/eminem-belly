@@ -1,4 +1,4 @@
-import { searchTitles } from "@/lib/screen/catalog";
+import { discoverPage, searchPage } from "@/lib/screen/catalog";
 import { isScreenKind, screenGenre } from "@/lib/screen/types";
 
 export async function GET(request: Request) {
@@ -6,13 +6,21 @@ export async function GET(request: Request) {
   const kind = params.get("kind");
   const genre = screenGenre(params.get("genre"));
   const query = params.get("q")?.trim() ?? "";
-  if (!isScreenKind(kind) || !query || query.length > 100 || (params.has("genre") && !genre)) {
+  const offset = params.get("offset") ?? "0";
+  if (
+    !isScreenKind(kind) || (params.has("q") && !query) || query.length > 100 ||
+    (params.has("genre") && !genre) || !/^(0|[1-9]\d{0,8})$/.test(offset)
+  ) {
     return Response.json({ error: "Invalid search" }, { status: 400 });
   }
   try {
-    const titles = await searchTitles(kind, query, genre);
-    return Response.json(titles, { headers: { "Cache-Control": "public, s-maxage=900" } });
+    const page = query
+      ? await searchPage(kind, query, genre, Number(offset))
+      : await discoverPage(kind, genre, Number(offset));
+    const headers = new Headers({ "Cache-Control": "public, s-maxage=900" });
+    if (page.nextOffset !== null) headers.set("X-Next-Offset", String(page.nextOffset));
+    return Response.json(page.items, { headers });
   } catch {
-    return Response.json({ error: "Search unavailable" }, { status: 503 });
+    return Response.json({ error: "Title catalog unavailable" }, { status: 503 });
   }
 }

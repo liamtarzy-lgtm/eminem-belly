@@ -1,4 +1,5 @@
 import "server-only";
+import type { TitlePage } from "./paging";
 import { anthologyFor, anthologySearch, baseScreenId, isScreenId, seasonOptions } from "./seasons";
 import { isScreenKind, screenGenre, type ScreenKind, type ScreenTitle } from "./types";
 
@@ -114,19 +115,41 @@ function matching(titles: (ScreenTitle | null)[], genre: string | null) {
   return [...result.values()];
 }
 
-export async function discoverTitles(kind: ScreenKind, genre: string | null): Promise<ScreenTitle[]> {
-  if (!isScreenKind(kind) || (genre && !screenGenre(genre))) return [];
+// These are upstream windows, independent of the number of tiles displayed.
+// Cinemeta can return fewer than 50 titles in the middle of the popular feed.
+const browseWindow = 50;
+const searchWindow = 20;
+
+export async function discoverPage(
+  kind: ScreenKind, genre: string | null, offset = 0,
+): Promise<TitlePage> {
+  if (!isScreenKind(kind) || (genre && !screenGenre(genre))) return { items: [], nextOffset: null };
   const filter = screenGenre(genre);
-  const suffix = filter ? `/genre=${encodeURIComponent(filter)}` : "";
-  try {
-    const { metas } = await request(`/catalog/${TYPES[kind]}/top${suffix}.json`, 6 * 3600);
-    const live = (metas ?? [])
-      .sort((a, b) => (Number(b.imdbRating) || 0) - (Number(a.imdbRating) || 0))
-      .map((row) => normalize(kind, row));
-    return matching([...STARTERS[kind], ...live], filter);
-  } catch {
-    return matching(STARTERS[kind], filter);
-  }
+  const extras = new URLSearchParams();
+  if (filter) extras.set("genre", filter);
+  if (offset) extras.set("skip", String(offset));
+  const suffix = extras.size ? `/${extras}` : "";
+  const { metas } = await request(`/catalog/${TYPES[kind]}/top${suffix}.json`, 6 * 3600);
+  if (!Array.isArray(metas)) throw new Error("Title catalog unavailable");
+  const live = metas
+    .sort((a, b) => (Number(b.imdbRating) || 0) - (Number(a.imdbRating) || 0))
+    .map((row) => normalize(kind, row));
+  return {
+    items: matching(offset ? live : [...STARTERS[kind], ...live], filter),
+    nextOffset: metas.length ? offset + browseWindow : null,
+  };
+}
+
+// Serve the local picks immediately on an outage. Scrolling then retries
+// the first live page instead of skipping ahead or repeating the starters.
+export async function initialPicks(kind: ScreenKind, genre: string | null): Promise<TitlePage> {
+  return discoverPage(kind, genre).catch(() => ({
+    items: matching(STARTERS[kind], screenGenre(genre)), nextOffset: 0,
+  }));
+}
+
+export async function discoverTitles(kind: ScreenKind, genre: string | null): Promise<ScreenTitle[]> {
+  return (await initialPicks(kind, genre)).items;
 }
 
 // Keep trailer data out of ScreenTitle, ranking records and the picker response.
@@ -155,39 +178,50 @@ export async function lookupTitle(kind: ScreenKind, id: string): Promise<ScreenT
   return seasonOptions(title).find((option) => option.id === id) ?? null;
 }
 
-export async function searchTitles(
+export async function searchPage(
   kind: ScreenKind,
   query: string,
   genre: string | null,
-): Promise<ScreenTitle[]> {
+  offset = 0,
+): Promise<TitlePage> {
   const term = query.trim();
-  if (!isScreenKind(kind) || !term || term.length > 100 || (genre && !screenGenre(genre))) return [];
+  if (!isScreenKind(kind) || !term || term.length > 100 || (genre && !screenGenre(genre))) {
+    return { items: [], nextOffset: null };
+  }
   const filter = screenGenre(genre);
-  const known = matching(
+  const known = offset ? [] : matching(
     STARTERS[kind].filter((t) => t.title.toLowerCase().includes(term.toLowerCase())),
     filter,
   );
   const seriesId = kind === "shows" ? anthologySearch(term) : undefined;
   const search = seriesId ? anthologyFor(seriesId)!.name : term;
+  const start = offset % searchWindow;
+  const skip = offset - start;
   try {
     const { metas } = await request(
-      `/catalog/${TYPES[kind]}/top/search=${encodeURIComponent(search)}.json`,
+      `/catalog/${TYPES[kind]}/top/search=${encodeURIComponent(search)}${skip ? `&skip=${skip}` : ""}.json`,
       600,
     );
-    // Search omits genres, even on genre-specific requests. Resolve only the
-    // top few distinct hits, cached for subsequent searches and placement.
-    const ids = new Set(seriesId ? [seriesId] : []);
-    for (const row of metas ?? []) if (valid(kind, row)) ids.add(row.id);
+    if (!Array.isArray(metas)) throw new Error("Title catalog unavailable");
+    // Search hits lack genres. Hydrate only the next slice of the cached
+    // search window, moving forward even if none match the selected genre.
+    const ids = [...new Set(metas.filter((row) => valid(kind, row)).map((row) => row.id))];
+    const end = start + (term.length === 1 ? 3 : 8);
+    const batch = new Set(!offset && seriesId ? [seriesId] : []);
+    for (const id of ids.slice(start, end)) batch.add(id);
     const hits = await Promise.allSettled(
-      [...ids]
-        .slice(0, term.length === 1 ? 3 : 8)
-        .map((id, i) => details(kind, id, i === 0 ? 3500 : 1600)),
+      [...batch].map((id, i) => details(kind, id, i === 0 ? 3500 : 1600)),
     );
     const titles = hits.flatMap((hit) => (hit.status === "fulfilled" ? [hit.value] : []));
     if (hits.length && !titles.length) throw new Error("Title catalog unavailable");
-    return matching([...titles, ...known], filter);
+    const nextOffset = end < ids.length ? skip + end : metas.length >= searchWindow ? skip + searchWindow : null;
+    return { items: matching([...titles, ...known], filter), nextOffset };
   } catch (error) {
-    if (known.length) return known;
+    if (known.length) return { items: known, nextOffset: null };
     throw error;
   }
+}
+
+export async function searchTitles(kind: ScreenKind, query: string, genre: string | null) {
+  return (await searchPage(kind, query, genre)).items;
 }

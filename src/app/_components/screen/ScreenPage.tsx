@@ -1,6 +1,6 @@
 import { getViewer } from "@/lib/session";
 import { screenSharePath } from "@/lib/friends/screen-share";
-import { discoverTitles } from "@/lib/screen/catalog";
+import { initialPicks } from "@/lib/screen/catalog";
 import { getScreenRanking } from "@/lib/screen/data";
 import { screenGenre, type ScreenKind } from "@/lib/screen/types";
 import { ScreenRanker } from "./ScreenRanker";
@@ -15,7 +15,7 @@ export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kin
   const list = params.view === "list";
   const [ranking, picks] = await Promise.all([
     viewer ? getScreenRanking(viewer.userId, kind) : [],
-    list ? [] : discoverTitles(kind, genre).catch(() => []),
+    list ? { items: [], nextOffset: null } : initialPicks(kind, genre),
   ]);
   const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
   return (

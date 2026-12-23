@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { changeSeason, removeTitle } from "@/lib/screen/actions";
+import type { TitlePage } from "@/lib/screen/paging";
 import { anthologyFor } from "@/lib/screen/seasons";
 import { inGenre } from "@/lib/screen/placement";
 import {
@@ -26,7 +27,7 @@ type Props = {
   accountId: string | null;
   sharePath: string | null;
   ranking: ScreenTitle[];
-  picks: ScreenTitle[];
+  picks: TitlePage;
 };
 
 export function ScreenRanker({ kind, genre, list, accountId, sharePath, ranking, picks }: Props) {

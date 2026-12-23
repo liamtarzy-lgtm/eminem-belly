@@ -13,7 +13,7 @@ export function PlaylistButton({ accountId, songs, name, saved = false }: {
     name, saved,
     songs: songs.map(({ song }) => ({
       title: song.title, artist: song.primaryArtist, album: song.album,
-      appleId: song.appleMusicTrackId, durationMs: song.durationMs,
+      appleId: song.appleMusicTrackId, deezerId: song.deezerTrackId, durationMs: song.durationMs,
     })),
   };
   return <AppleMusicButton key={accountId} accountId={accountId} source={source} />;

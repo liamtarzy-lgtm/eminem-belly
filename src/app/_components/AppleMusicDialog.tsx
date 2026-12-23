@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  prepareAppleMusic, connectAppleMusic, disconnectAppleMusic, getReplay, getStorefront, MusicConnectionError,
+  prepareAppleMusic, connectAppleMusic, disconnectAppleMusic, getReplay, getStorefront, appleRequest, MusicConnectionError,
 } from "@/lib/apple/client";
 import { pendingHandoff } from "@/lib/apple/return";
-import { pickAppleTrack, isMusicViewer } from "@/lib/apple/actions";
-import { createPrivatePlaylist, matchPlaylist, PartialPlaylistError, PublicPlaylistError } from "@/lib/apple/playlist";
+import { pickAppleTrack, isMusicViewer, playlistRecordingCodes } from "@/lib/apple/actions";
+import {
+  createPrivatePlaylist, defaultPlaylistSize, matchPlaylist, parsePlaylistSize, PartialPlaylistError, PublicPlaylistError,
+} from "@/lib/apple/playlist";
 import { selectList } from "@/lib/ranking/actions";
 import type { MusicSource } from "./AppleMusicButton";
 import { useSongPicker } from "./useSongPicker";
@@ -259,25 +261,32 @@ function Replay({ accountId, setBusy, reload, onRanked }: SectionProps & { onRan
 function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps & {
   source: MusicSource; onClose: () => void;
 }) {
-  const [name, setName] = useState(source.name.slice(0, 100));
-  const [limit, setLimit] = useState(source.songs.length);
+  const total = source.songs.length;
+  const [count, setCount] = useState(() => String(defaultPlaylistSize(total, source.saved)));
+  const limit = parsePlaylistSize(count, total);
+  const [customName, setCustomName] = useState<string>();
+  const suffix = !source.saved && limit && limit < total ? ` · Top ${limit}` : "";
+  const name = customName ?? source.name.slice(0, 100 - suffix.length) + suffix;
   const [matched, setMatched] = useState<(string | null)[]>();
   const [progress, setProgress] = useState<number>();
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<{ message: string; url?: string }>();
+  const [result, setResult] = useState<{ message: string; url?: string; skipped?: MusicSource["songs"] }>();
   const request = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
 
   async function review() {
-    if (request.current) return;
+    if (request.current || limit === null || !name.trim()) return;
     const controller = new AbortController();
     request.current = controller;
     setError("");
     setProgress(0);
     try {
-      const ids = await matchPlaylist(source.songs.slice(0, limit), setProgress, controller.signal);
+      const ids = await matchPlaylist(source.songs.slice(0, limit), setProgress, controller.signal, {
+        appleRequest, getStorefront,
+        recordingCodes: ids => playlistRecordingCodes(accountId, ids),
+      });
       if (!controller.signal.aborted) setMatched(ids);
     } catch {
       if (!controller.signal.aborted) setError("Apple Music couldn’t check this list. Try reconnecting.");
@@ -293,6 +302,7 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
     submitting.current = true;
     setBusy(true);
     setWriting(true);
+    const skipped = matched?.flatMap((id, i) => id ? [] : [source.songs[i]]);
     try {
       if (!await isMusicViewer(accountId).catch(() => false)) {
         setResult({ message: "Couldn’t verify your SongRanker account. No playlist was created. Refresh to continue." });
@@ -302,9 +312,10 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
       setResult({
         message: `“${name.trim()}” was added to your Apple Music library with ${ready.length} ${ready.length === 1 ? "song" : "songs"}.`,
         url: playlist.url,
+        skipped,
       });
     } catch (e) {
-      if (e instanceof PartialPlaylistError) setResult({ message: e.message, url: e.url });
+      if (e instanceof PartialPlaylistError) setResult({ message: e.message, url: e.url, skipped });
       else if (e instanceof PublicPlaylistError) setResult({ message: e.message });
       else setResult({ message: "Couldn’t confirm playlist creation. Check your Apple Music library before trying again." });
     } finally {
@@ -316,6 +327,19 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
   if (result) return (
     <div className="space-y-4 overflow-y-auto p-5">
       <p role="status" className="wrap-anywhere">{result.message}</p>
+      {!!result.skipped?.length && (
+        <section className="space-y-2 text-sm">
+          <h3 className="font-semibold">Skipped {result.skipped.length} {result.skipped.length === 1 ? "song" : "songs"}</h3>
+          <p className="text-neutral-400">No playable match on Apple Music.</p>
+          <ul className="divide-y divide-(--border) border-y border-(--border)">
+            {result.skipped.map((song, i) => (
+              <li key={i} className="py-2 wrap-anywhere">
+                {song.title} <span className="text-neutral-400">· {song.artist}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {result.url && <a className="block text-sm font-semibold text-(--accent-soft)" href={result.url}
         rel="noreferrer" target="_blank">Open in Apple Music ↗</a>}
       <button className={primary} onClick={onClose}>Done</button>
@@ -327,7 +351,9 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
       <div className="space-y-1 p-4">
         <h3 className="font-semibold wrap-anywhere">{name.trim()}</h3>
         <p role="status" className="text-sm text-neutral-300">
-          {ready.length} of {limit} matched. {ready.length < limit ? "Unmatched songs will be skipped." : "All songs available."}
+          {!ready.length
+            ? "No playable matches on Apple Music. Go back to change the selection."
+            : `${ready.length} of ${matched.length} matched. ${ready.length < matched.length ? "Unmatched songs will be skipped." : "All songs available."}`}
         </p>
       </div>
       <ol className="min-h-0 divide-y divide-(--border) overflow-y-auto overscroll-contain border-y border-(--border)">
@@ -352,25 +378,52 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
   );
 
   const checking = progress !== undefined;
+  const presets = [10, 15, 20, 25, 30, 50, 100].filter(n => n < total);
   return (
     <div className="space-y-4 overflow-y-auto p-4 text-sm">
+      {total > 1 && (
+        <fieldset disabled={checking} className="space-y-2">
+          <label className="flex items-center gap-2">
+            <span className="mr-auto font-medium">Songs to include</span>
+            <input
+              type="number" inputMode="numeric" min={1} max={total} required
+              value={count} onChange={e => setCount(e.target.value)}
+              onFocus={e => e.target.select()}
+              aria-invalid={limit === null}
+              aria-describedby={limit === null ? "playlist-count-error" : undefined}
+              className="h-11 w-20 rounded-lg border border-(--border) bg-(--surface) px-2 text-center text-base font-semibold tabular-nums focus:border-(--accent-soft) focus:outline-none aria-invalid:border-(--accent-soft)"
+            />
+            <span className="text-neutral-400">of {total}</span>
+          </label>
+          {limit === null && (
+            <p id="playlist-count-error" role="alert" className="text-(--accent-soft)">
+              Enter a whole number from 1 to {total}.
+            </p>
+          )}
+          {presets.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {[...presets, total].map(n => (
+                <button
+                  key={n} type="button" aria-pressed={limit === n}
+                  onClick={() => setCount(String(n))}
+                  className="min-h-10 grow basis-[21%] rounded-lg border border-(--border) bg-(--surface) text-[13px] font-medium tabular-nums enabled:cursor-pointer enabled:hover:border-(--muted) aria-pressed:border-(--accent-soft) aria-pressed:bg-(--accent)/15 aria-pressed:text-(--accent-soft)"
+                >
+                  {n === total ? "All" : source.saved ? "First" : "Top"} {n}
+                </button>
+              ))}
+            </div>
+          )}
+        </fieldset>
+      )}
       <label className="block">Playlist name
-        <input className={input} maxLength={100} disabled={checking} value={name} onChange={e => setName(e.target.value)} />
-      </label>
-      <label className="block">Songs to include
-        <select className={input} value={limit} disabled={checking} onChange={e => setLimit(Number(e.target.value))}>
-          <option value={source.songs.length}>All {source.songs.length} {source.songs.length === 1 ? "song" : "songs"}</option>
-          {[10, 25, 50, 100].filter(n => n < source.songs.length).map(n => (
-            <option key={n} value={n}>{source.saved ? "First" : "Top"} {n}</option>
-          ))}
-        </select>
+        <input className={input} maxLength={100} disabled={checking} value={name} onChange={e => setCustomName(e.target.value)} />
       </label>
       <p className="leading-relaxed text-neutral-400">
-        Apple Music checks these songs in {source.saved ? "saved" : "rank"} order. You’ll review the matches before saving.
+        {source.saved ? "Songs start with your most recent save." : "Songs start at #1 and follow the ranking."} You’ll review Apple Music matches before saving.
       </p>
       {error && <p role="alert" className="text-(--accent-soft)">{error} <button onClick={reload} className="underline">Reconnect</button></p>}
-      <button className={primary} disabled={checking || !name.trim()} onClick={review}>
-        {checking ? `Checking songs · ${progress} of ${limit}` : "Review songs"}
+      <button className={primary} disabled={checking || limit === null || !name.trim()} onClick={review}>
+        {checking ? `Checking songs · ${progress} of ${limit}` : limit === null ? "Review songs" : `Review ${limit} ${limit === 1 ? "song" : "songs"}`}
       </button>
     </div>
   );

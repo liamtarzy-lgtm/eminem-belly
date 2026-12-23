@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createPrivatePlaylist, matchPlaylist, PartialPlaylistError } from "@/lib/apple/playlist";
+import {
+  createPrivatePlaylist, defaultPlaylistSize, matchPlaylist, parsePlaylistSize, PartialPlaylistError,
+} from "@/lib/apple/playlist";
 
 type Request = typeof import("@/lib/apple/client").appleRequest;
 const mock = (appleRequest: Request) => ({ appleRequest, getStorefront: async () => "ca" });
@@ -13,6 +15,23 @@ function track(id: string, name: string, artistName = "Artist", durationInMillis
 const playlist = {
   data: [{ id: "p.123", type: "library-playlists", attributes: { isPublic: false } }],
 };
+
+test("ranked playlists suggest a short top selection while saved songs default to all", () => {
+  for (const [total, expected] of [[0, 0], [1, 1], [7, 7], [30, 10], [55, 15], [80, 20], [100, 25], [200, 25]]) {
+    assert.equal(defaultPlaylistSize(total), expected);
+    assert.equal(defaultPlaylistSize(total, true), total);
+  }
+});
+
+test("custom playlist counts allow any whole number from one through the full list", () => {
+  for (const count of [1, 10, 15, 17, 25, 30, 101, 200]) {
+    assert.equal(parsePlaylistSize(String(count), 200), count);
+  }
+  for (const invalid of ["", "0", "-1", "1.5", "1e2", "12 songs", "201"]) {
+    assert.equal(parsePlaylistSize(invalid, 200), null);
+  }
+  assert.equal(parsePlaylistSize("1", 0), null);
+});
 
 test("an Apple review checks IDs in batches, handles reordered results and never writes", async () => {
   const sizes: number[] = [];
@@ -81,6 +100,98 @@ test("review shares a query across editions and keeps search concurrency bounded
   assert.deepEqual(await matchPlaylist(songs, () => {}, undefined, api), ["1", "2", null, null, null]);
   assert.equal(calls, 4);
   assert(peak <= 3);
+});
+
+test("White Keys recovers from a 3.1-second timing discrepancy and exports around a missing song", async () => {
+  const single = track("1852536738", "White Keys", "Dominic Fike", 144101);
+  const album = track("6805707176", "WHITE KEYS", "Dominic Fike", 144101);
+  const songs = [
+    { title: "WHITE KEYS", artist: "Dominic Fike", durationMs: 141000, deezerId: 3651959272 },
+    { title: "Unavailable", artist: "Artist" },
+    { title: "WHITE KEYS", artist: "Dominic Fike", album: "HOW TO QUIT SMOKING", durationMs: 144000, deezerId: 4375285451 },
+  ];
+  const posted: string[] = [];
+  const api = {
+    ...mock(async (path, params, options) => {
+      if (path === "/v1/me/library/playlists") {
+        const { relationships } = JSON.parse(options!.body);
+        posted.push(...relationships.tracks.data.map((t: { id: string }) => t.id));
+        return playlist;
+      }
+      assert.equal(path, "/v1/catalog/ca/search");
+      if (params?.term === "Unavailable Artist") return { results: {} };
+      return { results: { songs: { data: [
+        { ...album, attributes: { ...album.attributes, albumName: "HOW TO QUIT SMOKING", isrc: "USQX92605004" } },
+        { ...single, attributes: { ...single.attributes, albumName: "White Keys - Single", isrc: "USQX92506204" } },
+      ] } } };
+    }),
+    recordingCodes: async (ids: number[]) => {
+      assert.deepEqual(ids, [3651959272]);
+      return { 3651959272: "USQX92506204" };
+    },
+  };
+  const progress: number[] = [];
+  const matches = await matchPlaylist(songs, n => progress.push(n), undefined, api);
+  assert.deepEqual(matches, [single.id, null, album.id]);
+  assert.deepEqual(progress, [1, 2, 3]);
+  assert.deepEqual(posted, []);
+  await createPrivatePlaylist("Favorites", matches.filter((id): id is string => !!id), api);
+  assert.deepEqual(posted, [single.id, album.id]);
+});
+
+test("direct Apple recording lookups still require the right code, credits, version and playback rights", async () => {
+  const code = "USQX92506204";
+  const songs = ["Song", "Other", "Live", "Guest (feat. A)", "Preview", "Different code"].map(
+    (title, i) => ({ title, artist: "Artist", deezerId: i + 1 }),
+  );
+  const api = {
+    ...mock(async (path, params) => {
+      if (path.endsWith("/search")) return { results: {} };
+      assert.equal(path, "/v1/catalog/ca/songs");
+      assert.deepEqual(params, { "filter[isrc]": code });
+      const hits = [
+        track("1", "Song"), track("2", "Other", "Wrong artist"), track("3", "Live (Live)"),
+        track("4", "Guest (feat. B)"), track("5", "Preview"), track("6", "Different code"),
+      ];
+      return { data: hits.map(t => ({ ...t, attributes: {
+        ...t.attributes, isrc: t.id === "6" ? "USQX92605004" : code,
+        playParams: t.id === "5" ? undefined : t.attributes.playParams,
+      } })) };
+    }),
+    recordingCodes: async (ids: number[]) => Object.fromEntries(ids.map(id => [id, code])),
+  };
+  assert.deepEqual(await matchPlaylist(songs, () => {}, undefined, api), ["1", null, null, null, null, null]);
+});
+
+test("an unavailable recording lookup keeps the other matches and reports progress once per song", async () => {
+  const sizes: number[] = [];
+  const api = {
+    ...mock(async path => path.endsWith("/songs") ? { data: [track("1", "Available")] } : { results: {} }),
+    recordingCodes: async (ids: number[]) => { sizes.push(ids.length); throw new Error("Offline"); },
+  };
+  const songs = Array.from({ length: 26 }, (_, i) => ({ title: "Unavailable", artist: "Artist", deezerId: i + 1 }));
+  const progress: number[] = [];
+  const result = await matchPlaylist([{ title: "Available", artist: "Artist", appleId: 1 }, ...songs],
+    n => progress.push(n), undefined, api);
+  assert.deepEqual(result, ["1", ...Array(26).fill(null)]);
+  assert.deepEqual(sizes, [25, 1]);
+  assert.deepEqual(progress, result.map((_, i) => i + 1));
+});
+
+test("an unavailable Apple ISRC search leaves the verified songs available", async () => {
+  const api = {
+    ...mock(async (path, params) => {
+      if (params?.["filter[isrc]"]) throw new Error("Unavailable");
+      if (path.endsWith("/songs")) return { data: [track("1", "Available")] };
+      return { results: {} };
+    }),
+    recordingCodes: async () => ({ 2: "USQX92506204" }),
+  };
+  const songs = [
+    { title: "Missing", artist: "Artist", deezerId: 2 },
+    { title: "Available", artist: "Artist", appleId: 1 },
+  ];
+  assert.deepEqual(await matchPlaylist(songs, () => {}, undefined, api), [null, "1"]);
 });
 
 test("canceling stops searches without publishing a partial review", async () => {

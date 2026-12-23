@@ -1,58 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { appendTitlePage, type TitlePage } from "@/lib/screen/paging";
 import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
 import { screenPath, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { Poster } from "./Poster";
 
-type SearchResult = { query: string; items: ScreenTitle[] | null };
-
-export function TitlePicker({
-  kind,
-  genre,
-  picks,
-  ranking,
-  onPick,
-  disabled,
-}: {
+type Props = {
   kind: ScreenKind;
   genre: string | null;
-  picks: ScreenTitle[];
+  picks: TitlePage;
   ranking: ScreenTitle[];
   onPick: (item: ScreenTitle) => void;
   disabled: boolean;
-}) {
+};
+
+const gridBatch = 15;
+
+export function TitlePicker(props: Props) {
+  const { kind, genre } = props;
   const [text, setText] = useState("");
-  const [result, setResult] = useState<SearchResult | null>(null);
-  const [limit, setLimit] = useState(15);
   const query = text.trim();
   const label = kind === "shows" ? "TV shows" : "movies";
-
-  useEffect(() => {
-    if (!query) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      const params = new URLSearchParams({ kind, q: query });
-      if (genre) params.set("genre", genre);
-      try {
-        const response = await fetch(`/api/screen?${params}`, { signal: controller.signal });
-        const items = response.ok ? await response.json() : null;
-        if (!controller.signal.aborted) setResult({ query, items });
-      } catch {
-        if (!controller.signal.aborted) setResult({ query, items: null });
-      }
-    }, 320);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [kind, genre, query]);
-
-  const loading = !!query && result?.query !== query;
-  const items = query ? result?.items : picks;
-  const placed = new Set(ranking.map((item) => baseScreenId(item.id)));
-  const visible = items?.slice(0, limit) ?? [];
 
   return (
     <section className="mt-5">
@@ -77,14 +47,76 @@ export function TitlePicker({
           autoComplete="off"
           maxLength={100}
           value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            setLimit(15);
-          }}
+          onChange={(event) => setText(event.target.value)}
           className="h-12 min-w-0 flex-1 text-base outline-none placeholder:text-(--muted)"
         />
       </label>
 
+      <TitleResults key={query} {...props} query={query} />
+    </section>
+  );
+}
+
+// Keep the input mounted while replacing the results and canceling any
+// pending requests when the search changes.
+function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: Props & { query: string }) {
+  const [page, setPage] = useState<TitlePage>(query ? { items: [], nextOffset: 0 } : picks);
+  const [limit, setLimit] = useState(gridBatch);
+  const [status, setStatus] = useState<"idle" | "loading" | "error">(query ? "loading" : "idle");
+  const end = useRef<HTMLDivElement>(null);
+  const { items, nextOffset } = page;
+  const buffered = limit < items.length;
+  const more = buffered || nextOffset !== null;
+  const loading = status === "loading" && !items.length;
+
+  useEffect(() => {
+    if (status !== "loading" || nextOffset === null) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const params = new URLSearchParams({ kind, offset: String(nextOffset) });
+      if (query) params.set("q", query);
+      if (genre) params.set("genre", genre);
+      try {
+        const response = await fetch(`/api/screen?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const batch: ScreenTitle[] = await response.json();
+        if (controller.signal.aborted) return;
+        const header = response.headers.get("X-Next-Offset");
+        const next = appendTitlePage(page, {
+          items: batch, nextOffset: header === null ? null : Number(header),
+        });
+        setPage(next);
+        // A genre filter may exclude this entire search batch.
+        setStatus(!next.items.length && next.nextOffset !== null ? "loading" : "idle");
+      } catch {
+        if (!controller.signal.aborted) setStatus("error");
+      }
+    }, query && nextOffset === 0 ? 320 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [kind, genre, query, nextOffset, page, status]);
+
+  useEffect(() => {
+    const target = end.current;
+    if (!target || status !== "idle" || !more) return;
+    // Recheck after every batch, even when the grid still fits on screen.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      if (buffered) setLimit(limit + gridBatch);
+      else setStatus("loading");
+    }, { rootMargin: "600px 0px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [buffered, limit, more, status]);
+
+  const placed = new Set(ranking.map((item) => baseScreenId(item.id)));
+  const visible = items.slice(0, limit);
+
+  return (
+    <>
       <div className="mt-7 mb-4 flex items-center justify-between gap-3">
         <h2
           aria-live="polite"
@@ -107,16 +139,14 @@ export function TitlePicker({
             <div key={i} className="aspect-[2/3] animate-pulse rounded-xl bg-(--surface)" />
           ))}
         </div>
-      ) : !visible.length ? (
+      ) : !visible.length && !more ? (
         <p
           role="status"
           className="rounded-xl border border-dashed border-(--border) p-8 text-center text-sm text-neutral-400"
         >
           {!query
             ? "Popular picks are unavailable. Search for a favorite above."
-            : !items
-              ? "Search is unavailable. Please try again."
-              : `No matches${genre ? " in " + genre : ""}. Try a different title.`}
+            : `No matches${genre ? " in " + genre : ""}. Try a different title.`}
           {genre && (
             <Link href={screenPath(kind, null)} className="mt-2 block text-(--accent-soft)">
               Browse all genres →
@@ -169,15 +199,20 @@ export function TitlePicker({
           })}
         </ul>
       )}
-      {!loading && items && items.length > limit && (
-        <button
-          type="button"
-          onClick={() => setLimit(limit + 15)}
-          className="mx-auto mt-6 block rounded-full border border-(--border) px-5 py-2 text-sm font-medium hover:border-(--muted)"
-        >
-          Show more
-        </button>
+      {more && (
+        <div ref={end} className="mt-4 min-h-6 text-center text-sm text-neutral-400">
+          {status === "loading" && !loading && <p role="status">Loading more titles…</p>}
+          {status === "error" && (
+            <p role="alert">
+              Couldn’t load {items.length ? "more titles" : "results"}.{" "}
+              <button type="button" onClick={() => setStatus("loading")}
+                className="min-h-11 px-2 font-semibold text-(--accent-soft) hover:underline">
+                Try again
+              </button>
+            </p>
+          )}
+        </div>
       )}
-    </section>
+    </>
   );
 }

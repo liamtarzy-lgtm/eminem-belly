@@ -3,12 +3,18 @@
 import { getViewer } from "@/lib/session";
 import { appleMusicEnabled } from "./developer";
 import { catalogTrack } from "./catalog";
+import { lookupRecordingCodes } from "./recording-codes";
 import { resolveAppleTrack } from "./resolve";
 
 export async function isMusicViewer(accountId: string) {
   if (!appleMusicEnabled()) return false;
   const viewer = await getViewer();
   return !!viewer && !viewer.isGuest && viewer.userId === accountId;
+}
+
+export async function playlistRecordingCodes(accountId: string, deezerIds: number[]): Promise<Record<number, string>> {
+  if (!await isMusicViewer(accountId)) return {};
+  return lookupRecordingCodes(deezerIds);
 }
 
 export async function pickAppleTrack(accountId: string, storefront: string, id: string) {

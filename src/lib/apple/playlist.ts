@@ -1,10 +1,23 @@
 import { z } from "zod";
 import { appleRequest, getStorefront } from "./client";
-import { recordingScore } from "./match";
+import { normalizeIsrc, recordingScore } from "./match";
 import type { PlaylistSong } from "./types";
+
+export function defaultPlaylistSize(total: number, saved = false) {
+  if (saved) return total;
+  // Suggest a quarter of the ranking, rounded to the nearest five.
+  const quarter = Math.round(total / 4 / 5) * 5;
+  return Math.min(total, 25, Math.max(10, quarter));
+}
+
+export function parsePlaylistSize(value: string, total: number) {
+  const count = Number(value);
+  return /^\d+$/.test(value) && count >= 1 && count <= total ? count : null;
+}
 
 const catalogId = /^[1-9]\d{0,14}$/;
 const batchSize = 100;
+const isrcBatchSize = 25;
 const songs = z.object({ data: z.array(z.unknown()) });
 const search = z.object({ results: z.object({ songs: songs.optional() }) });
 const playable = z.object({
@@ -15,12 +28,13 @@ const playable = z.object({
     artistName: z.string(),
     albumName: z.string().optional(),
     durationInMillis: z.number().positive().optional(),
+    isrc: z.string().nullish(),
     // Apple can return preview-only songs in catalog searches.
     playParams: z.object({ kind: z.literal("song"), id: z.string() }),
   }),
 });
 
-type Candidate = PlaylistSong & { id: string };
+type Candidate = PlaylistSong & { id: string; isrc: string | null };
 
 function recordings(items: unknown[]): Candidate[] {
   const valid: Candidate[] = [];
@@ -29,7 +43,10 @@ function recordings(items: unknown[]): Candidate[] {
     if (!parsed.success) continue;
     const { id, attributes: a } = parsed.data;
     if (a.playParams.id === id) {
-      valid.push({ id, title: a.name, artist: a.artistName, album: a.albumName, durationMs: a.durationInMillis });
+      valid.push({
+        id, title: a.name, artist: a.artistName, album: a.albumName,
+        durationMs: a.durationInMillis, isrc: normalizeIsrc(a.isrc ?? undefined),
+      });
     }
   }
   return valid;
@@ -46,6 +63,13 @@ function bestMatch(song: PlaylistSong, candidates: Candidate[]) {
     }
   }
   return best;
+}
+
+// The same recording can have different reported lengths on the two services.
+// Only an exact recording code can waive duration. Still check the song credits,
+// version and playability in the listener's storefront.
+function matchByCode(song: PlaylistSong, code: string, candidates: Candidate[]) {
+  return bestMatch({ ...song, durationMs: null }, candidates.filter(track => track.isrc === code));
 }
 
 type Playlist = { id: string; url?: string };
@@ -69,11 +93,14 @@ export class PartialPlaylistError extends Error {
 export class PublicPlaylistError extends Error {}
 
 const music = { appleRequest, getStorefront };
+type CatalogApi = typeof music & {
+  recordingCodes?: (deezerIds: number[]) => Promise<Record<number, string>>;
+};
 
-// Keep the catalog review read-only. The browser contacts Apple directly
-// and only sends titles and artists for songs with no verified catalog ID.
+// The browser contacts Apple directly. Only public Deezer track IDs from
+// unresolved songs go back to the server for recording codes.
 export async function matchPlaylist(
-  input: PlaylistSong[], onProgress: (done: number) => void, signal?: AbortSignal, api = music,
+  input: PlaylistSong[], onProgress: (done: number) => void, signal?: AbortSignal, api: CatalogApi = music,
 ): Promise<(string | null)[]> {
   signal?.throwIfAborted();
   if (!input.length) return [];
@@ -119,6 +146,7 @@ export async function matchPlaylist(
   // Search once per query, in small waves. A failed wave stops the export
   // review without starting any additional calls or writing a playlist.
   const queries = [...missing];
+  const unresolved: { index: number; deezerId: number; candidates: Candidate[] }[] = [];
   for (let i = 0; i < queries.length; i += 3) {
     signal?.throwIfAborted();
     const results = await Promise.all(queries.slice(i, i + 3).map(async ([term, indexes]) => {
@@ -129,8 +157,39 @@ export async function matchPlaylist(
       return { indexes, candidates: recordings(page.data.results.songs?.data ?? []) };
     }));
     for (const { indexes, candidates } of results) {
-      for (const index of indexes) finish(index, bestMatch(input[index], candidates));
+      for (const index of indexes) {
+        const id = bestMatch(input[index], candidates);
+        const { deezerId } = input[index];
+        if (!id && deezerId && api.recordingCodes) unresolved.push({ index, deezerId, candidates });
+        else finish(index, id);
+      }
     }
+  }
+
+  // Reuse a search hit when possible. A direct ISRC lookup also finds songs
+  // omitted from text search. A missing code must never drop other matches.
+  if (!api.recordingCodes) return matched;
+  for (let i = 0; i < unresolved.length; i += isrcBatchSize) {
+    signal?.throwIfAborted();
+    const batch = unresolved.slice(i, i + isrcBatchSize);
+    const codes = await api.recordingCodes(batch.map(row => row.deezerId)).catch(() => null);
+    signal?.throwIfAborted();
+    const retry: { index: number; code: string }[] = [];
+    for (const { index, deezerId, candidates } of batch) {
+      const code = normalizeIsrc(codes?.[deezerId]);
+      const id = code && matchByCode(input[index], code, candidates);
+      if (code && !id) retry.push({ index, code });
+      else finish(index, id);
+    }
+    if (!retry.length) continue;
+    const unique = new Set(retry.map(row => row.code));
+    const response = await api.appleRequest(`${catalog}/songs`, {
+      "filter[isrc]": [...unique].join(","),
+    }).catch(() => null);
+    signal?.throwIfAborted();
+    const page = songs.safeParse(response);
+    const candidates = page.success ? recordings(page.data.data) : [];
+    for (const { index, code } of retry) finish(index, matchByCode(input[index], code, candidates));
   }
   return matched;
 }

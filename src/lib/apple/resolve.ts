@@ -3,7 +3,7 @@ import { and, between, eq, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getDeezerTrack, searchAllTracks } from "@/lib/deezer";
 import { ensureSong } from "@/lib/ranking/candidates";
-import { durationToleranceMs, recordingScore } from "./match";
+import { durationToleranceMs, normalizeIsrc as isrc, recordingScore } from "./match";
 import type { AppleTrack } from "./types";
 
 const { songs } = schema;
@@ -20,11 +20,6 @@ function pick(song: Song): SongPick {
   return {
     songId: song.id, deezerId: song.deezerTrackId, title: song.title, primaryArtist: song.primaryArtist,
   };
-}
-
-function isrc(code?: string) {
-  const value = code?.toUpperCase().replace(/[-\s]/g, "");
-  return value && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(value) ? value : null;
 }
 
 function score(apple: AppleTrack, song: Pick<Song, "title" | "primaryArtist" | "album" | "durationMs" | "featuredArtists">) {

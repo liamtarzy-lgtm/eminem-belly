@@ -3,6 +3,12 @@ import type { PlaylistSong } from "./types";
 type Recording = PlaylistSong & { featuredArtists?: string[] };
 export const durationToleranceMs = 2000;
 
+export function normalizeIsrc(code?: string): string | null {
+  if (typeof code !== "string") return null;
+  const value = code.toUpperCase().replace(/[-\s]/g, "");
+  return /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(value) ? value : null;
+}
+
 function key(value: string) {
   return value.normalize("NFKD").toLowerCase()
     .replace(/\p{M}/gu, "").replace(/['’‘]/g, "")

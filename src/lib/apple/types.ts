@@ -12,6 +12,7 @@ export type PlaylistSong = {
   title: string;
   artist: string;
   album?: string | null;
+  deezerId?: number | null;
   appleId?: number | null;
   durationMs?: number | null;
 };
