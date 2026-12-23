@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { test } from "node:test";
-import { allowedMusicOrigin, appleMusicEnabled, developerToken } from "@/lib/apple/developer";
+import { allowedMusicOrigin, appleMusicEnabled, developerToken, musicStatus } from "@/lib/apple/developer";
 import { catalogTrack } from "@/lib/apple/catalog";
 
 test("Apple Music uses a short server token and an origin-bound web token", async t => {
   const original = process.env;
   t.after(() => { process.env = original; });
-  process.env = { ...original, VERCEL: "1", APPLE_MUSIC_KEY_ID: "KEYEXAMPLE", APPLE_MUSIC_TEAM_ID: "TEAMEXAMPL" };
+  process.env = { ...original, VERCEL: "1", VERCEL_ENV: "preview", APPLE_MUSIC_KEY_ID: "KEYEXAMPLE", APPLE_MUSIC_TEAM_ID: "TEAMEXAMPL" };
   delete process.env.APPLE_MUSIC_PRIVATE_KEY;
   process.env.APPLE_MUSIC_PRIVATE_KEY_PATH = "/local-only";
   assert.equal(appleMusicEnabled(), false);
@@ -44,4 +44,50 @@ test("Apple Music uses a short server token and an origin-bound web token", asyn
   assert.equal(lookup.mock.callCount(), 0);
   assert.equal(await catalogTrack("us", "42"), null);
   assert.equal(lookup.mock.callCount(), 1);
+});
+
+test("only production exchanges its Vercel identity for a MusicKit token, without listener data", async t => {
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  process.env = { ...original, VERCEL: "1", VERCEL_ENV: "preview" };
+  delete process.env.APPLE_MUSIC_PRIVATE_KEY;
+  delete process.env.VERCEL_OIDC_TOKEN_FILE;
+  const claims = { exp: Math.floor(Date.now() / 1000) + 3600 };
+  const platform = "test." + Buffer.from(JSON.stringify(claims)).toString("base64url") + ".test";
+  process.env.VERCEL_OIDC_TOKEN = platform;
+  assert.equal(appleMusicEnabled(), false);
+  process.env.VERCEL_ENV = "production";
+  assert.equal(appleMusicEnabled(), true);
+  const service = "https://songranker-musickit.vercel.app";
+  const origin = "https://songranker.com";
+  let unavailable = false;
+  const requests = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url === "https://oidc.vercel.com/~token") {
+      assert.deepEqual(JSON.parse(String(init.body)), { token: platform, aud: service });
+      return Response.json({ token: "service-only" });
+    }
+    if (url === service + "/api/token") {
+      assert.equal(init.method, "POST");
+      assert.equal(init.body, undefined);
+      assert.equal(init.redirect, "error");
+      assert.equal(init.cache, "no-store");
+      assert.deepEqual(init.headers, { Authorization: "Bearer service-only", Origin: unavailable ? "https://www.songranker.com" : origin });
+      return unavailable ? new Response(null, { status: 401 }) : Response.json({ token: "apple" });
+    }
+    assert.equal(url, "https://api.music.apple.com/v1/catalog/us/songs/42");
+    assert.deepEqual(init.headers, { Authorization: "Bearer apple", Origin: origin });
+    return Response.json({ data: [{ id: "42", type: "songs", attributes: { name: "Song", artistName: "Artist" } }] });
+  });
+  await assert.rejects(developerToken("http://localhost:3000"));
+  assert.equal(requests.mock.callCount(), 0);
+  assert.equal(await developerToken(origin), "apple");
+  assert.equal((await catalogTrack("us", "42"))?.title, "Song");
+  assert.equal(await musicStatus(origin), 204);
+  const count = requests.mock.callCount();
+  assert.equal(await musicStatus(origin), 204);
+  assert.equal(await musicStatus("https://other.example.com"), 404);
+  assert.equal(requests.mock.callCount(), count);
+  unavailable = true;
+  assert.equal(await musicStatus("https://www.songranker.com"), 503);
+  await assert.rejects(developerToken("https://www.songranker.com"), /MusicKit unavailable/);
 });

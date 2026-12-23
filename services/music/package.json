@@ -1,0 +1,7 @@
+{
+  "name": "songranker-musickit",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": { "jose": "6.3.1" }
+}

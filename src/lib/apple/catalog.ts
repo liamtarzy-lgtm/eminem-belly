@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { developerToken } from "./developer";
+import { catalogOrigin, developerToken } from "./developer";
 import type { AppleTrack } from "./types";
 
 const song = z.object({
@@ -20,7 +20,7 @@ const song = z.object({
 export async function catalogTrack(storefront: string, id: string): Promise<AppleTrack | null> {
   if (!/^[a-z]{2}$/.test(storefront) || !/^[1-9]\d{0,14}$/.test(id)) return null;
   const response = await fetch(`https://api.music.apple.com/v1/catalog/${storefront}/songs/${id}`, {
-    headers: { Authorization: `Bearer ${await developerToken()}` },
+    headers: { Authorization: `Bearer ${await developerToken()}`, Origin: catalogOrigin },
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(9000),
   });
   if (response.status === 404) return null;
