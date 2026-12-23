@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  prepareAppleMusic, connectAppleMusic, disconnectAppleMusic, getReplay, getStorefront,
+  prepareAppleMusic, connectAppleMusic, disconnectAppleMusic, getReplay, getStorefront, MusicConnectionError,
 } from "@/lib/apple/client";
+import { pendingHandoff } from "@/lib/apple/return";
 import { pickAppleTrack, isMusicViewer } from "@/lib/apple/actions";
 import { createPrivatePlaylist, matchPlaylist, PartialPlaylistError, PublicPlaylistError } from "@/lib/apple/playlist";
 import { selectList } from "@/lib/ranking/actions";
@@ -45,6 +46,21 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
   }, [accountId, attempt]);
 
   useEffect(() => {
+    if (state !== "ready" || busy || !pendingHandoff(accountId)) return;
+    function onReturn() {
+      if (!document.hidden && pendingHandoff(accountId)) reload();
+    }
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [state, busy, accountId]);
+
+  useEffect(() => {
     if (state !== "connected") return;
     let active = true;
     async function checkViewer() {
@@ -71,9 +87,10 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
       if (connect) await connectAppleMusic();
       else await disconnectAppleMusic();
       setState(connect ? "connected" : "ready");
-    } catch {
-      setError(connect ? "Allow pop-ups and approve access in Apple Music to connect."
-        : "Couldn’t disconnect. Refresh and try again.");
+    } catch (failure) {
+      if (failure instanceof MusicConnectionError) setError(failure.message);
+      else if (connect) setState("failed");
+      else setError("Couldn’t disconnect. Refresh and try again.");
     } finally {
       setBusy(false);
     }
@@ -91,42 +108,43 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
       onCancel={event => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
-        if (!busy) close();
+        if (!busy || state !== "connected") close();
       }}
       className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-hidden rounded-2xl border border-(--border) bg-background text-left text-base text-foreground shadow-2xl backdrop:bg-black/80 open:flex open:flex-col"
     >
-      <header className="flex items-start justify-between gap-3 border-b border-(--border) p-4">
-        <div>
-          <p className="mb-1 text-xs font-semibold tracking-wider text-(--accent-soft)">Apple Music</p>
-          <h2 className="text-xl font-bold tracking-tight" id="apple-music-title">
-            {source ? "Create a playlist" : "Rank your Replay"}
-          </h2>
-        </div>
-        <button type="button" disabled={busy} aria-label="Close Apple Music" onClick={close}
+      <header className={`flex items-center justify-between gap-3 px-5 pt-4 ${state === "connected" ? "border-b border-(--border) pb-4" : ""}`}>
+        <h2 className="text-xl font-bold tracking-tight" id="apple-music-title">
+          {source ? "Create a playlist" : "Apple Music Replay"}
+        </h2>
+        <button type="button" disabled={busy && state === "connected"} aria-label="Close Apple Music" onClick={close}
           className="grid size-9 place-items-center rounded-full bg-(--surface-2) text-xl disabled:opacity-50">×</button>
       </header>
       {state !== "connected" ? (
-        <section className="space-y-4 overflow-y-auto p-5">
-          <p className="text-sm leading-relaxed text-neutral-300">
-            {source
-              ? "Match songs from this list with Apple Music. You’ll review them before creating a private playlist in your library."
-              : "See your most played songs from your latest Apple Music Replay. Rank them, then turn your list into a private playlist."}
-          </p>
-          <p className="text-sm text-neutral-400">
-            {source
-              ? "Apple Music will receive the songs you choose to match."
-              : "Your Replay stays in your browser. We look up songs you pick in Apple Music and Deezer. Ranked songs appear on your SongRanker lists."}
-          </p>
+        <section className="space-y-4 overflow-y-auto px-5 pt-2 pb-5">
           {state === "failed" ? (
             <>
               <p role="alert" className="text-sm">Apple Music couldn’t load. Check your connection and sign-in.</p>
               <button className={primary} onClick={reload}>Try again</button>
             </>
           ) : (
-            <button type="button" className={primary} disabled={state === "loading" || busy}
-              onClick={() => changeConnection(true)}>
-              {state === "loading" ? "Loading Apple Music…" : busy ? "Connecting…" : "Connect Apple Music"}
-            </button>
+            <>
+              {error ? (
+                <div role="alert" className="space-y-2 text-sm leading-relaxed text-neutral-300">
+                  <p>{error}</p>
+                  <button type="button" onClick={reload} className="font-medium text-(--accent-soft) underline underline-offset-4">Check connection</button>
+                </div>
+              ) : (
+                <p className="text-sm leading-relaxed text-neutral-300">
+                  {source
+                    ? "Review your songs before saving a private playlist in Apple Music."
+                    : "Rank your most-played songs. Your Replay stays private."}
+                </p>
+              )}
+              <button type="button" className={primary} disabled={state === "loading" || busy}
+                onClick={() => changeConnection(true)}>
+                {state === "loading" ? "Loading Apple Music…" : busy ? "Connecting…" : "Connect Apple Music"}
+              </button>
+            </>
           )}
         </section>
       ) : (
@@ -140,7 +158,7 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
           </footer>
         </>
       )}
-      {error && <p role="alert" className="p-3 text-sm text-(--accent-soft)">{error}</p>}
+      {error && state === "connected" && <p role="alert" className="p-3 text-sm text-(--accent-soft)">{error}</p>}
     </dialog>
   );
 }
@@ -188,8 +206,8 @@ function Replay({ accountId, setBusy, reload, onRanked }: SectionProps & { onRan
 
   if (failed) return (
     <div className="space-y-3 p-5 text-sm">
-      <p role="alert">Replay couldn’t load. Check your subscription and try again.</p>
-      <button className={primary} onClick={reload}>Reconnect</button>
+      <p role="alert">Replay couldn’t load. You can still try creating a playlist from your list.</p>
+      <button className={primary} onClick={reload}>Try again</button>
     </div>
   );
   if (!replay) return <p role="status" className="p-6 text-center text-sm">Loading top songs…</p>;
@@ -211,7 +229,7 @@ function Replay({ accountId, setBusy, reload, onRanked }: SectionProps & { onRan
         </div>
         <input className={input} type="search" placeholder="Filter songs or artists" aria-label="Filter Replay"
           value={filter} onChange={event => setFilter(event.target.value)} />
-        <p className="text-xs text-neutral-400">Your Replay is private. Songs you rank appear on your SongRanker lists.</p>
+        <p className="text-xs text-neutral-400">Only songs you rank appear on your lists.</p>
         {error && <p role="alert" className="text-sm text-(--accent-soft)">{error}</p>}
       </div>
       <div className="min-h-0 overflow-y-auto overscroll-contain border-t border-(--border)">
@@ -348,8 +366,7 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
         </select>
       </label>
       <p className="leading-relaxed text-neutral-400">
-        Check availability in Apple Music, then review the songs in {source.saved ? "saved" : "rank"} order.
-        Your existing playlists won’t change.
+        Apple Music checks these songs in {source.saved ? "saved" : "rank"} order. You’ll review the matches before saving.
       </p>
       {error && <p role="alert" className="text-(--accent-soft)">{error} <button onClick={reload} className="underline">Reconnect</button></p>}
       <button className={primary} disabled={checking || !name.trim()} onClick={review}>

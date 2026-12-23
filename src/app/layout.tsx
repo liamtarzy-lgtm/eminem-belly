@@ -30,6 +30,7 @@ export const metadata: Metadata = {
   title: { default: title, template: `%s | ${SITE_NAME}` },
   description,
   applicationName: SITE_NAME,
+  referrer: "strict-origin",
   keywords: [
     "song ranker",
     "rank songs",

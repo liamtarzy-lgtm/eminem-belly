@@ -74,13 +74,13 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, acco
 
   return (
     <>
-      <div className="mt-1 text-center text-sm text-(--muted)">
-        or{" "}
+      <div className="min-w-0">
         <button
           type="button"
           aria-haspopup="dialog"
+          aria-label={`Browse songs by ${artist.name}`}
           disabled={disabled}
-          className="min-h-9 max-w-full cursor-pointer font-medium wrap-anywhere text-(--accent-soft) hover:underline disabled:opacity-50"
+          className="flex min-h-11 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-1 text-[13px] font-medium text-neutral-300 transition-colors hover:text-foreground focus-visible:outline-(--accent-soft) disabled:opacity-50 sm:text-sm"
           onClick={() => {
             onOpen();
             setError("");
@@ -90,7 +90,10 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, acco
             dialog.current?.showModal();
           }}
         >
-          Browse songs by {artist.name}
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden className="size-4 shrink-0 text-(--accent-soft)">
+            <path d="M7 5h10M7 10h10M7 15h10M3 5h.2M3 10h.2M3 15h.2" />
+          </svg>
+          <span className="truncate">Browse <span className="hidden sm:inline">songs by </span>{artist.name}</span>
         </button>
       </div>
       <dialog

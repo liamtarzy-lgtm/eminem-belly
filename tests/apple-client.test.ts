@@ -3,20 +3,28 @@ import { test } from "node:test";
 import {
   appleRequest, connectAppleMusic, disconnectAppleMusic, getReplay, getStorefront, prepareAppleMusic,
 } from "@/lib/apple/client";
+import { beginHandoff, dismissHandoff, pendingHandoff } from "@/lib/apple/return";
 
 test("MusicKit browser session", async (t) => {
   let viewer = "alice";
   const token = t.mock.method(globalThis, "fetch", async () =>
     Response.json({ token: "test-developer-token", accountId: viewer }));
   const storage = new Map<string, string>();
-  const browser = {
+  const pending = new Map<string, string>();
+  const browser = Object.assign(new EventTarget(), {
+    location: { pathname: "/list" },
+    sessionStorage: {
+      getItem: (key: string) => pending.get(key) ?? null,
+      setItem: (key: string, value: string) => pending.set(key, value),
+      removeItem: (key: string) => pending.delete(key),
+    },
     MusicKit: undefined as unknown,
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
       removeItem: (key: string) => storage.delete(key),
     },
-  };
+  });
   const requests: unknown[][] = [];
   const responses: unknown[] = [];
   const music = {
@@ -29,6 +37,7 @@ test("MusicKit browser session", async (t) => {
     unauthorize: t.mock.fn(async () => { music.isAuthorized = false; }),
     api: { async music(...args: unknown[]) {
       requests.push(args);
+      if (args[0] === "/v1/me/storefront" && !responses.length) return { data: { data: [{ id: "us" }] } };
       const response = responses.shift();
       if (response instanceof Error) throw response;
       return { data: response };
@@ -75,9 +84,11 @@ test("MusicKit browser session", async (t) => {
     assert.equal(music.authorize.mock.callCount(), 1);
     await popup;
     assert.deepEqual([...storage.values()], ["alice"]);
+    assert.equal(pending.size, 0);
     assert.equal(await prepareAppleMusic("alice"), true);
     assert.equal(await getStorefront(), "us");
-    assert.equal(requests.length, 0);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0][0], "/v1/me/storefront");
     music.storefrontId = "";
     responses.push({ data: [{ id: "gb" }] });
     assert.equal(await getStorefront(), "gb");
@@ -137,13 +148,20 @@ test("MusicKit browser session", async (t) => {
     storage.set(owner, "alice");
     await assert.rejects(pending, /Reconnect/);
     await assert.rejects(getReplay(), /Reconnect/);
-    assert.equal(requests.length, count + 1);
+    assert.deepEqual(requests.slice(count).map(args => args[0]), ["/v1/me/storefront", "/v1/me/music-summaries"]);
     storage.set(owner, "bob");
   });
 
   await t.test("redacts Apple errors, never retries a rejected write and permits explicit reconnect", async () => {
-    responses.push(new Error("private-token"), Object.assign(new Error("secret"), { response: { status: 403 } }));
+    responses.push(Object.assign(new Error("secret"), { data: new Response(null, { status: 403 }) }));
+    await assert.rejects(getReplay(), /Replay is unavailable/);
+    assert.equal(await getStorefront(), "us");
+    assert.equal(music.isAuthorized, true);
+    responses.push(new Error("private-token"),
+      Object.assign(new Error("secret"), { data: new Response(null, { status: 429 }) }),
+      Object.assign(new Error("secret"), { data: new Response(null, { status: 403 }) }));
     await assert.rejects(getReplay(), { message: "Apple Music couldn’t complete the request. Please try again." });
+    await assert.rejects(getReplay(), /busy/);
     const count = requests.length;
     await assert.rejects(appleRequest("/v1/me/library/playlists", {}, { method: "POST", body: "{}" }), /Reconnect/);
     assert.equal(requests.length, count + 1);
@@ -152,6 +170,86 @@ test("MusicKit browser session", async (t) => {
     await connectAppleMusic();
     await disconnectAppleMusic();
     assert.equal(music.isAuthorized, false);
+    assert.equal(storage.size, 0);
+    await assert.rejects(getReplay(), /Reconnect/);
+  });
+
+  await t.test("resumes an approved handoff on reload only for the initiating account", async () => {
+    const popups = music.authorize.mock.callCount();
+    const revoked = music.unauthorize.mock.callCount();
+    beginHandoff("bob");
+    assert.ok(pendingHandoff("bob", true));
+    assert.ok(!pendingHandoff("alice"));
+    dismissHandoff("bob");
+    assert.ok(!pendingHandoff("bob", true));
+    assert.ok(pendingHandoff("bob"));
+    music.isAuthorized = true;
+    assert.equal(await prepareAppleMusic("bob"), true);
+    assert.equal(music.authorize.mock.callCount(), popups);
+    assert.equal(music.unauthorize.mock.callCount(), revoked);
+    assert.equal(pending.size, 0);
+    await disconnectAppleMusic();
+    beginHandoff("bob");
+    music.isAuthorized = true;
+    viewer = "alice";
+    assert.equal(await prepareAppleMusic("alice"), false);
+    assert.equal(music.unauthorize.mock.callCount(), revoked + 2);
+    assert.equal(storage.size, 0);
+    await assert.rejects(getReplay(), /Reconnect/);
+  });
+
+  await t.test("a recent attempt is not proof of authorization", async () => {
+    beginHandoff("alice");
+    music.isAuthorized = true;
+    responses.push(Object.assign(new Error("secret"), { data: new Response(null, { status: 403 }) }));
+    assert.equal(await prepareAppleMusic("alice"), false);
+    assert.equal(music.isAuthorized, false);
+    assert.equal(pending.size, 0);
+    beginHandoff("alice");
+    music.isAuthorized = true;
+    responses.push({ data: [] });
+    await assert.rejects(prepareAppleMusic("alice"), /couldn’t load/);
+    assert.equal(storage.size, 0);
+    await assert.rejects(getReplay(), /Reconnect/);
+    const now = Date.now();
+    const clock = t.mock.method(Date, "now", () => now + 11 * 60_000);
+    assert.equal(await prepareAppleMusic("alice"), false);
+    assert.equal(music.isAuthorized, false);
+    assert.equal(pending.size, 0);
+    clock.mock.restore();
+  });
+
+  await t.test("rechecks the SongRanker viewer after a popup even when Apple approves", async () => {
+    await prepareAppleMusic("alice");
+    const attempt = connectAppleMusic();
+    viewer = "bob";
+    await assert.rejects(attempt, /sign-in/);
+    assert.equal(storage.size, 0);
+    assert.equal(await prepareAppleMusic("bob"), false);
+    await assert.rejects(getReplay(), /Reconnect/);
+  });
+
+  await t.test("recovers from a rejected popup through a fresh SDK instance without a second popup", async () => {
+    const popups = music.authorize.mock.callCount();
+    music.authorize.mock.mockImplementationOnce(async () => { throw new Error("private Apple details"); });
+    configure.mock.mockImplementationOnce(async () => {
+      music.isAuthorized = true;
+      return music;
+    });
+    await connectAppleMusic();
+    assert.equal(music.authorize.mock.callCount(), popups + 1);
+    assert.equal(pending.size, 0);
+    assert.deepEqual([...storage.values()], ["bob"]);
+    await disconnectAppleMusic();
+  });
+
+  await t.test("doesn't open another popup or read listener data on cancellation", async () => {
+    const count = requests.length;
+    const popups = music.authorize.mock.callCount();
+    music.authorize.mock.mockImplementationOnce(async () => { throw new Error("private Apple details"); });
+    await assert.rejects(connectAppleMusic(), { message: "Apple Music hasn’t confirmed access yet." });
+    assert.equal(music.authorize.mock.callCount(), popups + 1);
+    assert.equal(requests.length, count);
     assert.equal(storage.size, 0);
     await assert.rejects(getReplay(), /Reconnect/);
   });

@@ -134,18 +134,23 @@ export function SearchAddSong({ artist, accountId, appleMusic }: {
           </button>
         )}
       </div>
-      {artist && (
-        <BrowseSongs
-          artist={artist}
-          catalog={catalog}
-          onCatalog={setCatalog}
-          accountId={accountId}
-          onOpen={reset}
-          disabled={isPending}
-        />
-      )}
-      {appleMusic && accountId && (
-        <AppleMusicButton key={accountId} accountId={accountId} disabled={isPending} onOpen={reset} />
+      {(artist || (appleMusic && accountId)) && (
+        <div className="mt-0.5 flex min-w-0 items-center justify-center gap-2 sm:gap-4">
+          {artist && (
+            <BrowseSongs
+              artist={artist}
+              catalog={catalog}
+              onCatalog={setCatalog}
+              accountId={accountId}
+              onOpen={reset}
+              disabled={isPending}
+            />
+          )}
+          {artist && appleMusic && accountId && <span aria-hidden className="h-3.5 w-px shrink-0 bg-(--border)" />}
+          {appleMusic && accountId && (
+            <AppleMusicButton key={accountId} accountId={accountId} disabled={isPending} onOpen={reset} />
+          )}
+        </div>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-(--accent-soft)">{error}</p>}
       {loading && (
