@@ -10,6 +10,8 @@ Review checks only the selected songs in order. If a catalog ID and text search 
 
 The listener confirms the matched songs before SongRanker writes a playlist. The confirmation lists skipped songs by title and artist. Lower-ranked tracks never replace a missing song, and zero matches leave the library unchanged.
 
+After Apple confirms creation, **Open in Apple Music** links to the playlist even if a later batch of songs fails. When Apple omits a URL, SongRanker uses the private library ID from the [creation response](https://developer.apple.com/documentation/applemusicapi/create-a-new-library-playlist) to open `https://music.apple.com/library/playlist/{id}`. The listener must use the same Apple Music account. If the playlist is still syncing, they can tap the link again without repeating the export.
+
 ## Production
 
 The website uses [Vercel OIDC with a custom audience](https://vercel.com/docs/oidc/api) to call the separate `songranker-musickit` Vercel project. That project holds the MusicKit credentials. Its function verifies the production project identity, accepts only the two SongRanker origins, and issues one-hour developer tokens. Both the web client and the server catalog lookup use origin-bound tokens. The signer receives no listener identity, history, playlist, or Music User Token.

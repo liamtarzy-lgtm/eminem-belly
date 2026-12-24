@@ -327,6 +327,11 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
   if (result) return (
     <div className="space-y-4 overflow-y-auto p-5">
       <p role="status" className="wrap-anywhere">{result.message}</p>
+      {result.url && (
+        <a className={`${primary} block text-center`} href={result.url} rel="noopener noreferrer" target="_blank">
+          Open in Apple Music <span aria-hidden="true">↗</span>
+        </a>
+      )}
       {!!result.skipped?.length && (
         <section className="space-y-2 text-sm">
           <h3 className="font-semibold">Skipped {result.skipped.length} {result.skipped.length === 1 ? "song" : "songs"}</h3>
@@ -340,9 +345,8 @@ function Playlist({ source, accountId, setBusy, reload, onClose }: SectionProps 
           </ul>
         </section>
       )}
-      {result.url && <a className="block text-sm font-semibold text-(--accent-soft)" href={result.url}
-        rel="noreferrer" target="_blank">Open in Apple Music ↗</a>}
-      <button className={primary} onClick={onClose}>Done</button>
+      <button className={result.url ? "min-h-11 w-full rounded-xl bg-(--surface-2) text-sm font-semibold" : primary}
+        onClick={onClose}>Done</button>
     </div>
   );
 

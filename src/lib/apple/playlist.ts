@@ -72,16 +72,16 @@ function matchByCode(song: PlaylistSong, code: string, candidates: Candidate[]) 
   return bestMatch({ ...song, durationMs: null }, candidates.filter(track => track.isrc === code));
 }
 
-type Playlist = { id: string; url?: string };
+type Playlist = { id: string; url: string };
 const created = z.object({
   type: z.literal("library-playlists"),
   id: z.string().regex(/^[\w-][\w.-]*$/),
-  attributes: z.object({ isPublic: z.boolean(), url: z.string().optional() }),
+  attributes: z.object({ isPublic: z.boolean(), url: z.string().nullish() }),
 });
 
 export class PartialPlaylistError extends Error {
   readonly id: string;
-  readonly url?: string;
+  readonly url: string;
 
   constructor(playlist: Playlist, readonly added: number, readonly total: number) {
     super(`Apple Music created the playlist and confirmed ${added} of ${total} songs. Check it in your library before exporting again.`);
@@ -215,8 +215,12 @@ export async function createPrivatePlaylist(name: string, ids: string[], api = m
   }
   const { id, attributes } = result.data.data[0];
   if (attributes.isPublic) throw new PublicPlaylistError("Apple Music reported a public playlist. Check its privacy in your library.");
-  const playlist: Playlist = { id };
-  if (attributes.url?.startsWith("https://music.apple.com/")) playlist.url = attributes.url;
+  // Private playlists usually have no share URL. The listener can open the
+  // library entry directly with the ID from the create response.
+  const url = attributes.url?.startsWith("https://music.apple.com/")
+    ? attributes.url
+    : `https://music.apple.com/library/playlist/${encodeURIComponent(id)}`;
+  const playlist = { id, url };
   for (let i = batchSize; i < tracks.length; i += batchSize) {
     try {
       await post(`${path}/${id}/tracks`, { data: tracks.slice(i, i + batchSize) });

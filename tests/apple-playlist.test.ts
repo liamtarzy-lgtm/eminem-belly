@@ -229,7 +229,9 @@ test("only the explicit export creates a private playlist and appends tracks in 
   await assert.rejects(createPrivatePlaylist("A", [], api));
   await assert.rejects(createPrivatePlaylist("A", ["1", "i.library"], api));
   assert.equal(posted.length, 0);
-  assert.deepEqual(await createPrivatePlaylist(" My picks ", ids, api), { id: "p.123" });
+  assert.deepEqual(await createPrivatePlaylist(" My picks ", ids, api), {
+    id: "p.123", url: "https://music.apple.com/library/playlist/p.123",
+  });
   assert.deepEqual(posted, ids);
 });
 
@@ -245,6 +247,7 @@ test("failed writes are never blindly repeated, and partial writes show confirme
   await assert.rejects(createPrivatePlaylist("My songs", ids, api), (error) => {
     assert(error instanceof PartialPlaylistError);
     assert.equal(error.id, "p.123");
+    assert.equal(error.url, "https://music.apple.com/library/playlist/p.123");
     assert.equal(error.added, 200);
     assert.equal(error.total, 401);
     return true;
@@ -254,7 +257,7 @@ test("failed writes are never blindly repeated, and partial writes show confirme
   assert.equal(calls, 4);
 });
 
-test("a response reporting a public playlist stops all appends, and links must belong to Apple Music", async () => {
+test("a response reporting a public playlist stops all appends", async () => {
   const ids = Array.from({ length: 110 }, (_, i) => String(i + 1));
   let calls = 0;
   const api = mock(async () => {
@@ -263,10 +266,27 @@ test("a response reporting a public playlist stops all appends, and links must b
   });
   await assert.rejects(createPrivatePlaylist("Test", ids, api), /public playlist/);
   assert.equal(calls, 1);
-  const link = (url: string) => mock(async () => ({
-    data: [{ ...playlist.data[0], attributes: { isPublic: false, url } }],
+});
+
+test("private playlists open in the listener's library when Apple omits a usable URL", async () => {
+  const id = "p.RB1AAkGsv74Zkl";
+  const link = (url?: string | null) => mock(async () => ({
+    data: [{ ...playlist.data[0], id, attributes: { isPublic: false, url } }],
   }));
-  const url = "https://music.apple.com/library/playlist/p.123";
-  assert.equal((await createPrivatePlaylist("Test", ["1"], link(url))).url, url);
-  assert.equal((await createPrivatePlaylist("Test", ["1"], link("https://music.apple.com.example.org/"))).url, undefined);
+  const supplied = `https://music.apple.com/us/library/playlist/${id}`;
+  assert.equal((await createPrivatePlaylist("Test", ["1"], link(supplied))).url, supplied);
+  for (const url of [undefined, null, "", "https://music.apple.com.example.org/", "javascript:alert(1)"]) {
+    const result = await createPrivatePlaylist("Test", ["1"], link(url));
+    assert.equal(result.url, `https://music.apple.com/library/playlist/${id}`);
+  }
+});
+
+test("an invalid library ID cannot create a playlist link or trigger another write", async () => {
+  let calls = 0;
+  const api = mock(async () => {
+    calls++;
+    return { data: [{ ...playlist.data[0], id: "../other" }] };
+  });
+  await assert.rejects(createPrivatePlaylist("Test", Array(101).fill("1"), api), /Check Apple Music/);
+  assert.equal(calls, 1);
 });
