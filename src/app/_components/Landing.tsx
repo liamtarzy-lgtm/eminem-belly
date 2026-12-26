@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { selectArtistForm } from "@/lib/ranking/actions";
 import { getPopularArtists } from "@/lib/popular";
-import { SITE_NAME, SITE_URL } from "@/lib/site";
+import { SITE_ALTERNATE_NAME, SITE_NAME, SITE_URL } from "@/lib/site";
 import { ArtistSearch, PickPending } from "./ArtistPicker";
 
 const STEPS = [
   {
     n: "1",
     title: "Pick an artist",
-    body: "Anyone with songs on streaming — search for them or tap a favorite below.",
+    body: "Search by name or browse the alphabetical directory. You can start without an account.",
   },
   {
     n: "2",
@@ -28,14 +28,35 @@ export async function Landing() {
   const artists = await getPopularArtists(12);
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "WebApplication",
-    name: SITE_NAME,
-    url: SITE_URL,
-    applicationCategory: "MusicApplication",
-    operatingSystem: "Any",
-    description:
-      "Rank any artist's songs by choosing between two at a time, then share your top 10 and tier list.",
-    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_URL}/#website`,
+        url: `${SITE_URL}/`,
+        name: SITE_NAME,
+        alternateName: SITE_ALTERNATE_NAME,
+        publisher: { "@id": `${SITE_URL}/#organization` },
+      },
+      {
+        "@type": "Organization",
+        "@id": `${SITE_URL}/#organization`,
+        url: `${SITE_URL}/`,
+        name: SITE_NAME,
+        alternateName: SITE_ALTERNATE_NAME,
+        logo: `${SITE_URL}/apple-icon`,
+      },
+      {
+        "@type": "WebApplication",
+        name: SITE_NAME,
+        url: `${SITE_URL}/`,
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        applicationCategory: "MusicApplication",
+        operatingSystem: "Any",
+        description:
+          "Compare songs, movies and TV shows head to head, build a tier list and share your top 10 with friends.",
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      },
+    ],
   };
 
   return (
@@ -47,15 +68,25 @@ export async function Landing() {
 
       <section className="flex flex-col gap-5 text-center">
         <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-          Rank your favorite artist&apos;s songs
+          {SITE_NAME}{" "}
+          <span className="mt-2 block text-2xl text-balance sm:text-3xl">
+            Rank your favorite songs head to head
+          </span>
         </h1>
-        <p className="mx-auto max-w-xl text-(--muted) sm:text-lg">
-          Pick an artist. We show you two songs at a time and you choose the
-          better one. A few picks later you have your definitive ranking.
+        <p className="mx-auto max-w-xl text-pretty text-(--muted) sm:text-lg">
+          Pick an artist, then choose between two songs at a time. Build your top 10
+          and compare it with friends.
         </p>
         <div className="mx-auto w-full max-w-md">
           <ArtistSearch />
         </div>
+        <Link
+          href="/artists"
+          prefetch={false}
+          className="self-center font-semibold text-(--accent-soft) hover:underline"
+        >
+          Browse artists A–Z →
+        </Link>
         <p className="text-sm text-neutral-400">
           You can also rank{" "}
           <Link href="/shows" prefetch={false} className="font-semibold text-(--accent-soft) hover:underline">
@@ -107,7 +138,7 @@ export async function Landing() {
       )}
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-xl font-bold tracking-tight">How Song Ranker works</h2>
+        <h2 className="text-xl font-bold tracking-tight">How the song ranker works</h2>
         <ol className="grid gap-3 sm:grid-cols-3">
           {STEPS.map((s) => (
             <li key={s.n} className="rounded-2xl border border-(--border) bg-(--surface) p-4">
@@ -120,12 +151,31 @@ export async function Landing() {
       </section>
 
       <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-bold tracking-tight">What can I do with my ranking?</h2>
+        <details className="rounded-2xl border border-(--border) p-4">
+          <summary className="cursor-pointer font-semibold">Make a song tier list</summary>
+          <p className="mt-2 text-sm text-neutral-400">
+            Open Your list and choose Tiers to see which songs landed together. Switch to
+            Albums to see how the songs you ranked affect each album’s score.
+          </p>
+        </details>
+        <details className="rounded-2xl border border-(--border) p-4">
+          <summary className="cursor-pointer font-semibold">Compare my top 10 with a friend</summary>
+          <p className="mt-2 text-sm text-neutral-400">
+            Sign in and choose Share list to send your top 10. When a friend has ranked the
+            same artist, tap their name on your list to see where your picks agree.
+          </p>
+        </details>
+      </section>
+
+      <section className="flex flex-col gap-3">
         <h2 className="text-xl font-bold tracking-tight">Popular rankings</h2>
         <ul className="flex flex-wrap gap-2 text-sm">
           {artists.map((a) => (
             <li key={a.slug}>
               <Link
                 href={`/rank/${a.slug}`}
+                prefetch={false}
                 className="block rounded-full border border-(--border) px-3 py-1.5 text-(--muted) hover:border-(--accent-soft) hover:text-foreground"
               >
                 Rank {a.name} songs

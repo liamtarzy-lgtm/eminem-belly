@@ -286,18 +286,28 @@ function toCatalog(
 
 // ── Artists ─────────────────────────────────────────────────────────────
 
-export async function searchArtists(query: string): Promise<DeezerArtist[]> {
+async function fetchArtistSearch(query: string): Promise<DeezerArtist[]> {
   const q = query.trim();
   if (!q) return [];
   const res = await dz<{
     data: Array<{ id: number; name: string; picture_xl?: string; picture_big?: string; nb_fan?: number }>;
-  }>(`/search/artist?q=${encodeURIComponent(q)}&limit=8`, 60 * 60);
-  return (res?.data ?? []).map((a) => ({
+  }>(`/search/artist?q=${encodeURIComponent(q)}&limit=8`, 0);
+  if (!res) throw new CatalogUnavailableError("artist search");
+  return res.data.map((a) => ({
     id: a.id,
     name: a.name,
     picture: a.picture_xl ?? a.picture_big ?? null,
     fans: a.nb_fan ?? 0,
   }));
+}
+
+// Deezer can return an error within HTTP 200. Cache only validated results.
+const lookupArtists = unstable_cache(fetchArtistSearch, ["deezer-artist-search-v1"], {
+  revalidate: 60 * 60,
+});
+
+export function searchArtists(query: string): Promise<DeezerArtist[]> {
+  return lookupArtists(query).catch(() => []);
 }
 
 export async function getDeezerArtist(id: number): Promise<DeezerArtist | null> {
@@ -309,11 +319,12 @@ export async function getDeezerArtist(id: number): Promise<DeezerArtist | null> 
 }
 
 /** What's charting right now — the landing page's "popular" picks. */
-export async function getChartArtists(limit = 24): Promise<DeezerArtist[]> {
+async function fetchChartArtists(limit = 24): Promise<DeezerArtist[]> {
   const res = await dz<{
     data: Array<{ id: number; name: string; picture_xl?: string; picture_big?: string }>;
-  }>(`/chart/0/artists?limit=${limit}`);
-  return (res?.data ?? []).map((a) => ({
+  }>(`/chart/0/artists?limit=${limit}`, 0);
+  if (!res) throw new CatalogUnavailableError("artist chart");
+  return res.data.map((a) => ({
     id: a.id,
     name: a.name,
     picture: a.picture_xl ?? a.picture_big ?? null,
@@ -321,10 +332,14 @@ export async function getChartArtists(limit = 24): Promise<DeezerArtist[]> {
   }));
 }
 
+export const getChartArtists = unstable_cache(fetchChartArtists, ["deezer-artist-chart-v1"], {
+  revalidate: DAY,
+});
+
 /** Resolve a URL slug ("taylor-swift") to the best-known artist of that name. */
 export async function findArtistBySlug(slug: string): Promise<DeezerArtist | null> {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 80) return null;
-  const hits = await searchArtists(slug.replace(/-/g, " "));
+  const hits = await lookupArtists(slug.replace(/-/g, " "));
   const exact = hits.filter((a) => slugify(a.name) === slug);
   if (exact.length === 0) return null;
   return exact.reduce((best, a) => (a.fans > best.fans ? a : best));
@@ -338,6 +353,21 @@ export async function getDeezerTrack(id: number, credit?: { deezerArtistId: numb
 }
 
 // ── Catalogs ────────────────────────────────────────────────────────────
+
+// Public previews only need a sample of tracks. Fetching each studio album is
+// reserved for the real ranking flow, which also resolves original releases.
+export async function buildArtistPreview(artistId: number): Promise<CatalogTrack[]> {
+  const res = await dz<{ data: RawTrack[] }>(`/artist/${artistId}/top?limit=100`, 0);
+  if (!res?.data?.length) throw new CatalogUnavailableError(`artist preview for ${artistId}`);
+  return dedupe(res.data
+    .filter((t) => t.artist.id === artistId && !isVariant(t.title))
+    .map((t) => toCatalog(t)))
+    .slice(0, 25);
+}
+
+export const getArtistPreview = unstable_cache(buildArtistPreview, ["artist-preview-v1"], {
+  revalidate: DAY,
+});
 
 /** Fast path: the artist's ~100 most popular tracks (includes some features). */
 export async function buildTopTracks(artistId: number): Promise<CatalogTrack[]> {

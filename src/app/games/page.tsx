@@ -1,19 +1,25 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getCurrentList } from "@/lib/lists";
+import { SITE_NAME, SITE_OG_IMAGE, SITE_URL } from "@/lib/site";
 
-export const metadata = {
-  title: "Music Games — Guess the Song & Finish the Bar",
-  description:
-    "Free music games: name a song from a two-second clip, or finish the lyric. Play with any artist you rank.",
-  alternates: { canonical: "/games" },
+const title = `Music Games — Guess the Song & Finish the Bar | ${SITE_NAME}`;
+const description =
+  "Play two free music games. Name a song from a two-second clip or finish an Eminem lyric. Beat your high score and build a streak.";
+const url = `${SITE_URL}/games`;
+
+export const metadata: Metadata = {
+  title: { absolute: title },
+  description,
+  alternates: { canonical: url },
+  openGraph: { type: "website", siteName: SITE_NAME, url, title, description, images: [SITE_OG_IMAGE] },
+  twitter: { card: "summary_large_image", title, description, images: [SITE_OG_IMAGE] },
 };
 
 const GAMES_BASE = [
   {
     href: "/games/guess-the-song",
     title: "Guess the Song in 2 Seconds",
-    description:
-      "A 2-second clip of Eminem rapping. Pick the song from four similar choices. Streak bonuses, optional replay, 7-second answer timer.",
     icon: "♫",
     accent: "from-(--accent)/30 via-(--accent)/10 to-transparent",
   },
@@ -21,7 +27,7 @@ const GAMES_BASE = [
     href: "/games/finish-the-bar",
     title: "Finish the Bar",
     description:
-      "We show you the first half of a bar — type what comes next. Forgiving matching, optional hints (with score penalty).",
+      "Read the start of an Eminem lyric and type what comes next. You can take two hints per round, but each costs points.",
     icon: "✎",
     accent: "from-amber-500/30 via-amber-500/10 to-transparent",
   },
@@ -30,14 +36,12 @@ const GAMES_BASE = [
 export default async function GamesPage() {
   const list = await getCurrentList();
   const isEminem = list.kind === "artist" && list.curated;
-  const subject = list.kind === "all" ? "a song you've ranked" : `a ${list.label} song`;
+  const subject = list.kind === "all" ? "a song you’ve ranked" : `a song by ${list.label}`;
   const GAMES = GAMES_BASE.map((g) =>
     g.href === "/games/guess-the-song"
       ? {
           ...g,
-          description: isEminem
-            ? g.description
-            : `A 2-second clip of ${subject}. Pick the song from four choices. Streak bonuses, optional replay, 7-second answer timer.`,
+          description: `Hear two seconds of ${subject}. You have seven seconds to pick the right title from four choices. Keep your streak going for bonus points.`,
           locked: false,
         }
       : {
@@ -46,21 +50,21 @@ export default async function GamesPage() {
           locked: !isEminem,
           description: isEminem
             ? g.description
-            : "Eminem-only for now — switch to Eminem at the top to play.",
+            : "Switch to Eminem at the top to play this lyrics game.",
         },
   );
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <header className="flex flex-col gap-1">
         <div className="text-xs font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
-          games
+          {SITE_NAME} Arcade
         </div>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-          Song · Ranker Arcade
+          Music games
         </h1>
         <p className="text-sm text-(--muted)">
-          Playing with <span className="font-semibold text-foreground">{list.label}</span>{" "}
-          — switch artists at the top. High scores save per artist on this device.
+          Playing with <span className="font-semibold text-foreground">{list.label}</span>.
+          This device saves your high scores for each artist.
         </p>
       </header>
 
@@ -85,9 +89,9 @@ export default async function GamesPage() {
                 {g.icon}
               </div>
               <div className="flex-1">
-                <div className="text-lg font-bold tracking-tight sm:text-xl">
+                <h2 className="text-lg font-bold tracking-tight sm:text-xl">
                   {g.title}
-                </div>
+                </h2>
                 <div className="mt-1 text-sm text-(--muted)">
                   {g.description}
                 </div>
@@ -100,6 +104,12 @@ export default async function GamesPage() {
         ))}
       </div>
 
+      <p className="text-sm text-neutral-400">
+        Ready to make your own top 10?{" "}
+        <Link href="/artists" prefetch={false} className="font-semibold text-(--accent-soft) hover:underline">
+          Browse artists to rank their songs →
+        </Link>
+      </p>
     </div>
   );
 }

@@ -1,38 +1,25 @@
+import { and, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { cache } from "react";
+import { notFound, permanentRedirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { findArtistBySlug, getTopTracks, type CatalogTrack } from "@/lib/deezer";
+import { getArtistPreview } from "@/lib/deezer";
+import { getArtistDirectory, getPublicArtist } from "@/lib/popular";
 import { artistListKey } from "@/lib/lists";
-import { getPopularArtists } from "@/lib/popular";
 import { selectArtistForm } from "@/lib/ranking/actions";
-import { SITE_URL, slugify } from "@/lib/site";
-import { FriendsWhoRanked } from "../../_components/FriendsWhoRanked";
+import { SITE_NAME, SITE_OG_IMAGE, SITE_URL } from "@/lib/site";
 import { PickPending } from "../../_components/ArtistPicker";
+import { FriendsWhoRanked } from "../../_components/FriendsWhoRanked";
 
 // Public "Rank <artist> songs" page: what a search visitor lands on. One
 // tap starts the head-to-head ranking for that artist.
 
-type PageArtist = { artistId?: number; deezerId: number; name: string; picture: string | null };
-
-const resolveArtist = cache(async (slug: string): Promise<PageArtist | null> => {
-  // Artists people already rank here resolve without a Deezer search.
-  const known = await db
-    .select({
-      artistId: schema.artists.id,
-      deezerId: schema.artists.deezerArtistId,
-      name: schema.artists.name,
-      picture: schema.artists.pictureUrl,
-    })
-    .from(schema.artists)
-    .all()
-    .catch(() => []);
-  const local = known.find((a) => slugify(a.name) === slug);
-  if (local) return local;
-  const found = await findArtistBySlug(slug);
-  return found ? { deezerId: found.id, name: found.name, picture: found.picture } : null;
-});
+async function resolveArtist(slug: string) {
+  const artist = await getPublicArtist(slug);
+  if (!artist) notFound();
+  if (artist.slug !== slug) permanentRedirect(`/rank/${artist.slug}`);
+  return artist;
+}
 
 export async function generateMetadata({
   params,
@@ -41,27 +28,48 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const artist = await resolveArtist(slug);
-  if (!artist) return { title: "Artist not found", robots: { index: false } };
-  const title = `Rank ${artist.name} Songs — ${artist.name} Song Ranker`;
-  const description = `Rank every ${artist.name} song by choosing between two at a time. Build your personal ${artist.name} top 10, tier list and album ranking, then share it. Free, no sign-up to start.`;
+  const title = `Rank ${artist.name} Songs | ${SITE_NAME}`;
+  const description = `Compare ${artist.name} songs head to head, make a tier list and share your personal top 10. Start ranking for free without signing up.`;
   return {
     title: { absolute: title },
     description,
     alternates: { canonical: `/rank/${slug}` },
     openGraph: {
+      type: "website",
+      siteName: SITE_NAME,
       title,
       description,
       url: `/rank/${slug}`,
-      images: artist.picture ? [{ url: artist.picture }] : undefined,
+      images: artist.picture ? [{ url: artist.picture }] : [SITE_OG_IMAGE],
     },
     twitter: { card: "summary_large_image", title, description },
   };
 }
 
-function albumsOf(tracks: CatalogTrack[]): string[] {
-  const seen = new Set<string>();
-  for (const t of tracks) if (t.album) seen.add(t.album);
-  return [...seen];
+async function preview(artist: Awaited<ReturnType<typeof resolveArtist>>) {
+  try {
+    const tracks = await getArtistPreview(artist.deezerId);
+    if (tracks.length) return tracks.map((track) => ({ ...track, id: track.deezerId }));
+  } catch {
+    // A catalog outage should not remove previously imported songs from the page.
+  }
+  if (artist.artistId === null) return [];
+  return db
+    .select({
+      id: schema.songs.id,
+      title: schema.songs.title,
+      album: schema.songs.album,
+      artUrl: schema.songs.artUrl,
+    })
+    .from(schema.songs)
+    .where(and(
+      eq(schema.songs.catalogArtistId, artist.artistId),
+      eq(schema.songs.primaryArtist, artist.name),
+    ))
+    .orderBy(schema.songs.id)
+    .limit(25)
+    .all()
+    .catch(() => []);
 }
 
 export default async function RankArtistPage({
@@ -71,19 +79,21 @@ export default async function RankArtistPage({
 }) {
   const { slug } = await params;
   const artist = await resolveArtist(slug);
-  if (!artist) notFound();
 
-  const [tracks, others] = await Promise.all([
-    getTopTracks(artist.deezerId).catch(() => [] as CatalogTrack[]),
-    getPopularArtists(13),
+  const [top, { artists }] = await Promise.all([
+    preview(artist),
+    getArtistDirectory(),
   ]);
-  const top = tracks.filter((t) => t.primaryArtist === artist.name).slice(0, 25);
-  const albums = albumsOf(top).slice(0, 8);
+  // Link onward through the directory so artists beyond the home page can
+  // also be discovered by following ordinary links.
+  const position = artists.findIndex((a) => a.slug === slug);
+  const others = [...artists.slice(position + 1), ...artists.slice(0, Math.max(0, position))]
+    .slice(0, 12);
+  const albums = [...new Set(top.flatMap((track) => track.album ? [track.album] : []))].slice(0, 3);
 
-  const jsonLd = {
-    "@context": "https://schema.org",
+  const songs = {
     "@type": "ItemList",
-    name: `Most popular ${artist.name} songs`,
+    name: `${artist.name} songs to rank`,
     url: `${SITE_URL}/rank/${slug}`,
     numberOfItems: top.length,
     itemListElement: top.map((t, i) => ({
@@ -98,12 +108,27 @@ export default async function RankArtistPage({
     })),
   };
 
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: SITE_NAME, item: `${SITE_URL}/` },
+          { "@type": "ListItem", position: 2, name: "Artists", item: `${SITE_URL}/artists` },
+          { "@type": "ListItem", position: 3, name: artist.name, item: `${SITE_URL}/rank/${slug}` },
+        ],
+      },
+      ...(top.length ? [songs] : []),
+    ],
+  };
+
   const startButton = (label: string) => (
     <form action={selectArtistForm}>
       <input type="hidden" name="deezerArtistId" value={artist.deezerId} />
       <button
         type="submit"
-        className="rounded-xl bg-(--accent) px-6 py-3 text-base font-semibold text-white transition hover:bg-(--accent-soft) active:scale-[0.98]"
+        className="max-w-full rounded-xl bg-(--accent) px-6 py-3 text-base font-semibold text-white transition hover:bg-(--accent-soft) active:scale-[0.98]"
       >
         <PickPending>{label}</PickPending>
       </button>
@@ -117,6 +142,14 @@ export default async function RankArtistPage({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
 
+      <nav aria-label="Breadcrumb" className="flex flex-wrap gap-2 text-sm text-neutral-400">
+        <Link href="/" prefetch={false} className="hover:text-foreground">{SITE_NAME}</Link>
+        <span aria-hidden>/</span>
+        <Link href="/artists" prefetch={false} className="hover:text-foreground">Artists</Link>
+        <span aria-hidden>/</span>
+        <span aria-current="page" className="text-foreground">{artist.name}</span>
+      </nav>
+
       <header className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
         {artist.picture && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -126,19 +159,16 @@ export default async function RankArtistPage({
             className="h-32 w-32 shrink-0 rounded-full object-cover sm:h-40 sm:w-40"
           />
         )}
-        <div className="flex flex-col items-center gap-3 sm:items-start">
-          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
-            song ranker
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+        <div className="flex min-w-0 flex-col items-center gap-3 wrap-anywhere sm:items-start">
+          <h1 className="text-3xl font-bold tracking-tight text-balance sm:text-4xl">
             Rank {artist.name}&apos;s songs
           </h1>
-          <p className="max-w-md text-(--muted)">
-            Two {artist.name} songs at a time — pick the better one. A few minutes of
-            picks gives you a personal ranking of the whole catalog.
+          <p className="max-w-md text-pretty text-(--muted)">
+            {top.length > 1 && <>Would you put “{top[0].title}” above “{top[1].title}”? </>}
+            Choose between two songs at a time to build your own {artist.name} top 10.
           </p>
           {startButton(`Start ranking ${artist.name} →`)}
-          {artist.artistId != null && (
+          {artist.artistId !== null && (
             <FriendsWhoRanked list={artistListKey(artist.artistId)} label={artist.name} />
           )}
         </div>
@@ -147,24 +177,17 @@ export default async function RankArtistPage({
       {top.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className="text-xl font-bold tracking-tight">
-            {`The ${artist.name} songs you'll rank`}
+            {artist.name} songs to rank
           </h2>
           <p className="text-sm text-(--muted)">
-            You start with the most played songs
-            {albums.length > 1 && (
-              <>
-                {" "}
-                from albums like {albums.slice(0, 3).join(", ")}
-              </>
-            )}
-            , then work through the deep cuts. Each song appears once, under the album it
-            first came out on.
+            {albums.length > 1 && <>Explore songs from {new Intl.ListFormat("en").format(albums)}. </>}
+            Your picks decide the final order.
           </p>
-          <ol className="grid gap-1.5 sm:grid-cols-2">
+          <ol className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {top.map((t, i) => (
               <li
-                key={t.deezerId}
-                className="flex items-center gap-3 rounded-xl bg-(--surface) p-2.5"
+                key={t.id}
+                className="flex min-w-0 items-center gap-3 rounded-xl bg-(--surface) p-2.5"
               >
                 <span className="w-6 shrink-0 text-right font-mono text-sm text-(--muted)">
                   {i + 1}
@@ -196,37 +219,33 @@ export default async function RankArtistPage({
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-bold tracking-tight">How it works</h2>
         <p className="text-sm text-(--muted)">
-          Song Ranker never asks you to drag fifty songs into order. It shows two songs,
-          you pick one, and it uses each answer to place a song exactly where it belongs
-          in your list. You can call a tie, swap out a song you don&apos;t know, or play a
-          30-second preview before deciding. Start without an account; sign in when you
-          want to save your {artist.name} ranking, see your tier list and share your top
-          10.
+          Pick a winner or call a tie. You can preview a song or swap it for another
+          if you don’t know it. Start without an account, then sign in to save your
+          {" "}{artist.name} ranking, see your tier list and share your top 10 with friends.
         </p>
       </section>
 
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-bold tracking-tight">Rank another artist</h2>
         <ul className="flex flex-wrap gap-2 text-sm">
-          {others
-            .filter((o) => o.slug !== slug)
-            .slice(0, 12)
-            .map((o) => (
-              <li key={o.slug}>
-                <Link
-                  href={`/rank/${o.slug}`}
-                  className="block rounded-full border border-(--border) px-3 py-1.5 text-(--muted) hover:border-(--accent-soft) hover:text-foreground"
-                >
-                  Rank {o.name} songs
-                </Link>
-              </li>
-            ))}
+          {others.map((o) => (
+            <li key={o.slug}>
+              <Link
+                href={`/rank/${o.slug}`}
+                prefetch={false}
+                className="block rounded-full border border-(--border) px-3 py-1.5 text-(--muted) hover:border-(--accent-soft) hover:text-foreground"
+              >
+                Rank {o.name} songs
+              </Link>
+            </li>
+          ))}
           <li>
             <Link
-              href="/"
+              href="/artists"
+              prefetch={false}
               className="block rounded-full border border-(--border) px-3 py-1.5 text-(--accent-soft) hover:border-(--accent-soft)"
             >
-              Search any artist →
+              Browse artists A–Z →
             </Link>
           </li>
         </ul>

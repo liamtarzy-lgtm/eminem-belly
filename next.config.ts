@@ -1,6 +1,21 @@
 import type { NextConfig } from "next";
+import { SITE_URL } from "./src/lib/site";
 
 const nextConfig: NextConfig = {
+  async headers() {
+    // Personal list previews still need to be fetched by messaging apps.
+    return [{ source: "/api/og/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }];
+  },
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "www\\.songranker\\.com" }],
+        destination: `${SITE_URL}/:path*`,
+        permanent: true,
+      },
+    ];
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "coverartarchive.org" },

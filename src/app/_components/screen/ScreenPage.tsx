@@ -1,14 +1,75 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { SITE_NAME } from "@/lib/site";
 import { getViewer } from "@/lib/session";
 import { screenSharePath } from "@/lib/friends/screen-share";
 import { initialPicks } from "@/lib/screen/catalog";
 import { getScreenRanking } from "@/lib/screen/data";
 import { screenGenre, screenListView, type ScreenKind } from "@/lib/screen/types";
 import { FriendsWhoRanked } from "../FriendsWhoRanked";
+import { MIN_TIER_ITEMS } from "../TierGrid";
 import { ScreenRanker } from "./ScreenRanker";
 
 export type ScreenPageProps = {
   searchParams: Promise<{ genre?: string; view?: string }>;
 };
+
+export async function screenMetadata(
+  kind: ScreenKind,
+  searchParams: ScreenPageProps["searchParams"],
+): Promise<Metadata> {
+  const { view, genre } = await searchParams;
+  const movies = kind === "movies";
+  const title = `${movies ? "Movie" : "TV Show"} Ranker & Tier List Maker | ${SITE_NAME}`;
+  const description = movies
+    ? "Rank movies head to head for free. Watch trailers, pick a winner or call a tie, then filter your list by genre and share your movie tiers with friends."
+    : "Rank TV shows head to head, from entire series to individual seasons of select anthologies. Build a TV show tier list for free and share it with friends.";
+  const url = `/${kind}`;
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: url },
+    openGraph: { type: "website", siteName: SITE_NAME, title, description, url },
+    twitter: { card: "summary_large_image", title, description },
+    // Keep the public picker discoverable. Personal lists and filters have no separate search pages.
+    ...((view !== undefined || genre !== undefined) && { robots: { index: false, follow: true } }),
+  };
+}
+
+function RankingGuide({ kind }: { kind: ScreenKind }) {
+  const movies = kind === "movies";
+  return (
+    <details className="mt-1 max-w-2xl text-sm leading-relaxed text-neutral-400">
+      <summary className="w-fit cursor-pointer py-1 font-medium text-neutral-300 hover:text-foreground">
+        {movies ? "How to make a movie tier list" : "How to rank TV shows and seasons"}
+      </summary>
+      <div className="mt-1 space-y-2 rounded-xl border border-(--border) bg-(--surface) p-4">
+        {movies ? (
+          <p>
+            Would you rather rewatch <i>Alien</i> or <i>Aliens</i>? Search for each movie, then pick
+            a winner or call a tie. Filter by genre to see how your sci-fi picks stack up within
+            your full movie ranking.
+          </p>
+        ) : (
+          <p>
+            Start with two favorites like <i>Breaking Bad</i> and <i>Better Call Saul</i>. Pick a
+            winner or call a tie. For anthologies like <i>Fargo</i>, look for <strong>Seasons</strong>{" "}
+            to rank the entire series or compare individual seasons.
+          </p>
+        )}
+        <p>
+          Once you’ve ranked {MIN_TIER_ITEMS} titles, open <strong>View list</strong> and
+          select <strong>Tiers</strong> to see them grouped by rank. Sign in to share your list.
+        </p>
+        <nav aria-label="More rankings" className="flex flex-wrap gap-x-4 gap-y-1 font-medium text-(--accent-soft) [&_a:hover]:underline">
+          <Link href={movies ? "/shows" : "/movies"}>{movies ? "Rank TV shows" : "Rank movies"}</Link>
+          <Link href="/">Rank songs</Link>
+          <Link href="/artists">Browse artists</Link>
+        </nav>
+      </div>
+    </details>
+  );
+}
 
 export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kind: ScreenKind }) {
   const [viewer, params] = await Promise.all([getViewer(), searchParams]);
@@ -30,6 +91,7 @@ export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kin
       ranking={ranking}
       picks={picks}
     >
+      {!accountId && !view && !genre && ranking.length === 0 && <RankingGuide kind={kind} />}
       <FriendsWhoRanked list={kind} label={kind === "shows" ? "TV shows" : "movies"} />
     </ScreenRanker>
   );

@@ -1,15 +1,24 @@
+import type { Metadata } from "next";
 import { GameLayout } from "@/app/_components/games/GameLayout";
 import { GuessTheSong } from "@/app/_components/games/GuessTheSong";
 import { getGameDataFor } from "@/lib/games/live";
 import { getCurrentList } from "@/lib/lists";
 import { getViewer } from "@/lib/session";
+import { SITE_NAME, SITE_OG_IMAGE, SITE_URL } from "@/lib/site";
 
-export const metadata = {
-  title: "Guess the Song in 2 Seconds",
-  description:
-    "Hear a two-second clip and name the song. A free music guessing game for any artist, with streak bonuses.",
-  alternates: { canonical: "/games/guess-the-song" },
+const title = `Guess the Song in 2 Seconds | ${SITE_NAME}`;
+const description =
+  "Can you name a song from a two-second clip? Choose from four titles in seven seconds. Quick answers and long streaks earn extra points.";
+const url = `${SITE_URL}/games/guess-the-song`;
+
+export const metadata: Metadata = {
+  title: { absolute: title },
+  description,
+  alternates: { canonical: url },
+  openGraph: { type: "website", siteName: SITE_NAME, url, title, description, images: [SITE_OG_IMAGE] },
+  twitter: { card: "summary_large_image", title, description, images: [SITE_OG_IMAGE] },
 };
+
 export const dynamic = "force-dynamic";
 
 export default async function GuessTheSongPage() {
@@ -19,6 +28,12 @@ export default async function GuessTheSongPage() {
 
   return (
     <GameLayout title={`Guess the Song · ${list.label}`}>
+      {pool.length === 0 && (
+        <header>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Guess the Song in 2 Seconds</h1>
+          <p className="mt-1 text-sm text-neutral-400">{description}</p>
+        </header>
+      )}
       {/* key: remount when the list changes so state + high scores reset */}
       <GuessTheSong
         key={list.key}

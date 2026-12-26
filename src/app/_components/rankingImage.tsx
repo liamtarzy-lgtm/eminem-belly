@@ -19,7 +19,7 @@ export function rankingImage(tagline: string, item: string) {
         }}
       >
         <div style={{ display: "flex", fontSize: 120, fontWeight: 900, letterSpacing: -4 }}>
-          Song<span style={{ color: "#d70000", margin: "0 24px" }}>·</span>Ranker
+          Song<span style={{ color: "#ff5959" }}>Ranker</span>
         </div>
         <div style={{ display: "flex", marginTop: 24, fontSize: 44, color: "#8c8c8c" }}>
           {tagline}

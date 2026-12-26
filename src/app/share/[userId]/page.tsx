@@ -5,14 +5,15 @@ import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
 import { getEminemListKey, getSharedMusicList, type ListInfo } from "@/lib/lists";
 import { rankToScore, formatScore, scoreClasses } from "@/lib/score";
+import { SITE_NAME } from "@/lib/site";
 import { parseRequestRef } from "@/lib/friends/invitation";
 import { getViewerRanks } from "@/lib/friends/comparison";
 import { getViewer } from "@/lib/session";
 import { openMusicPath, rankingPath } from "@/lib/friends/links";
 import { SongImage } from "../../_components/SongImage";
 import { SharedSongRank, SharedSongControls } from "./SharedSongRank";
-import { PlaylistButton } from "../../_components/PlaylistButton";
 import { FriendRequest } from "./FriendRequest";
+import { PlaylistButton } from "../../_components/PlaylistButton";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,9 @@ export async function generateMetadata({
     .get();
   const who = user?.name ?? "Someone";
   const q = listQuery(list, eminemKey);
-  const ogImage = `/api/og/${userId}${q ? `?${q}` : ""}`;
+  const sharePath = `${encodeURIComponent(userId)}${q ? `?${q}` : ""}`;
+  const url = `/share/${sharePath}`;
+  const ogImage = `/api/og/${sharePath}`;
   const title = topTitle(who, list);
   const description =
     list.kind === "all"
@@ -65,8 +68,11 @@ export async function generateMetadata({
   return {
     title,
     description,
-    ...(sp.request && { robots: { index: false, follow: false } }),
+    robots: { index: false, follow: false },
+    alternates: { canonical: url },
     openGraph: {
+      url,
+      siteName: SITE_NAME,
       title,
       description,
       images: [{ url: ogImage, width: 1200, height: 630 }],
@@ -129,7 +135,7 @@ export default async function SharePage({
     <div className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
       <header className="mb-6 text-center">
         <div className="text-xs font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
-          Song · Ranker
+          {SITE_NAME}
         </div>
         <h1 className="mt-2 text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl">
           {user.name ?? "Someone"}&apos;s{" "}
@@ -201,7 +207,7 @@ export default async function SharePage({
       <footer className="mt-10 text-center text-xs text-(--muted)">
         Made with{" "}
         <Link href="/" className="text-(--accent-soft) hover:underline">
-          Song · Ranker
+          {SITE_NAME}
         </Link>{" "}
         — rank your favorite artists yourself.
       </footer>

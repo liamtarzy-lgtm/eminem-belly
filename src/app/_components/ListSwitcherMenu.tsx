@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   searchArtistsAction,
@@ -132,6 +133,16 @@ export function ListSwitcherMenu({
               autoFocus
               className="w-full rounded-lg border border-(--border) bg-(--background) px-3 py-2 text-sm outline-none focus:border-(--accent) placeholder:text-(--muted)"
             />
+            {!query.trim() && (
+              <Link
+                href="/artists"
+                prefetch={false}
+                onClick={() => setOpen(false)}
+                className="block px-2 pt-3 pb-1 text-sm font-medium text-(--accent-soft) hover:underline"
+              >
+                Browse artists A–Z →
+              </Link>
+            )}
             {query.trim() && (
               <div className="mt-1 max-h-64 overflow-auto">
                 {searching && hits.length === 0 && (

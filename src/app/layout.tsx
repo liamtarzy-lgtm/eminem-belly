@@ -8,7 +8,7 @@ import { NowPlaying } from "./_components/NowPlaying";
 import { ListSwitcher } from "./_components/ListSwitcher";
 import { hasIncomingRequests } from "@/lib/friends/requests";
 import { getViewer } from "@/lib/session";
-import { SITE_NAME, SITE_URL } from "@/lib/site";
+import { SITE_NAME, SITE_OG_IMAGE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -21,9 +21,10 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const title = "Song Ranker — Rank Any Artist's Songs, Head to Head";
+const title = `${SITE_NAME} | Rank Songs, Movies & TV Shows Head to Head`;
 const description =
-  "Pick an artist, choose between two songs at a time, and get your definitive ranking of their whole catalog. Free song ranker with tier lists, shareable top 10s and music games.";
+  "Rank your favorite songs, movies and TV shows two at a time. Make a tier list, share your top 10 and compare picks with friends. Start free without an account.";
+const bingVerification = process.env.BING_SITE_VERIFICATION?.trim();
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -31,16 +32,10 @@ export const metadata: Metadata = {
   description,
   applicationName: SITE_NAME,
   referrer: "strict-origin",
-  keywords: [
-    "song ranker",
-    "rank songs",
-    "music ranker",
-    "song ranking",
-    "album ranker",
-    "song tier list",
-    "rank artist songs",
-  ],
-  // Fully public: every search engine may index and follow.
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION?.trim() || undefined,
+    other: bingVerification ? { "msvalidate.01": bingVerification } : undefined,
+  },
   robots: {
     index: true,
     follow: true,
@@ -55,11 +50,11 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
-    title,
-    description,
-    url: "/",
+    // Next.js resolves "./" against the current page path.
+    url: "./",
+    images: [SITE_OG_IMAGE],
   },
-  twitter: { card: "summary_large_image", title, description },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport = {
@@ -90,7 +85,7 @@ export default function RootLayout({
               href="/"
               className="font-bold tracking-tight text-base sm:text-lg shrink-0"
             >
-              Song<span className="text-(--accent)"> · </span>Ranker
+              Song<span className="text-(--accent-soft)">Ranker</span>
             </Link>
             <MainNavigation />
             <HeaderUser />
