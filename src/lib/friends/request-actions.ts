@@ -18,6 +18,7 @@ export async function searchPeopleAction(accountId: string, query: string) {
 function refreshRequests() {
   revalidatePath("/friends");
   revalidatePath("/share/[userId]", "layout");
+  revalidatePath("/p/[token]", "page");
 }
 
 export async function sendFriendRequestAction(accountId: string, target: RequestTarget) {

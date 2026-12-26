@@ -1,0 +1,50 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { getViewerScreenRanking } from "@/lib/friends/comparison";
+import { profileIdentity } from "@/lib/friends/requests";
+import { getScreenRanking } from "@/lib/screen/data";
+import type { ScreenKind } from "@/lib/screen/types";
+import type { Viewer } from "@/lib/session";
+import { SharedTitleList } from "../_components/screen/SharedTitleList";
+
+// The route checks friendship or a live profile share before rendering.
+export async function ProfileScreenList({ userId, viewer, kind, tiers, back }: {
+  userId: string;
+  viewer: Viewer | null;
+  kind: ScreenKind;
+  tiers: boolean;
+  back: string;
+}) {
+  const [user, items, ranking] = await Promise.all([
+    db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)).get(),
+    getScreenRanking(userId, kind),
+    getViewerScreenRanking(viewer, userId, kind),
+  ]);
+  if (!user) notFound();
+  const { name } = profileIdentity(user.name, null);
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6">
+      <Link href={back} prefetch={false} className="w-fit text-sm font-medium text-(--accent-soft) hover:underline">
+        ← Back to profile
+      </Link>
+      <h1 className="text-3xl font-bold tracking-tight wrap-anywhere">
+        {name}’s {kind === "shows" ? "TV shows" : "movies"}
+      </h1>
+      {items.length ? (
+        <SharedTitleList
+          items={items}
+          kind={kind}
+          ranking={ranking}
+          accountId={viewer && !viewer.isGuest ? viewer.userId : null}
+          listHref={`${back}/${kind}`}
+          tiers={tiers}
+        />
+      ) : (
+        <p>No rankings yet.</p>
+      )}
+    </div>
+  );
+}

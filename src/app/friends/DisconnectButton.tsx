@@ -46,7 +46,7 @@ export function DisconnectButton({
         aria-label={friend ? `Remove ${label} from Friends` : `Cancel invite ending in ${label}`}
         className="py-2 font-medium text-neutral-400 hover:text-(--accent-soft) disabled:opacity-60"
       >
-        {pending ? "Updating…" : friend ? "Remove" : "Cancel invite"}
+        {pending ? "Updating…" : friend ? "Remove friend" : "Cancel invite"}
       </button>
       {error && (
         <p role="alert" className="text-(--accent-soft)">

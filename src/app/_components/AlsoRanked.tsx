@@ -33,9 +33,7 @@ export function AlsoRanked({ friends, label }: { friends: RankedFriend[]; label:
         }
         className="group flex min-h-8 min-w-0 items-center gap-1.5 rounded hover:text-foreground"
       >
-        <div className="shrink-0 text-xs [&>*]:size-6">
-          <FriendAvatar image={first.image} name={name} />
-        </div>
+        <FriendAvatar image={first.image} name={name} size={24} />
         <span className="truncate font-semibold text-neutral-200 underline decoration-neutral-600 underline-offset-2 group-hover:decoration-current">
           {name}
         </span>

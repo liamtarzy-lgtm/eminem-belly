@@ -17,10 +17,14 @@ export default async function SignInPage({
   const path = from?.split("?")[0];
   let message =
     "Sign in to save your ranking and see your full list. Anything you’ve ranked so far comes with you.";
-  if (from?.startsWith("/share/")) {
+  if (path?.startsWith("/p/")) {
+    message = "Sign in to compare your rankings and send a friend request.";
+  } else if (from?.startsWith("/share/")) {
     message = "Sign in to return to the shared ranking. You can decide whether to connect there.";
   } else if (path === "/friends") {
     message = "Sign in to find people by name, manage friend requests and compare rankings.";
+  } else if (path?.startsWith("/friends/")) {
+    message = "Sign in to see profiles and compare rankings with your friends.";
   } else if (path === "/shows" || path === "/movies") {
     const category = path === "/shows" ? "TV show" : "movie";
     message = `Sign in to save your ${category} ranking and pick up where you left off on any device.`;

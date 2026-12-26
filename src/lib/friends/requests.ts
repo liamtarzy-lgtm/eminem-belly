@@ -2,6 +2,7 @@ import "server-only";
 import { decode, encode } from "next-auth/jwt";
 import { and, asc, desc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { profilePhotos } from "./profile-settings";
 
 const { users, friendships, friendRequests: requests } = schema;
 
@@ -28,7 +29,7 @@ function searchKey(viewerId: string) {
   return { secret, salt: `songranker:people:v1:${viewerId}` };
 }
 
-function profile(name: string | null, image: string | null): Profile {
+export function profileIdentity(name: string | null, image: string | null): Profile {
   return {
     name: name?.trim() && !name.includes("@") ? name.trim() : "SongRanker user",
     image: image && /^https:\/\/lh3\.googleusercontent\.com\/[\w./=-]+$/.test(image) ? image : null,
@@ -92,8 +93,10 @@ export async function searchPeople(viewerId: string, query: string): Promise<Per
     .orderBy(asc(match), asc(sql`${users.name} COLLATE NOCASE`), asc(users.id))
     .limit(12);
 
+  const photos = await profilePhotos(rows.filter((row) => row.status === "friends").map((row) => row.id));
   return Promise.all(rows.map(async ({ id, name, image, status, requestId }) => ({
-    ...profile(name, image),
+    ...profileIdentity(name, image),
+    ...(photos.has(id) && { image: photos.get(id)! }),
     status,
     requestId,
     friendId: status === "friends" ? id : null,
@@ -113,7 +116,7 @@ export async function getFriendRequests(viewerId: string) {
     .orderBy(desc(requests.createdAt), desc(sql`${requests}.rowid`));
   for (const { id, sender, name, image } of rows) {
     const list = sender === viewerId ? outgoing : incoming;
-    list.push({ id, ...profile(name, image) });
+    list.push({ id, ...profileIdentity(name, image) });
   }
   return { incoming, outgoing };
 }

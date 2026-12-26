@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { profilePath } from "@/lib/friends/links";
 import { searchPeopleAction } from "@/lib/friends/request-actions";
 import type { PersonResult } from "@/lib/friends/requests";
 import { SocialIcon } from "../_components/SocialIcon";
@@ -58,7 +60,7 @@ export function PeopleSearch({
         </p>
       ) : (
         // Key each search so a late response can never replace the current results.
-        <Results key={query} accountId={accountId} query={query} clear={() => setValue("")} />
+        <Results key={query} accountId={accountId} query={query} />
       )}
     </>
   );
@@ -67,11 +69,9 @@ export function PeopleSearch({
 function Results({
   accountId,
   query,
-  clear,
 }: {
   accountId: string;
   query: string;
-  clear: () => void;
 }) {
   const [results, setResults] = useState<PersonResult[] | "error" | "signed-out">();
   const search = useCallback(async () => {
@@ -129,14 +129,14 @@ function Results({
         {results.map((person) => (
           <PersonRow key={person.token} person={person}>
             {person.friendId ? (
-              <a
-                href={`#friend-${person.friendId}`}
-                onClick={clear}
-                aria-label={`View rankings for ${person.name}`}
+              <Link
+                href={profilePath(person.friendId)}
+                prefetch={false}
+                aria-label={`View profile for ${person.name}`}
                 className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-(--accent-soft) hover:underline"
               >
-                View rankings <SocialIcon name="arrow" size={16} />
-              </a>
+                View profile <SocialIcon name="arrow" size={16} />
+              </Link>
             ) : (
               <RequestButtons
                 accountId={accountId}

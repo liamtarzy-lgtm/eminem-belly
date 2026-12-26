@@ -18,7 +18,7 @@ export function rankingNavigation(
   const ownScreen = isScreenKind(page);
   const kind = ownScreen
     ? page
-    : pathname.match(/^\/friends\/[^/]+\/([^/]+)$/)?.[1] ??
+    : pathname.match(/^\/(?:friends|p)\/[^/]+\/([^/]+)$/)?.[1] ??
       pathname.match(/^\/share\/[^/]+\/([^/]+)\/[^/]+$/)?.[1];
   const screen = isScreenKind(kind);
   const filter = ownScreen ? screenGenre(genre) : null;

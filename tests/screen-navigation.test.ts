@@ -18,7 +18,7 @@ test("artist, all-song and legacy shares select the same list when leaving a fri
 
 test("shared and friend rankings link to the viewer’s own category across all genres", () => {
   for (const kind of ["movies", "shows"]) {
-    for (const path of [`/friends/owner/${kind}`, `/share/owner/${kind}/signature`]) {
+    for (const path of [`/friends/owner/${kind}`, `/share/owner/${kind}/signature`, `/p/token/${kind}`]) {
       assert.deepEqual(rankingNavigation(path, "Drama", "tiers"), {
         ranking: `/${kind}`,
         list: `/${kind}?view=list`,

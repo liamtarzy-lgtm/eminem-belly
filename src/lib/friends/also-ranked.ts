@@ -3,7 +3,8 @@ import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ListKey } from "@/lib/lists";
 import { isScreenKind, type ScreenKind } from "@/lib/screen/types";
-import { rankingPath } from "./links";
+import { profileListPath } from "./links";
+import { profilePhotos } from "./profile-settings";
 
 export type RankedFriend = {
   id: string;
@@ -45,10 +46,12 @@ export async function getFriendsWhoRanked(
     .where(and(inArray(users.id, friends), sql`${users.id} NOT GLOB 'guest_*'`, exists(placed)))
     .orderBy(sql`${name} COLLATE NOCASE NULLS LAST`, users.id);
 
+  const photos = await profilePhotos(rows.map((row) => row.id));
   return rows.map(({ id, name, image }) => ({
     id,
     name,
-    image: image && /^https:\/\/lh3\.googleusercontent\.com\/[\w./=-]+$/.test(image) ? image : null,
-    href: screen ? `/friends/${encodeURIComponent(id)}/${list}` : rankingPath(id, list),
+    image: photos.has(id) ? photos.get(id)! :
+      image && /^https:\/\/lh3\.googleusercontent\.com\/[\w./=-]+$/.test(image) ? image : null,
+    href: profileListPath(id, list),
   }));
 }

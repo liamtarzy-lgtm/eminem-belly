@@ -1,0 +1,163 @@
+import "server-only";
+import { and, asc, count, countDistinct, desc, eq, inArray, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { parseListKey, type ListKey } from "@/lib/lists";
+import type { ScreenKind } from "@/lib/screen/types";
+import { areFriends, getFriends } from "./data";
+import { getProfileMatches } from "./profile-matches";
+import { profilePhotos, readProfileSettings, sharedProfileOwner } from "./profile-settings";
+import { profileIdentity } from "./requests";
+
+const { users, artists, rankings, songs, screenTitles, screenRankings } = schema;
+
+export type ProfileList = {
+  key: ListKey | ScreenKind;
+  label: string;
+  count: number;
+  pictureUrl: string | null;
+  first: string;
+};
+
+async function artistCounts(userId: string) {
+  const rows = await db
+    .select({ key: rankings.listKey, count: count() })
+    .from(rankings)
+    .innerJoin(artists, eq(artists.id, sql`substr(${rankings.listKey}, 3)`))
+    .where(eq(rankings.userId, userId))
+    .groupBy(rankings.listKey)
+    .orderBy(desc(count()), rankings.listKey);
+  return new Map(rows.map((row) => [row.key, row.count]));
+}
+
+export async function getFriendSummaries(viewerId: string) {
+  if (!viewerId || viewerId.startsWith("guest_")) return [];
+  const friends = (await getFriends(viewerId)).filter(({ id }) => !id.startsWith("guest_"));
+  if (!friends.length) return [];
+  const ids = friends.map((friend) => friend.id);
+  const [mine, photos, screenCounts] = await Promise.all([
+    artistCounts(viewerId),
+    profilePhotos(ids),
+    db.select({ id: screenRankings.userId, count: countDistinct(screenRankings.kind) })
+      .from(screenRankings)
+      .where(inArray(screenRankings.userId, ids))
+      .groupBy(screenRankings.userId),
+  ]);
+  const screens = new Map(screenCounts.map(({ id, count }) => [id, count]));
+  return friends.map(({ id, name, image, lists }) => ({
+    id,
+    ...profileIdentity(name, image),
+    ...(photos.has(id) && { image: photos.get(id)! }),
+    listCount: lists.length + (screens.get(id) ?? 0),
+    commonArtists: lists.filter((list) => mine.has(list.key)).length,
+  }));
+}
+
+// Read one cover and first pick per list, even for very large catalogs.
+async function musicLists(ownerId: string) {
+  const lists = db.select({
+    key: rankings.listKey,
+    total: count().as("total"),
+    first: sql<number>`min(${rankings.position})`.as("first_position"),
+  }).from(rankings).where(eq(rankings.userId, ownerId)).groupBy(rankings.listKey).as("lists");
+  const rows = await db.select({
+    key: lists.key, count: lists.total, label: artists.name, pictureUrl: artists.pictureUrl,
+    title: songs.title, primaryArtist: songs.primaryArtist, art: songs.artUrl,
+  })
+    .from(lists)
+    .innerJoin(rankings, and(
+      eq(rankings.userId, ownerId), eq(rankings.listKey, lists.key), eq(rankings.position, lists.first),
+    ))
+    .innerJoin(songs, eq(songs.id, rankings.songId))
+    .leftJoin(artists, eq(artists.id, sql`substr(${lists.key}, 3)`))
+    .orderBy(desc(lists.total), asc(sql`${artists.name} collate nocase`), lists.key);
+
+  const music: ProfileList[] = [];
+  for (const row of rows) {
+    const key = parseListKey(row.key);
+    if (key === "all") {
+      music.push({ key, label: "All songs", count: row.count, pictureUrl: row.art,
+        first: `${row.title} · ${row.primaryArtist}` });
+    } else if (key && row.label) {
+      music.push({ key, label: row.label, count: row.count, pictureUrl: row.pictureUrl, first: row.title });
+    }
+  }
+  return music;
+}
+
+async function screenLists(ownerId: string): Promise<ProfileList[]> {
+  const rows = await db.select({
+    key: screenRankings.kind,
+    count: count(),
+    first: sql<string>`max(${screenTitles.title})`,
+    pictureUrl: sql<string | null>`max(${screenTitles.poster})`,
+  })
+    .from(screenRankings)
+    .leftJoin(screenTitles, and(
+      eq(screenTitles.kind, screenRankings.kind), eq(screenTitles.id, screenRankings.titleId),
+      eq(screenRankings.position, 1),
+    ))
+    .where(eq(screenRankings.userId, ownerId))
+    .groupBy(screenRankings.kind)
+    .orderBy(screenRankings.kind);
+  return rows.map((row) => ({ ...row, label: row.key === "movies" ? "Movies" : "TV shows" }));
+}
+
+// Only the server session supplies viewerId. A public ranking URL or a pending
+// invitation grants no access to the rest of the person's rankings.
+export async function getRankingProfile(viewerId: string, ownerId: string) {
+  if ([viewerId, ownerId].some((id) => !id || id.startsWith("guest_"))) return null;
+  const own = viewerId === ownerId;
+  if (!own && !(await areFriends(viewerId, ownerId))) return null;
+  return loadProfile(viewerId, ownerId);
+}
+
+export async function getSharedProfile(token: string, viewerId: string | null) {
+  const ownerId = await sharedProfileOwner(token);
+  if (!ownerId) return null;
+  return loadProfile(viewerId?.startsWith("guest_") ? null : viewerId, ownerId);
+}
+
+async function loadProfile(viewerId: string | null, ownerId: string) {
+  const own = viewerId === ownerId;
+  const compare = viewerId && !own ? viewerId : null;
+
+  const [person, settings, music, screens, totals, mine, matches] = await Promise.all([
+    db.select({ name: users.name, image: users.image }).from(users).where(eq(users.id, ownerId)).get(),
+    readProfileSettings(ownerId, own),
+    musicLists(ownerId),
+    screenLists(ownerId),
+    db.select({ songs: countDistinct(rankings.songId) }).from(rankings).where(eq(rankings.userId, ownerId)).get(),
+    compare ? artistCounts(compare) : null,
+    compare ? getProfileMatches(compare, ownerId) : null,
+  ]);
+  if (!person) return null;
+
+  const artists = music.filter((list) => list.key !== "all");
+  const general = [...music.filter((list) => list.key === "all"), ...screens];
+  const common = artists.filter((list) => mine?.has(list.key));
+  const [top, second] = artists;
+  const [myTop, mySecond] = mine?.entries() ?? [];
+  // Equal counts don't establish a single most-ranked artist.
+  const sameTop = top && myTop && top.key === myTop[0] && top.count !== second?.count
+    && myTop[1] !== mySecond?.[1] ? top : null;
+  const { name, image: googleImage } = profileIdentity(person.name, person.image);
+  const avatar = settings?.avatar ?? (googleImage ? "google" : "initials");
+  return {
+    id: ownerId,
+    name,
+    image: avatar === "google" ? googleImage : settings?.photo ?? null,
+    bio: settings?.bio ?? "",
+    editor: own ? { googleImage, avatar, shareToken: settings?.shareToken ?? null } : null,
+    own,
+    counts: {
+      songs: totals?.songs ?? 0,
+      movies: screens.find((list) => list.key === "movies")?.count ?? 0,
+      shows: screens.find((list) => list.key === "shows")?.count ?? 0,
+    },
+    artists,
+    general,
+    overlap: matches && { ...matches, common, sameTop },
+  };
+}
+
+export type RankingProfile = NonNullable<Awaited<ReturnType<typeof getRankingProfile>>>;

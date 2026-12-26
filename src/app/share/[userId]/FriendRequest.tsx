@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getInviteStatus } from "@/lib/friends/data";
 import { readInvite } from "@/lib/friends/invitation";
+import { profilePath } from "@/lib/friends/links";
 import { getRequestState } from "@/lib/friends/requests";
 import { getViewer } from "@/lib/session";
 import { SignInButton } from "../../_components/SignInButton";
@@ -64,8 +65,8 @@ export async function FriendRequest({
         <span className="inline-flex items-center gap-1.5 font-medium">
           <SocialIcon name="check" size={16} /> You’re friends
         </span>
-        <Link href="/friends" className="font-medium text-(--accent-soft) hover:underline">
-          View friends →
+        <Link href={profilePath(senderId)} prefetch={false} className="font-medium text-(--accent-soft) hover:underline">
+          View profile →
         </Link>
       </div>
     );

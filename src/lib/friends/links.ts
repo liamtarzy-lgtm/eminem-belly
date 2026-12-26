@@ -1,3 +1,22 @@
+import type { ListKey } from "@/lib/lists";
+import { isScreenKind, screenPath, type ScreenKind } from "@/lib/screen/types";
+
+export function profilePath(userId: string) {
+  return `/friends/${encodeURIComponent(userId)}`;
+}
+
+export function sharedProfilePath(token: string) {
+  return `/p/${encodeURIComponent(token)}`;
+}
+
+export function profileListPath(userId: string, key: ListKey | ScreenKind, own = false, token?: string) {
+  if (isScreenKind(key)) {
+    if (own) return screenPath(key, null, "list");
+    return `${token ? sharedProfilePath(token) : profilePath(userId)}/${key}`;
+  }
+  return own ? openMusicPath(key) : rankingPath(userId, key);
+}
+
 export function rankingPath(userId: string, listKey?: string) {
   const query = listKey ? `?list=${encodeURIComponent(listKey)}` : "";
   return `/share/${encodeURIComponent(userId)}${query}`;

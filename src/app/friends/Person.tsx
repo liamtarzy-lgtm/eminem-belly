@@ -2,16 +2,17 @@ import Image from "next/image";
 
 type Profile = { name: string; image: string | null };
 
-export function FriendAvatar({ name, image }: Profile) {
+export function FriendAvatar({ name, image, size = 40 }: Profile & { size?: number }) {
   return image ? (
-    <Image src={image} alt="" className="shrink-0 rounded-full" width={40} height={40} unoptimized />
+    <Image src={image} alt="" className="aspect-square shrink-0 rounded-full object-cover" width={size} height={size} unoptimized referrerPolicy="no-referrer" />
   ) : (
-    <div
+    <span
       aria-hidden
-      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-(--surface-2) font-semibold"
+      style={{ width: size, height: size, fontSize: size * 0.4 }}
+      className="flex shrink-0 items-center justify-center rounded-full bg-(--surface-2) font-semibold"
     >
       {name.slice(0, 1).toUpperCase()}
-    </div>
+    </span>
   );
 }
 

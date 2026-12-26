@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh, revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/session";
 import { sameAccount } from "./account";
 import { acceptInvite, createInvite, inviteListKey, openInvite, removeFriend, revokeInvite } from "./data";
@@ -52,8 +53,8 @@ export async function removeFriendAction(accountId: string, friendId: string) {
   const viewerId = await sameAccount(accountId);
   if (!viewerId || typeof friendId !== "string") return false;
   await removeFriend(viewerId, friendId);
-  revalidatePath("/friends");
-  return true;
+  revalidatePath("/friends", "layout");
+  redirect("/friends");
 }
 
 export async function revokeInviteAction(accountId: string, inviteId: string) {

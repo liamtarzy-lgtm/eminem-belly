@@ -46,6 +46,15 @@ export const accounts = sqliteTable(
 
 // ─── App tables ────────────────────────────────────────────────────────
 
+// Opt-in profile fields stay separate from the Google sign-in identity.
+export const userProfiles = sqliteTable("user_profiles", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  bio: text("bio").notNull().default(""),
+  avatar: text("avatar").notNull().default("google"),
+  photo: text("photo"),
+  shareToken: text("share_token").unique(),
+});
+
 export const friendInvites = sqliteTable(
   "friend_invites",
   {
