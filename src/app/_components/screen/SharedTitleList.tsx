@@ -4,19 +4,25 @@ import Link from "next/link";
 import { useState } from "react";
 import { withScreenRanks } from "@/lib/screen/placement";
 import { baseScreenId } from "@/lib/screen/seasons";
-import { screenPath, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
+import { screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
+import { RankingTabs } from "../ListTabs";
+import { MIN_TIER_ITEMS } from "../TierGrid";
 import { rankButtonClass, restoreFocus, ViewerRank } from "../ViewerRank";
 import { TitleList } from "./TitleList";
+import { TitleTiers } from "./TitleTiers";
 import { useScreenComparison } from "./useScreenComparison";
 
 type Props = {
   kind: ScreenKind;
   items: ScreenTitle[];
   accountId: string | null;
-  ranking: ScreenTitle[];
+  ranking: ScreenTitle[] | null;
+  listHref: string;
+  tiers: boolean;
 };
 
-export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
+export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking, listHref, tiers }: Props) {
+  const ranking = viewerRanking ?? [];
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -24,7 +30,7 @@ export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
     { kind, genre: null, accountId, ranking },
     (item, result) => {
       if ("error" in result) setError(result.error);
-      else setNote(`${item.title} ranked #${result.rank} on your list.`);
+      else setNote(`${screenTitleLabel(item)} ranked #${result.rank} on your list.`);
     },
   );
 
@@ -48,7 +54,7 @@ export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
       const label = seriesRank ? `Series #${seriesRank}` : `${count} season${count === 1 ? "" : "s"}`;
       return (
         <Link
-          href={screenPath("shows", null, true)}
+          href={screenPath("shows", null, "list")}
           aria-label={`${item.title} on your list, ${label}. Edit your TV shows`}
           className="mt-1 inline-flex min-h-8 items-center text-xs font-medium whitespace-nowrap text-neutral-300 underline underline-offset-2 hover:text-foreground"
         >
@@ -72,7 +78,7 @@ export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
           <ViewerRank
             ref={focus}
             rank={rank}
-            title={item.title}
+            title={screenTitleLabel(item)}
             disabled={pending}
             onClick={choose}
             status={ranking.length === 1
@@ -83,7 +89,7 @@ export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
           <button
             ref={focus}
             type="button"
-            aria-label={`Rank ${item.title}`}
+            aria-label={`Rank ${screenTitleLabel(item)}`}
             aria-haspopup={ranking.length ? "dialog" : undefined}
             className={`${rankButtonClass} min-w-16`}
             disabled={pending}
@@ -101,9 +107,24 @@ export function SharedTitleList({ kind, items, accountId, ranking }: Props) {
     );
   }
 
+  const action = viewerRanking ? viewerAction : undefined;
+  const showTabs = items.length >= MIN_TIER_ITEMS;
   return (
     <>
-      <TitleList items={items} viewerAction={viewerAction} />
+      {showTabs && (
+        <div className="mb-4 flex justify-center">
+          <RankingTabs
+            active={tiers ? "tiers" : "list"}
+            listHref={listHref}
+            tiersHref={`${listHref}${listHref.includes("?") ? "&" : "?"}view=tiers`}
+          />
+        </div>
+      )}
+      {showTabs && tiers ? (
+        <TitleTiers kind={kind} items={items} viewerAction={action} />
+      ) : (
+        <TitleList kind={kind} items={items} viewerAction={action} />
+      )}
       <span role="status" className="sr-only">{note}</span>
       {match}
     </>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { isScreenKind, screenPath } from "@/lib/screen/types";
+import { isScreenKind, screenListView, screenPath } from "@/lib/screen/types";
 
 const labelStyle =
   "min-w-16 shrink-0 text-[10px] font-semibold uppercase tracking-[0.18em] text-(--muted) sm:min-w-0";
@@ -42,9 +42,10 @@ export function ListBar({ children }: { children?: React.ReactNode }) {
 function Categories({ kind }: { kind: string }) {
   const params = useSearchParams();
   const screen = isScreenKind(kind);
-  const list = screen ? params.get("view") === "list" : kind === "list";
+  const view = screenListView(params.get("view"));
+  const list = screen ? view : kind === "list" ? view ?? "list" : null;
   const items = [
-    { label: "Songs", active: !screen, href: list ? "/list" : "/" },
+    { label: "Songs", active: !screen, href: list === "tiers" ? "/list?view=tiers" : list ? "/list" : "/" },
     { label: "TV shows", active: kind === "shows", href: screenPath("shows", null, list) },
     { label: "Movies", active: kind === "movies", href: screenPath("movies", null, list) },
   ];

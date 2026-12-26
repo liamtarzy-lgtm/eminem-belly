@@ -1,14 +1,14 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
-import { getEminemListKey, getListInfo, parseListKey, type ListInfo } from "@/lib/lists";
+import { getEminemListKey, getSharedMusicList, type ListInfo } from "@/lib/lists";
 import { rankToScore, formatScore, scoreClasses } from "@/lib/score";
 import { parseRequestRef } from "@/lib/friends/invitation";
 import { getViewerRanks } from "@/lib/friends/comparison";
 import { getViewer } from "@/lib/session";
-import { rankingPath } from "@/lib/friends/links";
+import { openMusicPath, rankingPath } from "@/lib/friends/links";
 import { SongImage } from "../../_components/SongImage";
 import { SharedSongRank, SharedSongControls } from "./SharedSongRank";
 import { PlaylistButton } from "../../_components/PlaylistButton";
@@ -28,11 +28,6 @@ const TIERS = [
   { letter: "F", minPct: 0.9, maxPct: 1.01, label: "Mid", color: "#404040" },
 ];
 
-// Which list a share link is for: ?list=a:<id> | all (default Eminem).
-async function resolveList(raw: string | undefined): Promise<ListInfo> {
-  return getListInfo(parseListKey(typeof raw === "string" ? raw : null) ?? (await getEminemListKey()));
-}
-
 function listQuery(list: ListInfo, eminemKey: string): string {
   return list.key === eminemKey ? "" : `list=${encodeURIComponent(list.key)}`;
 }
@@ -51,7 +46,7 @@ export async function generateMetadata({
   const { userId } = await params;
   const sp = await searchParams;
   const [list, eminemKey] = await Promise.all([
-    resolveList(sp.list),
+    getSharedMusicList(sp.list),
     getEminemListKey(),
   ]);
   const user = await db
@@ -94,7 +89,12 @@ export default async function SharePage({
 }) {
   const { userId } = await params;
   const sp = await searchParams;
-  const [list, eminemKey] = await Promise.all([resolveList(sp.list), getEminemListKey()]);
+  const [list, eminemKey, viewer] = await Promise.all([
+    getSharedMusicList(sp.list), getEminemListKey(), getViewer(),
+  ]);
+  if (viewer && !viewer.isGuest && viewer.userId === userId) {
+    redirect(openMusicPath(list.key, sp.view === "tiers" ? "tiers" : "list"));
+  }
   const listParam = listQuery(list, eminemKey);
   const requestRef = parseRequestRef(sp.request);
   const requestParam = requestRef ? `request=${requestRef}` : "";
@@ -115,7 +115,6 @@ export default async function SharePage({
     .get();
   if (!user) notFound();
 
-  const viewer = await getViewer();
   const [ranking, viewerRanks] = await Promise.all([
     getRanking(userId, list.key),
     getViewerRanks(viewer, userId, list.key),

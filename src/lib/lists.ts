@@ -12,6 +12,7 @@ import { db, schema } from "@/db";
 export type ListKey = `a:${number}` | "all";
 export const ALL_LIST: ListKey = "all";
 export const LIST_COOKIE = "list";
+export const listCookieOptions = { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" } as const;
 
 export const EMINEM_DEEZER_ID = 13;
 
@@ -86,6 +87,13 @@ export async function getListInfo(key: ListKey): Promise<ListInfo> {
 
 export async function getCurrentList(): Promise<ListInfo> {
   return getListInfo(await getCurrentListKey());
+}
+
+// Older share links omit the artist. They always mean Eminem, regardless
+// of which artist the visitor last selected in their own list switcher.
+export async function getSharedMusicList(raw: unknown): Promise<ListInfo> {
+  const key = typeof raw === "string" ? parseListKey(raw) : null;
+  return getListInfo(key ?? (await getEminemListKey()));
 }
 
 /** Artists this user has picked, oldest first (Eminem first for existing users). */

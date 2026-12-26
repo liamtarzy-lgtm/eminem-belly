@@ -1,14 +1,17 @@
 import { rankToScore } from "@/lib/score";
 import { withScreenRanks } from "@/lib/screen/placement";
-import type { ScreenTitle } from "@/lib/screen/types";
+import type { ScreenKind, ScreenTitle } from "@/lib/screen/types";
 import { Score } from "../ScoreBadge";
 import { Poster, SeasonCredit } from "./Poster";
+import { TrailerButton } from "./ScreenPreview";
 
 export function TitleList({
+  kind,
   items,
   viewerAction,
   edit,
 }: {
+  kind: ScreenKind;
   items: ScreenTitle[];
   viewerAction?: (item: ScreenTitle) => React.ReactNode;
   edit?: (item: ScreenTitle) => React.ReactNode;
@@ -32,7 +35,10 @@ export function TitleList({
                 item.rank
               )}
             </span>
-            <Poster item={item} size="row" />
+            <div className="relative shrink-0">
+              <Poster item={item} size="row" />
+              <TrailerButton kind={kind} item={item} className="inset-0 m-auto" />
+            </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold wrap-anywhere sm:text-base">{item.title}</p>
               <p className="mt-1 truncate text-xs text-neutral-400">

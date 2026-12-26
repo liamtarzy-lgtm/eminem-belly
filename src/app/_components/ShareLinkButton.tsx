@@ -185,7 +185,7 @@ export function ShareLinkButton({
           </div>
           <p className="mt-1 text-sm text-neutral-400">
             Anyone with {fromFriends ? "this" : "either"} link can see your name and{" "}
-            {screen ? `full ${label} ranking across all genres, including future updates.` : "full ranking and tiers."}
+            {screen ? `full ${label} ranking and tiers across all genres, including future updates.` : "full ranking and tiers."}
           </p>
           {!fromFriends && publicPath && (
             <section className="my-5">
@@ -213,7 +213,7 @@ export function ShareLinkButton({
             <div className="mt-3 flex flex-wrap items-center justify-between gap-1 text-xs text-neutral-400">
               <span>One use · Expires in 7 days</span>
               <Link
-                href={fromFriends ? (screen ? screenPath(listKey, null, true) : "/list") : "/friends"}
+                href={fromFriends ? (screen ? screenPath(listKey, null, "list") : "/list") : "/friends"}
                 onClick={() => dialog.current?.close()}
                 className="underline underline-offset-2 hover:text-foreground"
               >

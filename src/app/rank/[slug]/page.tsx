@@ -4,20 +4,23 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { db, schema } from "@/db";
 import { findArtistBySlug, getTopTracks, type CatalogTrack } from "@/lib/deezer";
+import { artistListKey } from "@/lib/lists";
 import { getPopularArtists } from "@/lib/popular";
 import { selectArtistForm } from "@/lib/ranking/actions";
 import { SITE_URL, slugify } from "@/lib/site";
+import { FriendsWhoRanked } from "../../_components/FriendsWhoRanked";
 import { PickPending } from "../../_components/ArtistPicker";
 
 // Public "Rank <artist> songs" page: what a search visitor lands on. One
 // tap starts the head-to-head ranking for that artist.
 
-type PageArtist = { deezerId: number; name: string; picture: string | null };
+type PageArtist = { artistId?: number; deezerId: number; name: string; picture: string | null };
 
 const resolveArtist = cache(async (slug: string): Promise<PageArtist | null> => {
   // Artists people already rank here resolve without a Deezer search.
   const known = await db
     .select({
+      artistId: schema.artists.id,
       deezerId: schema.artists.deezerArtistId,
       name: schema.artists.name,
       picture: schema.artists.pictureUrl,
@@ -135,6 +138,9 @@ export default async function RankArtistPage({
             picks gives you a personal ranking of the whole catalog.
           </p>
           {startButton(`Start ranking ${artist.name} →`)}
+          {artist.artistId != null && (
+            <FriendsWhoRanked list={artistListKey(artist.artistId)} label={artist.name} />
+          )}
         </div>
       </header>
 

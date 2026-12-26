@@ -1,16 +1,16 @@
 import { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getViewerScreenRanking } from "@/lib/friends/comparison";
 import { parseRequestRef } from "@/lib/friends/invitation";
 import { screenSharePath, validScreenShare } from "@/lib/friends/screen-share";
 import { getScreenRanking } from "@/lib/screen/data";
+import { screenPath } from "@/lib/screen/types";
 import { getViewer } from "@/lib/session";
 import { SITE_NAME } from "@/lib/site";
-import { TitleList } from "../../../../_components/screen/TitleList";
 import { SharedTitleList } from "../../../../_components/screen/SharedTitleList";
 import { FriendRequest } from "../../FriendRequest";
 
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 type Props = {
   params: Promise<{ userId: string; kind: string; signature: string }>;
-  searchParams: Promise<{ request?: string | string[] }>;
+  searchParams: Promise<{ request?: string | string[]; view?: string }>;
 };
 
 // Validate the link before looking up either the owner or the list, including
@@ -59,8 +59,13 @@ export default async function ScreenSharePage({ params, searchParams }: Props) {
   const { name, title, items, href, kind } = await sharedRanking(userId, rawKind, signature);
   const viewer = await getViewer();
   const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
+  const options = await searchParams;
+  const requestRef = parseRequestRef(options.request);
+  const tiers = options.view === "tiers";
+  if (accountId === userId) redirect(screenPath(kind, null, tiers ? "tiers" : "list"));
   const ranking = items.length ? await getViewerScreenRanking(viewer, userId, kind) : null;
-  const requestRef = parseRequestRef((await searchParams).request);
+  const listHref = requestRef ? `${href}?request=${requestRef}` : href;
+  const publicHref = tiers ? `${href}?view=tiers` : href;
   const label = kind === "shows" ? "TV show" : "movie";
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
@@ -79,15 +84,20 @@ export default async function ScreenSharePage({ params, searchParams }: Props) {
         name={name}
         listKey={kind}
         requestRef={requestRef}
-        publicHref={href}
-        requestHref={requestRef ? `${href}?request=${requestRef}` : href}
+        publicHref={publicHref}
+        requestHref={tiers && requestRef ? `${listHref}&view=tiers` : listHref}
       />
       {!items.length ? (
         <p className="text-center text-sm text-neutral-400">This list is empty.</p>
-      ) : ranking ? (
-        <SharedTitleList items={items} kind={kind} ranking={ranking} accountId={accountId} />
       ) : (
-        <TitleList items={items} />
+        <SharedTitleList
+          items={items}
+          kind={kind}
+          ranking={ranking}
+          accountId={accountId}
+          listHref={listHref}
+          tiers={tiers}
+        />
       )}
       <Link
         href={`/${kind}`}

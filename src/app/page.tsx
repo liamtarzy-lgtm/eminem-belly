@@ -13,6 +13,7 @@ import {
 import { getViewer } from "@/lib/session";
 import { getFriendRanks, type FriendRanks } from "@/lib/friends/affinity";
 import { FriendRankHint } from "./_components/FriendRankHint";
+import { FriendsWhoRanked } from "./_components/FriendsWhoRanked";
 import { getRankingCount, getSavedSongIds } from "@/lib/ranking/queries";
 import { getCurrentList, getUserArtists, hasMusicList, type ListInfo } from "@/lib/lists";
 import { upcomingArt } from "@/lib/ranking/candidates";
@@ -41,14 +42,19 @@ export default async function HomePage() {
   ]);
   const step = stepResult.step;
   const search = (
-    <SearchAddSong
-      key={list.key}
-      accountId={isGuest ? null : userId}
-      appleMusic={appleMusicEnabled()}
-      artist={list.kind === "artist"
-        ? { key: list.key, name: list.label, sessionId: step?.sessionId ?? null }
-        : null}
-    />
+    <>
+      <SearchAddSong
+        key={list.key}
+        accountId={isGuest ? null : userId}
+        appleMusic={appleMusicEnabled()}
+        artist={list.kind === "artist"
+          ? { key: list.key, name: list.label, sessionId: step?.sessionId ?? null }
+          : null}
+      />
+      <div className="flex justify-center">
+        <FriendsWhoRanked list={list.key} label={list.label} />
+      </div>
+    </>
   );
 
   if (!stepResult.ok) {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { GET as search } from "@/app/api/screen/route";
 import { discoverTitles, lookupTitle, searchTitles } from "@/lib/screen/catalog";
-import { SCREEN_GENRES } from "@/lib/screen/types";
+import { SCREEN_GENRES, screenTitleLabel, type ScreenTitle } from "@/lib/screen/types";
 
 const show = {
   id: "tt1234567",
@@ -59,6 +60,43 @@ test("search hydrates distinct hits and filters by the verified genre", async (t
     results.map((title) => title.id),
     [show.id],
   );
+});
+
+test("movie discovery, search and placement keep same-name releases separate", async (t) => {
+  const first = {
+    type: "movie", id: "tt0087182", name: "Dune", releaseInfo: "1984", genres: ["Adventure", "Action"],
+  };
+  const second = { ...first, id: "tt1160419", releaseInfo: "2021", genres: ["Adventure", "Drama"] };
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === "/catalog/movie/top/genre=Adventure.json") {
+      return Response.json({ metas: [first, second, show, first] });
+    }
+    if (path === "/catalog/movie/top/search=Dune.json") {
+      const hits = [second, first, second, { ...show, name: "Dune" }];
+      return Response.json({ metas: hits.map(({ id, name, type }) => ({ id, name, type })) });
+    }
+    const meta = [first, second].find((row) => path === `/meta/movie/${row.id}.json`);
+    return Response.json({ meta });
+  });
+
+  const discovered = await discoverTitles("movies", "Adventure");
+  assert.deepEqual(discovered.filter((t) => t.title === "Dune").map(screenTitleLabel), [
+    "Dune (1984)", "Dune (2021)",
+  ]);
+  const request = (genre: string) =>
+    search(new Request(`https://example.org/api/screen?kind=movies&q=Dune&genre=${genre}`));
+  const result = await request("Adventure");
+  assert.equal(result.status, 200);
+  const movies: ScreenTitle[] = await result.json();
+  assert.deepEqual(movies.map(screenTitleLabel), ["Dune (2021)", "Dune (1984)"]);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(await (await request("Drama")).json(), [movies[0]]);
+  assert.deepEqual(await lookupTitle("movies", first.id), movies[1]);
+  assert.deepEqual(await lookupTitle("movies", second.id), movies[0]);
+  assert.equal(await lookupTitle("movies", `${second.id}:s1`), null);
 });
 
 test("placement cannot substitute a different ID or media type", async (t) => {

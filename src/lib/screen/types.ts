@@ -11,6 +11,11 @@ export type ScreenTitle = {
   tieGroup?: string | null;
 };
 
+// Keep remakes distinguishable in controls that don't show the poster.
+export function screenTitleLabel({ title, year }: ScreenTitle) {
+  return year ? `${title} (${year})` : title;
+}
+
 export const SCREEN_GENRES = [
   "Action",
   "Adventure",
@@ -39,9 +44,15 @@ export function screenGenre(value: unknown): ScreenGenre | null {
     : null;
 }
 
-export function screenPath(kind: ScreenKind, genre: string | null, list = false) {
+export type ScreenListView = "list" | "tiers";
+
+export function screenListView(value: unknown): ScreenListView | null {
+  return value === "list" || value === "tiers" ? value : null;
+}
+
+export function screenPath(kind: ScreenKind, genre: string | null, view?: ScreenListView | null) {
   const params = new URLSearchParams();
-  if (list) params.set("view", "list");
+  if (view) params.set("view", view);
   if (genre) params.set("genre", genre);
   return `/${kind}${params.size ? `?${params}` : ""}`;
 }

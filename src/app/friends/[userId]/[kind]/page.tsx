@@ -16,12 +16,16 @@ export const metadata: Metadata = {
 
 export default async function FriendRanking({
   params,
+  searchParams,
 }: {
   params: Promise<{ userId: string; kind: string }>;
+  searchParams: Promise<{ view?: string }>;
 }) {
   const { userId, kind } = await params;
   if (!isScreenKind(kind)) notFound();
-  const viewerId = await requireAccountId(`/friends/${encodeURIComponent(userId)}/${kind}`);
+  const listHref = `/friends/${encodeURIComponent(userId)}/${kind}`;
+  const tiers = (await searchParams).view === "tiers";
+  const viewerId = await requireAccountId(tiers ? `${listHref}?view=tiers` : listHref);
   if (!(await areFriends(viewerId, userId))) notFound();
   const [user, items, ranking] = await Promise.all([
     db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)).get(),
@@ -39,7 +43,14 @@ export default async function FriendRanking({
         {user.name || "Your friend"}’s {kind === "shows" ? "TV shows" : "movies"}
       </h1>
       {items.length ? (
-        <SharedTitleList items={items} kind={kind} ranking={ranking} accountId={viewerId} />
+        <SharedTitleList
+          items={items}
+          kind={kind}
+          ranking={ranking}
+          accountId={viewerId}
+          listHref={listHref}
+          tiers={tiers}
+        />
       ) : (
         <p>No rankings yet.</p>
       )}

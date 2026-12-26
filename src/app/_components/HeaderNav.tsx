@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { isScreenKind, screenGenre, screenPath } from "@/lib/screen/types";
+import { rankingNavigation } from "@/lib/screen/navigation";
+import { isScreenKind } from "@/lib/screen/types";
 
 function tabStyle(active: boolean) {
   return active ? "bg-(--accent) font-semibold text-white" : "text-(--muted) hover:text-foreground";
@@ -19,46 +20,54 @@ export function HeaderNav({ incoming }: { incoming: boolean }) {
 
 function NavigationWithFilters({ incoming }: { incoming: boolean }) {
   const params = useSearchParams();
+  const keys = params.getAll("list");
   return (
-    <Navigation incoming={incoming} genre={screenGenre(params.get("genre"))} listView={params.get("view") === "list"} />
+    <Navigation
+      incoming={incoming}
+      genre={params.get("genre")}
+      view={params.get("view")}
+      listKey={keys.length === 1 ? keys[0] : null}
+    />
   );
 }
 
-function Navigation({ incoming, genre = null, listView = false }: {
+function Navigation({ incoming, genre = null, view = null, listKey = null }: {
   incoming: boolean;
   genre?: string | null;
-  listView?: boolean;
+  view?: string | null;
+  listKey?: string | null;
 }) {
   const pathname = usePathname();
-  const kind = pathname.slice(1);
-  const screen = isScreenKind(kind);
-  const ranking = screen ? screenPath(kind, genre) : "/";
-  const list = screen ? screenPath(kind, genre, true) : "/list";
-  const showingList = screen ? listView : pathname === "/list";
+  const { ranking, list, rankingActive, listActive } = rankingNavigation(pathname, genre, view, listKey);
   const items = [
-    { href: ranking, label: "rank", active: (screen || pathname === "/") && !showingList },
-    { href: list, label: "your list", active: showingList },
+    { href: ranking, label: "rank", active: rankingActive },
+    { href: list, label: "your list", active: listActive },
     { href: "/friends", label: "friends", active: pathname.startsWith("/friends") },
     { href: "/games", label: "games", active: pathname.startsWith("/games") },
   ];
 
   return (
     <nav aria-label="Main" className="order-last flex w-full items-center gap-1 rounded-full border border-(--border) bg-(--surface) p-1 text-center text-sm md:order-none md:w-auto">
-      {items.map((item) => (
-        <Link
-          key={item.href}
-          href={item.href}
-          aria-current={item.active ? "page" : undefined}
-          className={`relative flex-1 whitespace-nowrap rounded-full px-1 py-1.5 md:px-4 ${tabStyle(item.active)}`}
-        >
-          {item.label}
-          {item.href === "/friends" && incoming && (
-            <span className={`absolute top-1 right-1 size-2 rounded-full ${item.active ? "bg-white" : "bg-(--accent-soft)"}`}>
-              <span className="sr-only">, pending friend requests</span>
-            </span>
-          )}
-        </Link>
-      ))}
+      {items.map((item) => {
+        // A full navigation reads the new list cookie in both the persistent
+        // header and the page. Never prefetch the selection redirect.
+        const NavLink = item.href.startsWith("/list/open") ? "a" : Link;
+        return (
+          <NavLink
+            key={item.href}
+            href={item.href}
+            aria-current={item.active ? "page" : undefined}
+            className={`relative flex-1 whitespace-nowrap rounded-full px-1 py-1.5 md:px-4 ${tabStyle(item.active)}`}
+          >
+            {item.label}
+            {item.href === "/friends" && incoming && (
+              <span className={`absolute top-1 right-1 size-2 rounded-full ${item.active ? "bg-white" : "bg-(--accent-soft)"}`}>
+                <span className="sr-only">, pending friend requests</span>
+              </span>
+            )}
+          </NavLink>
+        );
+      })}
     </nav>
   );
 }

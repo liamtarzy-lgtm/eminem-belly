@@ -21,6 +21,7 @@ import { PlaylistButton } from "../_components/PlaylistButton";
 import { appleMusicEnabled } from "@/lib/apple/developer";
 import { TierList } from "../_components/TierList";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
+import { FriendsWhoRanked } from "../_components/FriendsWhoRanked";
 import { getCurrentList, hasMusicList } from "@/lib/lists";
 import { SignInButton } from "../_components/SignInButton";
 
@@ -77,20 +78,23 @@ export default async function ListPage({
         <span>→</span>
       </Link>
 
-      <div className="-mb-2 flex items-center justify-between gap-3">
-        <h1 className="min-w-0 text-xl font-bold tracking-tight wrap-anywhere sm:text-2xl">
-          {list.kind === "all" ? "Your all-artist ranking" : `Your ${list.label} ranking`}
-        </h1>
-        {ranking.length > 0 && (
-          <ShareLinkButton
-            key={list.key}
-            userId={userId}
-            listKey={list.key}
-            isDefault={list.kind === "artist" && list.curated}
-            label={list.kind === "all" ? "all-artist" : list.label}
-          />
-        )}
-      </div>
+      <header className="-mb-2">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="min-w-0 text-xl font-bold tracking-tight wrap-anywhere sm:text-2xl">
+            {list.kind === "all" ? "Your all-artist ranking" : `Your ${list.label} ranking`}
+          </h1>
+          {ranking.length > 0 && (
+            <ShareLinkButton
+              key={list.key}
+              userId={userId}
+              listKey={list.key}
+              isDefault={list.kind === "artist" && list.curated}
+              label={list.kind === "all" ? "all-artist" : list.label}
+            />
+          )}
+        </div>
+        {view !== "saved" && <FriendsWhoRanked list={list.key} label={list.label} />}
+      </header>
 
       <StatStrip stats={stats} />
 

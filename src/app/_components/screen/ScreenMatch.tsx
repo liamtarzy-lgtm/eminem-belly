@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FriendRanks } from "@/lib/friends/affinity";
-import type { ScreenChoice, ScreenKind, ScreenTitle } from "@/lib/screen/types";
+import { screenTitleLabel, type ScreenChoice, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { FriendRankHint } from "../FriendRankHint";
 import { Poster, SeasonCredit } from "./Poster";
 import { ScreenPreview } from "./ScreenPreview";
@@ -105,13 +105,14 @@ export function ScreenMatch({
       <div className="relative grid grid-cols-2 gap-2 sm:gap-4">
         {[target, opponent].map((item) => {
           const active = preview?.id === item.id;
+          const name = screenTitleLabel(item);
           return (
             <div key={item.id} className="flex min-w-0 flex-col items-center">
               <button
                 ref={item.id === target.id ? firstChoice : undefined}
                 type="button"
                 disabled={pending}
-                aria-label={`Choose ${item.title}`}
+                aria-label={`Choose ${name}`}
                 className="group flex w-full flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border border-(--border) bg-(--surface) p-2 transition hover:border-(--accent) focus-visible:outline-(--accent-soft) disabled:opacity-60 sm:p-4"
                 onClick={() => choose(target.id === item.id)}
               >
@@ -126,7 +127,7 @@ export function ScreenMatch({
               {ranks?.[target.id]?.length || ranks?.[opponent.id]?.length ? (
                 <div className="flex h-8 w-full justify-center">
                   <FriendRankHint
-                    title={item.title}
+                    title={name}
                     scope={kind === "shows" ? "All TV shows" : "All movies"}
                     entries={ranks[item.id]}
                   />
@@ -134,7 +135,7 @@ export function ScreenMatch({
               ) : null}
               <button
                 type="button"
-                aria-label={`${active ? "Close preview for" : "Play preview for"} ${item.title}`}
+                aria-label={`${active ? "Close preview for" : "Play preview for"} ${name}`}
                 aria-pressed={active}
                 disabled={pending}
                 onClick={() => setPreview(active ? null : item)}

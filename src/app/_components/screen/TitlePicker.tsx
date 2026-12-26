@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { appendTitlePage, type TitlePage } from "@/lib/screen/paging";
+import { inGenre, withScreenRanks } from "@/lib/screen/placement";
 import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
-import { screenPath, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
+import { screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { Poster } from "./Poster";
+import { TrailerButton } from "./ScreenPreview";
 
 type Props = {
   kind: ScreenKind;
@@ -113,6 +115,9 @@ function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: 
   }, [buffered, limit, more, status]);
 
   const placed = new Set(ranking.map((item) => baseScreenId(item.id)));
+  const ranks = new Map(
+    withScreenRanks(ranking.filter((item) => inGenre(item, genre))).map((item) => [item.id, item]),
+  );
   const visible = items.slice(0, limit);
 
   return (
@@ -157,43 +162,50 @@ function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: 
         <ul className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-5 sm:gap-x-5 sm:gap-y-6">
           {visible.map((item) => {
             const ranked = placed.has(item.id);
+            const current = ranks.get(item.id);
             const anthology = kind === "shows" && anthologyFor(item.id);
+            const name = screenTitleLabel(item);
+            // A re-rank with no visible opponent would silently drop a hidden tie.
+            const rerank = !anthology && current && ranks.size > 1;
+            const rank = current && `${current.tied ? "tied at " : ""}#${current.rank}`;
             return (
-              <li key={item.id}>
+              <li key={item.id} className="relative">
                 <button
                   type="button"
-                  disabled={disabled || (ranked && !anthology)}
+                  disabled={disabled || (ranked && !anthology && !rerank)}
                   aria-label={
                     anthology
-                      ? `Choose a season or the series for ${item.title}`
-                      : ranked
-                        ? `${item.title} already ranked`
-                        : `Rank ${item.title}`
+                      ? `Choose a season or the series for ${name}`
+                      : rerank
+                        ? `Re-rank ${name}, currently ${rank}`
+                        : ranked
+                          ? `${name} already ranked${rank ? " " + rank : ""}`
+                          : `Rank ${name}`
                   }
-                  onClick={() => onPick(item)}
+                  onClick={() => onPick(current ?? item)}
                   className="group block w-full rounded-xl text-left enabled:cursor-pointer focus-visible:outline-(--accent-soft)"
                 >
                   <span className="relative block">
                     <Poster item={item} />
                     <span
-                      className={`absolute right-1.5 bottom-1.5 grid size-7 place-items-center rounded-full border border-white/25 font-medium text-white shadow-lg transition ${ranked ? "bg-(--accent)" : "bg-black/75 group-hover:bg-(--accent)"}`}
+                      className={`absolute right-1.5 bottom-1.5 grid h-7 min-w-7 place-items-center rounded-full border border-white/25 px-1.5 font-medium text-white shadow-lg transition ${ranked ? "bg-(--accent) text-xs font-semibold tabular-nums" : "bg-black/75 group-hover:bg-(--accent)"}`}
                     >
-                      {ranked ? "✓" : "+"}
+                      {current ? `${current.tied ? "T-" : "#"}${current.rank}` : ranked ? "✓" : "+"}
                     </span>
                   </span>
                   <span className="mt-2 line-clamp-2 text-sm leading-snug font-semibold sm:text-base">
                     {item.title}
                   </span>
                   <span className="mt-0.5 block truncate text-xs text-neutral-400">
+                    {item.year && `${item.year} · `}
                     {anthology ? (
-                      <span className="font-medium text-neutral-300">{item.year} · Seasons ▾</span>
-                    ) : ranked ? (
-                      "Ranked"
-                    ) : (
-                      [item.year, item.genres[0]].filter(Boolean).join(" · ")
-                    )}
+                      <span className="font-medium text-neutral-300">Seasons ▾</span>
+                    ) : rerank ? (
+                      <span className="font-medium text-(--accent-soft)">Re-rank ↻</span>
+                    ) : ranked ? "Ranked" : item.genres[0]}
                   </span>
                 </button>
+                <TrailerButton kind={kind} item={item} className="top-1.5 left-1.5" />
               </li>
             );
           })}

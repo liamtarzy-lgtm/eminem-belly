@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
 import { ScreenPage, type ScreenPageProps } from "../_components/screen/ScreenPage";
 
+const title = "Rank movies";
+const description = "Watch trailers, compare your favorite movies head to head and share your movie ranking and tiers. Rank across all films or filter by genre.";
+
 export const metadata: Metadata = {
-  title: "Rank movies",
-  description: "Compare your favorite movies head to head and see your ranking by genre or across all films.",
+  title,
+  description,
+  openGraph: { title, description, url: "/movies" },
+  twitter: { card: "summary_large_image", title, description },
+  keywords: ["movie ranker", "rank movies", "movie tier list", "film rankings"],
   alternates: { canonical: "/movies" },
 };
 

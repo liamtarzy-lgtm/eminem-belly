@@ -56,6 +56,17 @@ export async function Landing() {
         <div className="mx-auto w-full max-w-md">
           <ArtistSearch />
         </div>
+        <p className="text-sm text-neutral-400">
+          You can also rank{" "}
+          <Link href="/shows" prefetch={false} className="font-semibold text-(--accent-soft) hover:underline">
+            TV shows
+          </Link>{" "}
+          or{" "}
+          <Link href="/movies" prefetch={false} className="font-semibold text-(--accent-soft) hover:underline">
+            movies
+          </Link>
+          .
+        </p>
       </section>
 
       {artists.length > 0 && (

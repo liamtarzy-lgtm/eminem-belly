@@ -16,6 +16,7 @@ import {
 import {
   ALL_LIST,
   LIST_COOKIE,
+  listCookieOptions,
   artistIdOf,
   artistListKey,
   getCurrentList,
@@ -857,11 +858,7 @@ async function recordUserArtist(userId: string, artistId: number) {
 }
 
 async function setListCookie(key: ListKey) {
-  (await cookies()).set(LIST_COOKIE, key, {
-    path: "/",
-    maxAge: 60 * 60 * 24 * 365,
-    sameSite: "lax",
-  });
+  (await cookies()).set(LIST_COOKIE, key, listCookieOptions);
 }
 
 /** Start ranking an artist: saves the artist + user↔artist join, switches to it. */
