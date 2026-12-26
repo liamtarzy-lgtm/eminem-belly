@@ -22,7 +22,7 @@ export function AlsoRanked({ friends, label }: { friends: RankedFriend[]; label:
   const count = `${others} other friend${others === 1 ? "" : "s"}`;
 
   return (
-    <div className="flex w-fit max-w-full items-center gap-1 text-xs text-neutral-400">
+    <div className="flex w-fit max-w-full items-center gap-1 text-sm text-neutral-400">
       <Link
         href={first.href}
         prefetch={false}
@@ -33,7 +33,7 @@ export function AlsoRanked({ friends, label }: { friends: RankedFriend[]; label:
         }
         className="group flex min-h-8 min-w-0 items-center gap-1.5 rounded hover:text-foreground"
       >
-        <div className="shrink-0 text-[10px] [&>*]:size-5">
+        <div className="shrink-0 text-xs [&>*]:size-6">
           <FriendAvatar image={first.image} name={name} />
         </div>
         <span className="truncate font-semibold text-neutral-200 underline decoration-neutral-600 underline-offset-2 group-hover:decoration-current">
@@ -42,7 +42,7 @@ export function AlsoRanked({ friends, label }: { friends: RankedFriend[]; label:
         {!others && (
           <>
             <span className="shrink-0">also ranked</span>
-            <SocialIcon name="arrow" size={13} />
+            <SocialIcon name="arrow" size={15} />
           </>
         )}
       </Link>
