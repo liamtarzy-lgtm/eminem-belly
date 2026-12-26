@@ -50,4 +50,6 @@ Update existing team-owned bios and project listings with the canonical homepage
 
 Run `node scripts/check-search.mjs` for the public site or `node scripts/check-search.mjs --local` for a production build served at 127.0.0.1 on port 3182. Both expect canonical URLs on songranker.com. The check reads only public HTML, robots.txt and sitemap.xml. It checks links from home, titles, descriptions, headings, metadata and song entries. It cannot measure Google rankings or tell whether Google indexed a page.
 
+After publishing new or changed public pages, run `node scripts/indexnow.mjs` (whole sitemap) or pass specific URLs. It notifies Bing and other IndexNow engines. Google ignores IndexNow, so use Search Console for Google.
+
 Before adding featured artists in `src/lib/featured-artists.ts`, verify their catalog ID, name and primary songs. The directory also includes artists with rankings. A changing chart can influence homepage order without invalidating published URLs.
