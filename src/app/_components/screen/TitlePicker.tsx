@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { appendTitlePage, type TitlePage } from "@/lib/screen/paging";
 import { inGenre, withScreenRanks } from "@/lib/screen/placement";
 import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
@@ -25,6 +25,10 @@ const gridBatch = 15;
 export function TitlePicker(props: Props) {
   const { kind, genre } = props;
   const [text, setText] = useState("");
+  // Someone can paste into the server-rendered field before onChange is attached.
+  const readInitialSearch = useCallback((input: HTMLInputElement | null) => {
+    if (input?.value) setText(input.value);
+  }, []);
   const query = text.trim();
   const label = screenLabel(kind);
 
@@ -45,6 +49,7 @@ export function TitlePicker(props: Props) {
           <path strokeLinecap="round" d="m15 15 6 6" />
         </svg>
         <input
+          ref={readInitialSearch}
           type="search"
           aria-label={`Search ${label}`}
           placeholder={kind === "books" ? "Search by title or author…" : `Search ${genre ? genre + " " : ""}${label}…`}
