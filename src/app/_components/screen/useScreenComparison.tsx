@@ -71,7 +71,7 @@ export function useScreenComparison(
     match: active && (
       <ScreenMatch
         kind={active.kind}
-        signedIn={!!active.accountId}
+        accountId={active.accountId}
         remaining={run?.remaining}
         target={active.target}
         opponent={active.opponent}

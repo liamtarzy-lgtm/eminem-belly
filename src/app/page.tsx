@@ -20,6 +20,7 @@ import { upcomingArt } from "@/lib/ranking/candidates";
 import { SongImage } from "./_components/SongImage";
 import { PlayPreview } from "./_components/PlayPreview";
 import { SaveButton } from "./_components/SaveButton";
+import { SendMatchup } from "./_components/SendMatchup";
 import { SearchAddSong } from "./_components/SearchAddSong";
 import { appleMusicEnabled } from "@/lib/apple/developer";
 import { Landing } from "./_components/Landing";
@@ -191,17 +192,23 @@ export default async function HomePage() {
         />
       </div>
 
-      <div className="mt-3 flex items-center justify-center text-sm sm:mt-5">
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm sm:mt-5 sm:gap-3">
         <form action={tooToughForm}>
           <input type="hidden" name="sessionId" value={sessionId} />
           <input type="hidden" name="opponentSongId" value={opponent.id} />
           <button
             type="submit"
-            className="flex items-center gap-1.5 rounded-full border border-(--accent)/50 bg-(--accent)/10 px-4 py-1.5 text-xs font-medium text-(--accent-soft) transition hover:border-(--accent) hover:bg-(--accent)/20 active:scale-95 sm:px-5 sm:py-2 sm:text-sm"
+            className="flex min-h-10 items-center gap-1.5 rounded-full border border-(--accent)/50 bg-(--accent)/10 px-3 text-xs font-medium text-(--accent-soft) transition hover:border-(--accent) hover:bg-(--accent)/20 active:scale-95 sm:px-5 sm:text-sm"
           >
-            ⚖ too tough — call it a tie
+            <span aria-hidden>⚖</span> <span><span className="hidden sm:inline">too tough — </span>call it a tie</span>
           </button>
         </form>
+        <SendMatchup
+          accountId={isGuest ? null : userId}
+          kind="songs"
+          left={{ id: target.id, title: target.title, subtitle: target.primaryArtist }}
+          right={{ id: opponent.id, title: opponent.title, subtitle: opponent.primaryArtist }}
+        />
       </div>
 
       {isGuest && (

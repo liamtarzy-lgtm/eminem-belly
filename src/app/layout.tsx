@@ -7,6 +7,7 @@ import { HeaderNav } from "./_components/HeaderNav";
 import { NowPlaying } from "./_components/NowPlaying";
 import { ListSwitcher } from "./_components/ListSwitcher";
 import { hasIncomingRequests } from "@/lib/friends/requests";
+import { getUnreadMatchups } from "@/lib/matchups/data";
 import { getViewer } from "@/lib/session";
 import { SITE_NAME, SITE_OG_IMAGE, SITE_URL } from "@/lib/site";
 import "./globals.css";
@@ -64,8 +65,12 @@ export const viewport = {
 
 async function MainNavigation() {
   const viewer = await getViewer();
-  const incoming = viewer && !viewer.isGuest ? await hasIncomingRequests(viewer.userId) : false;
-  return <HeaderNav incoming={incoming} />;
+  if (!viewer || viewer.isGuest) return <HeaderNav incoming={false} />;
+  const [incoming, replies] = await Promise.all([
+    hasIncomingRequests(viewer.userId),
+    getUnreadMatchups(viewer.userId).catch(() => null),
+  ]);
+  return <HeaderNav incoming={incoming} accountId={viewer.userId} replies={replies} />;
 }
 
 export default function RootLayout({

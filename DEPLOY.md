@@ -127,6 +127,10 @@ Book search uses [Open Library](https://openlibrary.org/developers/api). Set `OP
 
 Before deploying Friends or upgrading an earlier Friends installation, set `DATABASE_URL` and `TURSO_AUTH_TOKEN` for that database and run `npx tsx scripts/migrate-friends.ts`. For a local database configured in `.env.local`, run `npx tsx --env-file=.env.local scripts/migrate-friends.ts`. The migration adds the friend request table and indexes and the browser and account fields for one-use invites. It preserves existing friendships and invite links and is safe to repeat. Fresh databases created in step 3 already include these changes.
 
+Before deploying matchup sharing to an existing database, run `npx tsx scripts/migrate-matchups.ts` with the target database environment. Locally, use `npx tsx --env-file=.env.local scripts/migrate-matchups.ts`. This adds the matchup and answer tables and indexes. It is safe to repeat. Fresh databases created in step 3 already include them.
+
+To check sharing, sign in with one test account and use **Send matchup** on a comparison. Open the link in a separate browser session, sign in with a second account and send a pick or tie. Check the first account’s **Friends** tab for the reply. Each account can answer a link once. Replies do not modify lists or create friendships.
+
 Once everything's wired, every `git push origin main` triggers an auto-deploy on Vercel. About 60 seconds later it's live.
 
 To re-seed or update the catalog later, run the seed script with your Turso env vars (same as Step 3).

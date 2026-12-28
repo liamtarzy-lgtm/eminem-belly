@@ -77,6 +77,7 @@ export function RerankSongs({ accountId, listKey, scope, version, count, remaini
       )}
       {match ? (
         <SongMatch
+          accountId={accountId}
           match={match}
           remaining={match.remaining}
           pending={pending}

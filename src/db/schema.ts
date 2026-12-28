@@ -9,6 +9,7 @@ import {
   primaryKey,
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
+import type { MatchupItem } from "../lib/matchups/types";
 
 // ─── Auth.js tables (Drizzle adapter shape) ────────────────────────────
 export const users = sqliteTable("users", {
@@ -125,6 +126,39 @@ export const friendRequests = sqliteTable(
     index("friend_requests_user_b_idx").on(t.userB),
     check("friend_requests_ordered", sql`${t.userA} < ${t.userB}`),
     check("friend_requests_sender", sql`${t.senderId} IN (${t.userA}, ${t.userB})`),
+  ],
+);
+
+// Snapshot the two public cards. A share outlives the comparison session,
+// and an unplaced book or show might never get a permanent catalog row.
+export const matchups = sqliteTable(
+  "matchups",
+  {
+    token: text("token").primaryKey(),
+    senderId: text("sender_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["songs", "movies", "shows", "books"] }).notNull(),
+    items: text("items", { mode: "json" }).$type<[MatchupItem, MatchupItem]>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+  },
+  (t) => [index("matchups_sender_idx").on(t.senderId, t.token)],
+);
+
+// Each answer is also the sender's notification. Retrying a submission
+// cannot create a second alert or change an answer the sender already saw.
+export const matchupAnswers = sqliteTable(
+  "matchup_answers",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    token: text("token").notNull().references(() => matchups.token, { onDelete: "cascade" }),
+    responderId: text("responder_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    choice: text("choice", { enum: ["left", "right", "tie"] }).notNull(),
+    answeredAt: integer("answered_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+    readAt: integer("read_at", { mode: "timestamp" }),
+  },
+  (t) => [
+    uniqueIndex("matchup_answers_once_uq").on(t.token, t.responderId),
+    index("matchup_answers_inbox_idx").on(t.token, t.readAt),
+    check("matchup_answers_choice", sql`${t.choice} IN ('left', 'right', 'tie')`),
   ],
 );
 

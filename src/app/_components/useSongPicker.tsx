@@ -95,6 +95,7 @@ export function useSongPicker(
       />
     ) : comparison && (
       <SongMatch
+        accountId={accountId}
         match={comparison.match}
         showScope
         pending={pending}

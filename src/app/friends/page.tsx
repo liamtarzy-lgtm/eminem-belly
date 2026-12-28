@@ -6,12 +6,14 @@ import { getPendingInvites } from "@/lib/friends/data";
 import { profilePath } from "@/lib/friends/links";
 import { getFriendSummaries } from "@/lib/friends/profile";
 import { getFriendRequests, type PendingRequest } from "@/lib/friends/requests";
+import { getMatchupNotifications } from "@/lib/matchups/data";
 import { getCurrentListKey, getListInfo, parseListKey } from "@/lib/lists";
 import { screenNoun } from "@/lib/screen/types";
 import { requireAccountId } from "@/lib/session";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
 import { SocialIcon } from "../_components/SocialIcon";
 import { DisconnectButton } from "./DisconnectButton";
+import { MarkMatchupsRead } from "./MarkMatchupsRead";
 import { PeopleSearch } from "./PeopleSearch";
 import { FriendAvatar, PersonRow } from "./Person";
 import { RequestButtons } from "./RequestButtons";
@@ -52,11 +54,12 @@ async function inviteList(userId: string) {
 
 export default async function FriendsPage() {
   const userId = await requireAccountId("/friends");
-  const [friends, invites, list, requests] = await Promise.all([
+  const [friends, invites, list, requests, replies] = await Promise.all([
     getFriendSummaries(userId),
     getPendingInvites(userId),
     inviteList(userId),
     getFriendRequests(userId),
+    getMatchupNotifications(userId),
   ]);
 
   return (
@@ -79,6 +82,7 @@ export default async function FriendsPage() {
       </header>
 
       <PeopleSearch key={userId} accountId={userId}>
+        <MatchupAnswers accountId={userId} replies={replies} />
         <Requests accountId={userId} status="incoming" people={requests.incoming} />
         <section>
           <div className="flex items-center justify-between gap-2">
@@ -185,6 +189,51 @@ export default async function FriendsPage() {
         )}
       </PeopleSearch>
     </div>
+  );
+}
+
+function MatchupAnswers({ accountId, replies }: {
+  accountId: string;
+  replies: Awaited<ReturnType<typeof getMatchupNotifications>>;
+}) {
+  if (!replies.length) return null;
+  const unread = replies.filter((reply) => reply.unread).map((reply) => reply.id);
+  return (
+    <section aria-labelledby="matchup-heading">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h2 id="matchup-heading" className="font-semibold">Matchup answers</h2>
+        {unread.length > 0 && <MarkMatchupsRead accountId={accountId} ids={unread} />}
+      </div>
+      <ul className="mt-2 max-h-80 divide-y divide-(--border) overflow-y-auto rounded-2xl border border-(--border) bg-(--surface)">
+        {replies.map(({ id, token, name, left, right, choice, unread, answeredAt }) => (
+          <li key={id}>
+            <Link
+              href={`/matchup/${token}`}
+              prefetch={false}
+              className="group flex items-center gap-3 p-4 text-sm hover:bg-(--surface-2) focus-visible:outline-offset-[-2px] sm:px-5"
+            >
+              <span className={`size-2 shrink-0 rounded-full ${unread ? "bg-(--accent-soft)" : ""}`}>
+                {unread && <span className="sr-only">Unread. </span>}
+              </span>
+              <span className="min-w-0 flex-1 wrap-anywhere">
+                <span className="font-semibold">{name}</span> answered the matchup you sent them.
+                <span className="mt-1 block text-neutral-400">
+                  {choice === "tie" ? <>Called a tie between {left} and {right}</> : (
+                    <>Picked <strong className="font-medium text-foreground">{choice === "left" ? left : right}</strong> over {choice === "left" ? right : left}</>
+                  )}
+                </span>
+              </span>
+              <time className="shrink-0 text-xs text-neutral-400" dateTime={answeredAt.toISOString()}>
+                {answeredAt.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
+              </time>
+              <span className="hidden text-neutral-400 group-hover:text-(--accent-soft) sm:inline">
+                <SocialIcon name="arrow" size={16} />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -17,7 +17,11 @@ export default async function SignInPage({
   const path = from?.split("?")[0];
   let message =
     "Sign in to save your ranking and see your full list. Anything you’ve ranked so far comes with you.";
-  if (path?.startsWith("/p/")) {
+  if (path === "/matchup/new") {
+    message = "Sign in to send this matchup and get notified in Friends when someone answers.";
+  } else if (path?.startsWith("/matchup/")) {
+    message = "Sign in to answer this matchup. Only the sender will see your name and choice.";
+  } else if (path?.startsWith("/p/")) {
     message = "Sign in to compare your rankings and send a friend request.";
   } else if (from?.startsWith("/share/")) {
     message = "Sign in to return to the shared ranking. You can decide whether to connect there.";

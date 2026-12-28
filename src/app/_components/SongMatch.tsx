@@ -5,11 +5,13 @@ import type { rankSharedSong } from "@/lib/ranking/actions";
 import type { SharedSongAnswer } from "@/lib/ranking/shared";
 import { FriendRankHint } from "./FriendRankHint";
 import { PlayPreview } from "./PlayPreview";
+import { SendMatchup } from "./SendMatchup";
 import { SongImage } from "./SongImage";
 
 export type Match = Extract<Awaited<ReturnType<typeof rankSharedSong>>, { kind: "compare" }>;
 
 type Props = {
+  accountId: string | null;
   match: Match;
   showScope?: boolean;
   remaining?: number;
@@ -19,7 +21,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function SongMatch({ match, showScope, remaining, pending, error, onChoose, onClose }: Props) {
+export function SongMatch({ accountId, match, showScope, remaining, pending, error, onChoose, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const firstChoice = useRef<HTMLButtonElement>(null);
   const { target, opponent, progress: { current, max }, scope, friends } = match;
@@ -97,15 +99,22 @@ export function SongMatch({ match, showScope, remaining, pending, error, onChoos
         </span>
       </div>
       {error && <p role="alert" className="mt-3 text-center text-sm text-(--accent-soft)">{error}</p>}
-      <div className="mt-4 flex justify-center">
+      <div className="mt-4 flex flex-wrap justify-center gap-2 sm:gap-3">
         <button
           type="button"
           disabled={pending}
           onClick={() => onChoose("tie")}
-          className="flex min-h-10 items-center gap-2 rounded-full border border-(--accent)/50 bg-(--accent)/10 px-5 text-sm font-medium text-(--accent-soft) hover:bg-(--accent)/20 disabled:opacity-60"
+          className="flex min-h-10 items-center gap-1.5 rounded-full border border-(--accent)/50 bg-(--accent)/10 px-3 text-xs font-medium text-(--accent-soft) hover:bg-(--accent)/20 disabled:opacity-60 sm:px-5 sm:text-sm"
         >
-          <span aria-hidden>⚖</span> Too tough — call it a tie
+          <span aria-hidden>⚖</span> <span><span className="hidden sm:inline">Too tough — </span>call it a tie</span>
         </button>
+        <SendMatchup
+          accountId={accountId}
+          kind="songs"
+          left={{ id: target.id, title: target.title, subtitle: target.primaryArtist }}
+          right={{ id: opponent.id, title: opponent.title, subtitle: opponent.primaryArtist }}
+          disabled={pending}
+        />
       </div>
       <div className="mt-2 flex items-center justify-center gap-4 text-sm text-neutral-400">
         {current > 1 && (

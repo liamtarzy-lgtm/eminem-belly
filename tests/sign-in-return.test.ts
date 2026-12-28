@@ -6,6 +6,8 @@ test("sign-in returns to the same ranking and keeps only local paths", () => {
   for (const next of [
     "/share/owner?list=a%3A1&request=example_ref1#rest",
     "/share/owner/shows/signature?request=example_ref1",
+    "/matchup/abcd1234",
+    "/matchup/new?kind=shows&left=tt2802850%3As2&right=tt2802850%3As1",
     "/friends",
     "/list",
   ]) {

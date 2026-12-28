@@ -91,6 +91,7 @@ export function SharedSongControls({
       {children}
       {enabled && match && selected !== null && (
         <SongMatch
+          accountId={accountId}
           match={match}
           pending={pending}
           error={error?.message}

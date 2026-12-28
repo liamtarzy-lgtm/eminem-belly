@@ -5,12 +5,13 @@ import type { FriendRanks } from "@/lib/friends/affinity";
 import { GoodreadsRating } from "./Goodreads";
 import { screenLabel, screenTitleLabel, type ScreenChoice, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { FriendRankHint } from "../FriendRankHint";
+import { SendMatchup } from "../SendMatchup";
 import { Poster, SeasonCredit } from "./Poster";
 import { ScreenPreview } from "./ScreenPreview";
 
 type Props = {
   kind: ScreenKind;
-  signedIn: boolean;
+  accountId: string | null;
   remaining?: number;
   target: ScreenTitle;
   opponent: ScreenTitle;
@@ -24,7 +25,7 @@ type Props = {
 
 export function ScreenMatch({
   kind,
-  signedIn,
+  accountId,
   remaining,
   target,
   opponent,
@@ -44,10 +45,10 @@ export function ScreenMatch({
   const query = new URLSearchParams([
     ["kind", kind], ["id", targetId], ["id", opponentId],
   ]).toString();
-  const ranks = signedIn && hints?.query === query ? hints.ranks : undefined;
+  const ranks = accountId && hints?.query === query ? hints.ranks : undefined;
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!accountId) return;
     const controller = new AbortController();
     fetch(`/api/friends/ranks?${query}`, { signal: controller.signal, cache: "no-store" })
       .then(async (res) => (res.ok ? res.json() : {}))
@@ -58,7 +59,7 @@ export function ScreenMatch({
         /* Optional hints must never interrupt a matchup. */
       });
     return () => controller.abort();
-  }, [signedIn, query]);
+  }, [accountId, query]);
 
   useEffect(() => {
     const el = dialog.current!;
@@ -169,15 +170,22 @@ export function ScreenMatch({
           </span>
         )}
       </div>
-      <div className="mt-3 flex justify-center">
+      <div className="mt-3 flex flex-wrap justify-center gap-2 sm:gap-3">
         <button
           type="button"
           disabled={pending}
           onClick={() => choose("tie")}
-          className="flex min-h-10 items-center gap-2 rounded-full border border-(--accent)/50 bg-(--accent)/10 px-5 text-sm font-medium text-(--accent-soft) hover:bg-(--accent)/20 disabled:opacity-60"
+          className="flex min-h-10 items-center gap-1.5 rounded-full border border-(--accent)/50 bg-(--accent)/10 px-3 text-xs font-medium text-(--accent-soft) hover:bg-(--accent)/20 disabled:opacity-60 sm:px-5 sm:text-sm"
         >
-          <span aria-hidden>⚖</span> Too tough — call it a tie
+          <span aria-hidden>⚖</span> <span><span className="hidden sm:inline">Too tough — </span>call it a tie</span>
         </button>
+        <SendMatchup
+          accountId={accountId}
+          kind={kind}
+          left={{ id: target.id, title: screenTitleLabel(target) }}
+          right={{ id: opponent.id, title: screenTitleLabel(opponent) }}
+          disabled={pending}
+        />
       </div>
       <div className="mt-2 flex items-center justify-center gap-4 text-sm text-neutral-400">
         {current > 1 && (

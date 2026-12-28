@@ -5,25 +5,37 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { rankingNavigation } from "@/lib/screen/navigation";
 import { isScreenKind } from "@/lib/screen/types";
+import { MatchupNotice, useMatchupUpdates, type UnreadMatchups } from "./MatchupUpdates";
 
 function tabStyle(active: boolean) {
   return active ? "bg-(--accent) font-semibold text-white" : "text-(--muted) hover:text-foreground";
 }
 
-export function HeaderNav({ incoming }: { incoming: boolean }) {
+type Indicators = { incoming: boolean; unread: number };
+
+export function HeaderNav({ incoming, accountId, replies = null }: {
+  incoming: boolean;
+  accountId?: string;
+  replies?: UnreadMatchups | null;
+}) {
+  const updates = useMatchupUpdates(accountId, replies);
+  const indicators = { incoming, unread: updates?.count ?? 0 };
   return (
-    <Suspense fallback={<Navigation incoming={incoming} />}>
-      <NavigationWithFilters incoming={incoming} />
-    </Suspense>
+    <>
+      <Suspense fallback={<Navigation {...indicators} />}>
+        <NavigationWithFilters {...indicators} />
+      </Suspense>
+      {updates?.latest && <MatchupNotice key={updates.latest.id} reply={updates.latest} />}
+    </>
   );
 }
 
-function NavigationWithFilters({ incoming }: { incoming: boolean }) {
+function NavigationWithFilters(indicators: Indicators) {
   const params = useSearchParams();
   const keys = params.getAll("list");
   return (
     <Navigation
-      incoming={incoming}
+      {...indicators}
       genre={params.get("genre")}
       view={params.get("view")}
       listKey={keys.length === 1 ? keys[0] : null}
@@ -31,8 +43,7 @@ function NavigationWithFilters({ incoming }: { incoming: boolean }) {
   );
 }
 
-function Navigation({ incoming, genre = null, view = null, listKey = null }: {
-  incoming: boolean;
+function Navigation({ incoming, unread, genre = null, view = null, listKey = null }: Indicators & {
   genre?: string | null;
   view?: string | null;
   listKey?: string | null;
@@ -60,8 +71,14 @@ function Navigation({ incoming, genre = null, view = null, listKey = null }: {
             className={`relative flex-1 whitespace-nowrap rounded-full px-1 py-1.5 md:px-4 ${tabStyle(item.active)}`}
           >
             {item.label}
+            {item.href === "/friends" && unread > 0 && (
+              <span className="absolute -top-1.5 -right-0.5 min-w-4 rounded-full bg-(--accent) px-1 text-[10px] leading-4 font-bold text-white ring-2 ring-(--surface)">
+                <span aria-hidden>{unread > 99 ? "99+" : unread}</span>
+                <span className="sr-only">, {unread} unread matchup {unread === 1 ? "answer" : "answers"}</span>
+              </span>
+            )}
             {item.href === "/friends" && incoming && (
-              <span className={`absolute top-1 right-1 size-2 rounded-full ${item.active ? "bg-white" : "bg-(--accent-soft)"}`}>
+              <span className={`absolute top-1 left-1 size-2 rounded-full ${item.active ? "bg-white" : "bg-(--accent-soft)"}`}>
                 <span className="sr-only">, pending friend requests</span>
               </span>
             )}
@@ -75,7 +92,8 @@ function Navigation({ incoming, genre = null, view = null, listKey = null }: {
 export function HeaderSignIn() {
   const pathname = usePathname();
   const params = useSearchParams();
-  const keepPage = isScreenKind(pathname.slice(1)) || pathname.startsWith("/share/") || pathname.startsWith("/p/");
+  const keepPage = isScreenKind(pathname.slice(1)) || pathname.startsWith("/share/") ||
+    pathname.startsWith("/p/") || pathname.startsWith("/matchup/");
   const destination = pathname + (params.size ? `?${params}` : "");
   return (
     <Link

@@ -2,27 +2,9 @@
 import { createDbClient } from "../src/db/client";
 
 async function main() {
-  if (process.argv.includes("--production-release")) {
-    if (process.env.VERCEL_ENV === "preview") return;
-    if (
-      process.env.VERCEL_ENV !== "production" ||
-      process.env.VERCEL_GIT_REPO_ID !== "1227544111" ||
-      process.env.VERCEL_GIT_COMMIT_REF !== "main" ||
-      !/^(libsql|https):\/\//.test(process.env.DATABASE_URL ?? "") ||
-      !process.env.TURSO_AUTH_TOKEN
-    ) {
-      throw new Error("Expected the SongRanker production environment.");
-    }
-  }
   if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL before migrating.");
   const client = createDbClient().$client;
   try {
-    if (process.argv.includes("--production-release")) {
-      // Confirm this is the existing SongRanker schema before the first write.
-      await client.execute("SELECT user_a, user_b, sender_id FROM friend_requests LIMIT 0");
-      await client.execute("SELECT user_id, list_key, song_id FROM rankings LIMIT 0");
-      await client.execute("SELECT kind, title_id, position, goodreads_rating FROM screen_rankings LIMIT 0");
-    }
     await client.batch([
       "SELECT id, name, email FROM users LIMIT 0",
       `CREATE TABLE IF NOT EXISTS matchups (
