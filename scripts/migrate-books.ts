@@ -3,24 +3,9 @@
 import { createDbClient } from "../src/db/client";
 
 async function main() {
-  if (process.argv.includes("--production-release")) {
-    if (process.env.VERCEL_ENV === "preview") return;
-    if (
-      process.env.VERCEL_ENV !== "production" ||
-      process.env.VERCEL_GIT_REPO_ID !== "1227544111" ||
-      process.env.VERCEL_GIT_COMMIT_REF !== "main" ||
-      !/^(libsql|https):\/\//.test(process.env.DATABASE_URL ?? "") ||
-      !process.env.TURSO_AUTH_TOKEN
-    ) {
-      throw new Error("Expected the SongRanker production environment.");
-    }
-  }
   if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL before migrating.");
   const client = createDbClient().$client;
   try {
-    if (process.argv.includes("--production-release")) {
-      await client.execute("SELECT u.id, r.list_key, s.status, a.deezer_artist_id FROM users u, rankings r, insertion_sessions s, artists a LIMIT 0");
-    }
     const columns = await client.execute("PRAGMA table_info(screen_titles)");
     const migrated = columns.rows.some((row) => row.name === "author");
     if (!migrated) {

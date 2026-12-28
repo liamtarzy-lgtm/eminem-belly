@@ -12,6 +12,8 @@ import {
   getStats,
 } from "@/lib/ranking/queries";
 import { RankingList } from "../_components/RankingList";
+import { RerankSongs } from "../_components/RerankSongs";
+import { nextQueuedSong, songListVersion } from "@/lib/ranking/rerank";
 import { AlbumList } from "../_components/AlbumList";
 import { ListTabs } from "../_components/ListTabs";
 import { StatStrip } from "../_components/StatStrip";
@@ -56,7 +58,7 @@ export default async function ListPage({
     const count = await getRankingCount(userId, list.key);
     return <SaveGate count={count} label={list.kind === "all" ? "all-artist" : list.label} />;
   }
-  const [ranking, albumRankings, activeSession, stats, savedIds, savedSongs] =
+  const [ranking, albumRankings, activeSession, stats, savedIds, savedSongs, queued] =
     await Promise.all([
       getRanking(userId, list.key),
       hasAlbums
@@ -66,6 +68,7 @@ export default async function ListPage({
       getStats(userId, list.key),
       getSavedSongIds(userId),
       getSavedSongs(userId),
+      nextQueuedSong(userId, list.key),
     ]);
 
   return (
@@ -99,6 +102,18 @@ export default async function ListPage({
       <StatStrip stats={stats} />
 
       <ListTabs active={view} showAlbums={hasAlbums} />
+
+      {view !== "saved" && (
+        <RerankSongs
+          key={userId + ":" + list.key}
+          accountId={userId}
+          listKey={list.key}
+          scope={list.label}
+          count={ranking.length}
+          remaining={queued?.remaining ?? 0}
+          version={songListVersion(userId, list.key, ranking, activeSession)}
+        />
+      )}
 
       {view !== "albums" && (
         <PlaylistButton

@@ -73,7 +73,7 @@ test("comparing a friend's ranking with the signed-in viewer", async (t) => {
     }
     const screenRanks = async (kind: "shows" | "movies") => {
       const items = await getViewerScreenRanking(viewer, owner, kind);
-      assert.ok(items);
+      assert.ok(Array.isArray(items));
       return new Map(withScreenRanks(items).map((item) => [item.id, item.rank]));
     };
     const tv = await screenRanks("shows");
@@ -94,6 +94,54 @@ test("comparing a friend's ranking with the signed-in viewer", async (t) => {
     const movies = await screenRanks("movies");
     assert.equal(movies?.get(movie), 1);
     assert.equal(movies?.get("tt0903747"), undefined);
+  });
+
+  await t.test("shared books omit owner ratings and comparisons use the viewer’s own stars", async () => {
+    const { getOwnScreenRanking, getScreenRanking, placeScreenTitle } = await import("@/lib/screen/data");
+    const { getFriendRanks } = await import("@/lib/friends/affinity");
+    const { getFriendsWhoRanked } = await import("@/lib/friends/also-ranked");
+    const kind = "books";
+    const titleId = `book:${"a".repeat(32)}`;
+    await db.insert(schema.screenTitles).values({
+      kind, id: titleId, title: "A novel", author: "Author", genres: [],
+    });
+    await db.insert(schema.screenRankings).values([
+      { userId: owner, kind, titleId, position: 1, goodreadsRating: 5 },
+      { userId: viewer.userId, kind, titleId, position: 1, goodreadsRating: 3 },
+    ]);
+    const [shared] = await getScreenRanking(owner, kind);
+    assert.equal(shared.author, "Author");
+    assert.equal(shared.goodreadsRating, undefined);
+    assert.deepEqual(await getViewerScreenRanking(null, owner, kind), []);
+    const mine = await getViewerScreenRanking(viewer, owner, kind);
+    assert.ok(Array.isArray(mine));
+    assert.equal(mine[0].goodreadsRating, 3);
+
+    const firstReader = "new-reader";
+    await db.insert(schema.users).values({ id: firstReader });
+    assert.ok(await placeScreenTitle(firstReader, kind, shared, 0, []));
+    const [first] = await getOwnScreenRanking(firstReader, kind);
+    assert.equal(first.author, "Author");
+    assert.equal(first.goodreadsRating, null);
+    assert.ok(await placeScreenTitle(viewer.userId, kind, shared, 0, [titleId]));
+    assert.equal((await getOwnScreenRanking(viewer.userId, kind))[0].goodreadsRating, 3);
+    assert.equal((await getOwnScreenRanking(owner, kind))[0].goodreadsRating, 5);
+
+    assert.deepEqual(await getFriendRanks(viewer.userId, kind, [titleId]), {
+      [titleId]: [{ name: "A friend", rank: 1 }],
+    });
+    assert.deepEqual(await getFriendsWhoRanked(viewer.userId, kind), [
+      { id: owner, name: null, image: null, href: "/friends/alice/books" },
+    ]);
+
+    // A viewer finishing a rerank can resume it without seeing placement
+    // controls on someone else's list. Queued titles remain private.
+    await db.insert(schema.screenTitles).values({ kind, id: "next", title: "Next", genres: [] });
+    await db.insert(schema.screenQueue).values({
+      kind, userId: viewer.userId, titleId: "next", goodreadsRating: 2,
+    });
+    assert.equal(await getViewerScreenRanking(viewer, owner, kind), "reranking");
+    assert.deepEqual((await getScreenRanking(viewer.userId, kind)).map(({ id }) => id), [titleId]);
   });
 
   await removeFriend(viewer.userId, owner);

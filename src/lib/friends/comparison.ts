@@ -2,8 +2,8 @@ import "server-only";
 import type { Viewer } from "@/lib/session";
 import type { ListKey } from "@/lib/lists";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
-import { getScreenRanking } from "@/lib/screen/data";
-import type { ScreenKind } from "@/lib/screen/types";
+import { getOwnScreenRanking, getScreenQueue } from "@/lib/screen/data";
+import type { ScreenKind, ScreenTitle } from "@/lib/screen/types";
 
 // These helpers only read the viewer's own ranking. Each route must authorize
 // access to the owner's list independently, before using it for comparisons.
@@ -19,8 +19,14 @@ export async function getViewerScreenRanking(
   viewer: Viewer | null,
   ownerId: string,
   kind: ScreenKind,
-) {
+): Promise<ScreenTitle[] | "reranking" | null> {
   if (viewer?.userId === ownerId) return null;
-  // A comparison may need opponents that aren't on the shared list.
-  return viewer ? getScreenRanking(viewer.userId, kind) : [];
+  if (!viewer) return [];
+  // Use the viewer's copy for comparisons, including their private Goodreads
+  // ratings. Point back to any in-progress full rerank before offering more picks.
+  const [ranking, queue] = await Promise.all([
+    getOwnScreenRanking(viewer.userId, kind),
+    getScreenQueue(viewer.userId, kind, 1),
+  ]);
+  return queue.length ? "reranking" : ranking;
 }

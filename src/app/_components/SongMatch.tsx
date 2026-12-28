@@ -12,16 +12,20 @@ export type Match = Extract<Awaited<ReturnType<typeof rankSharedSong>>, { kind: 
 type Props = {
   match: Match;
   showScope?: boolean;
+  remaining?: number;
   pending: boolean;
   error?: string;
   onChoose: (choice: SharedSongAnswer["choice"]) => void;
   onClose: () => void;
 };
 
-export function SongMatch({ match, showScope, pending, error, onChoose, onClose }: Props) {
+export function SongMatch({ match, showScope, remaining, pending, error, onChoose, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const firstChoice = useRef<HTMLButtonElement>(null);
   const { target, opponent, progress: { current, max }, scope, friends } = match;
+  const progress = remaining
+    ? `${remaining} ${remaining === 1 ? "song" : "songs"} left${max > 1 ? ` · Pick ${current} of up to ${max}` : ""}`
+    : current >= max ? "Final pick" : `Pick ${current} of up to ${max}`;
 
   useEffect(() => {
     const el = dialog.current!;
@@ -48,7 +52,7 @@ export function SongMatch({ match, showScope, pending, error, onChoose, onClose 
     >
       <p role="status" className="text-center text-xs font-semibold tracking-wider text-(--accent-soft) uppercase">
         {showScope && <>{scope} · </>}
-        {pending ? "Saving…" : current >= max ? "Final pick" : `Pick ${current} of up to ${max}`}
+        {pending ? "Saving…" : progress}
       </p>
       <h2 id="song-match-title" className="my-3 text-center text-xl font-bold tracking-tight sm:text-3xl">
         Which song do you prefer?

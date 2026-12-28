@@ -35,7 +35,7 @@ test("friend profile matches", async (t) => {
   ]);
 
   await t.test("empty profiles, guests on either side and self comparisons", async () => {
-    const empty = { songs: 0, movies: 0, shows: 0, highlights: [] };
+    const empty = { songs: 0, movies: 0, shows: 0, books: 0, highlights: [] };
     for (const id of ["", "me", "guest_1", "empty"]) {
       assert.deepEqual(await getProfileMatches("me", id), empty);
       assert.deepEqual(await getProfileMatches(id, "me"), empty);
@@ -44,7 +44,7 @@ test("friend profile matches", async (t) => {
 
   await t.test("counts distinct songs across lists but compares ranks on the same list", async () => {
     assert.deepEqual(await getProfileMatches("me", "friend"), {
-      songs: 3, movies: 0, shows: 0,
+      songs: 3, movies: 0, shows: 0, books: 0,
       highlights: [{
         key: "a:1", title: "Song 2", subtitle: "Artist", pictureUrl: "cover",
         viewerRank: 1, ownerRank: 2,
@@ -61,6 +61,8 @@ test("friend profile matches", async (t) => {
       { kind: "shows", id: "s", title: "Shared series", genres: [], year: 2009 },
       { kind: "shows", id: "s:1", title: "Season 1", genres: [] },
       { kind: "shows", id: "s:2", title: "Season 2", genres: [] },
+      { kind: "books", id: "m", title: "Novel", author: "Writer", genres: [], poster: "cover" },
+      { kind: "books", id: "s", title: "Story", genres: [] },
     ]);
     await db.insert(schema.screenRankings).values([
       { userId: "me", kind: "movies", titleId: "y", position: 1, tieGroup: "a" },
@@ -73,11 +75,15 @@ test("friend profile matches", async (t) => {
       { userId: "friend", kind: "shows", titleId: "s:2", position: 1, tieGroup: "b" },
       { userId: "friend", kind: "shows", titleId: "y", position: 2, tieGroup: "b" },
       { userId: "friend", kind: "shows", titleId: "s", position: 3 },
+      { userId: "me", kind: "books", titleId: "m", position: 1, goodreadsRating: 5 },
+      { userId: "friend", kind: "books", titleId: "s", position: 1 },
+      { userId: "friend", kind: "books", titleId: "m", position: 2, goodreadsRating: 3 },
     ]);
     assert.deepEqual(await getProfileMatches("me", "friend"), {
-      songs: 3, movies: 2, shows: 1,
+      songs: 3, movies: 2, shows: 1, books: 1,
       highlights: [
         { key: "movies", title: "Shared film", subtitle: "Movie · 2010", pictureUrl: "poster", viewerRank: 1, ownerRank: 1 },
+        { key: "books", title: "Novel", subtitle: "Book · Writer", pictureUrl: "cover", viewerRank: 1, ownerRank: 2 },
         { key: "a:1", title: "Song 2", subtitle: "Artist", pictureUrl: "cover", viewerRank: 1, ownerRank: 2 },
         { key: "shows", title: "Shared series", subtitle: "TV show · 2009", pictureUrl: null, viewerRank: 2, ownerRank: 3 },
       ],
@@ -98,7 +104,7 @@ test("friend profile matches", async (t) => {
       { userId: "sparse", kind: "movies", titleId: "x", position: 1 },
     ]);
     assert.deepEqual(await getProfileMatches("other", "sparse"), {
-      songs: 2, movies: 1, shows: 0,
+      songs: 2, movies: 1, shows: 0, books: 0,
       highlights: [{
         key: "all", title: "Song 11", subtitle: "All songs", pictureUrl: null,
         viewerRank: 10, ownerRank: 2,
@@ -118,7 +124,7 @@ test("friend profile matches", async (t) => {
     // A #12 pick and a missing artist both count without producing a broken
     // link. A missing release year leaves a plain category label.
     assert.deepEqual(await getProfileMatches("late", "other"), {
-      songs: 2, movies: 1, shows: 0,
+      songs: 2, movies: 1, shows: 0, books: 0,
       highlights: [{
         key: "movies", title: "Second film", subtitle: "Movie", pictureUrl: null,
         viewerRank: 1, ownerRank: 1,

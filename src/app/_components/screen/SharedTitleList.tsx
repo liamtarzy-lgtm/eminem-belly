@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { bookKey } from "@/lib/books/identity";
 import { withScreenRanks } from "@/lib/screen/placement";
 import { baseScreenId } from "@/lib/screen/seasons";
-import { screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
+import { screenNoun, screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { RankingTabs } from "../ListTabs";
 import { MIN_TIER_ITEMS } from "../TierGrid";
 import { rankButtonClass, restoreFocus, ViewerRank } from "../ViewerRank";
@@ -16,13 +17,13 @@ type Props = {
   kind: ScreenKind;
   items: ScreenTitle[];
   accountId: string | null;
-  ranking: ScreenTitle[] | null;
+  ranking: ScreenTitle[] | "reranking" | null;
   listHref: string;
   tiers: boolean;
 };
 
 export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking, listHref, tiers }: Props) {
-  const ranking = viewerRanking ?? [];
+  const ranking = Array.isArray(viewerRanking) ? viewerRanking : [];
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -36,19 +37,25 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
 
   // Display ranks come from the viewer's entire list, even for titles
   // whose tie partners are missing from the shared list.
-  const ranks = new Map(withScreenRanks(ranking).map((row) => [row.id, row.rank]));
+  const rows = withScreenRanks(ranking);
+  const ranks = new Map(rows.map((row) => [row.id, row]));
+  // Also recognize an edition imported with a different catalog ID.
+  const books = kind === "books" ? new Map(rows.map((row) => [bookKey(row), row])) : null;
   const seasons = new Map<string, number>();
-  for (const id of ranks.keys()) {
-    const series = baseScreenId(id);
-    if (id !== series) seasons.set(series, (seasons.get(series) ?? 0) + 1);
+  if (kind === "shows") {
+    for (const id of ranks.keys()) {
+      const series = baseScreenId(id);
+      if (id !== series) seasons.set(series, (seasons.get(series) ?? 0) + 1);
+    }
   }
 
   function viewerAction(item: ScreenTitle) {
-    const rank = ranks.get(item.id);
+    const own = ranks.get(item.id) ?? books?.get(bookKey(item));
+    const rank = own?.rank;
 
     // A whole series and its individual seasons can't coexist. Point to
     // the viewer's existing choice instead of offering an invalid addition.
-    const seriesRank = ranks.get(baseScreenId(item.id));
+    const seriesRank = kind === "shows" ? ranks.get(baseScreenId(item.id))?.rank : undefined;
     const count = seasons.get(item.id);
     if (rank === undefined && (seriesRank || count)) {
       const label = seriesRank ? `Series #${seriesRank}` : `${count} season${count === 1 ? "" : "s"}`;
@@ -69,7 +76,8 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
       setSelectedId(item.id);
       setError("");
       setNote("");
-      pick(item);
+      // Re-ranking a book should show the viewer's own Goodreads rating.
+      pick(own ?? item);
     }
 
     return (
@@ -82,7 +90,7 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
             disabled={pending}
             onClick={choose}
             status={ranking.length === 1
-              ? `Rank another ${kind === "shows" ? "show" : "movie"} first to compare.`
+              ? `Rank another ${screenNoun(kind)} first to compare.`
               : undefined}
           />
         ) : (
@@ -107,10 +115,18 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
     );
   }
 
-  const action = viewerRanking ? viewerAction : undefined;
+  const action = Array.isArray(viewerRanking) ? viewerAction : undefined;
   const showTabs = items.length >= MIN_TIER_ITEMS;
   return (
     <>
+      {viewerRanking === "reranking" && (
+        <div className="mb-4 rounded-xl border border-(--border) bg-(--surface) px-4 py-3 text-sm">
+          Finish reranking your list to compare picks here.{" "}
+          <Link href={screenPath(kind, null, "list")} className="font-semibold text-(--accent-soft) hover:underline">
+            Resume reranking →
+          </Link>
+        </div>
+      )}
       {showTabs && (
         <div className="mb-4 flex justify-center">
           <RankingTabs

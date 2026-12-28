@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ListKey } from "@/lib/lists";
 import { getSongById } from "./queries";
+import { dequeueSongs } from "./rerank";
 
 const { rankings, insertionSessions, comparisons } = schema;
 const draftSchema = z.object({
@@ -31,11 +32,17 @@ export async function placePickedSong(
   return placeSong(userId, listKey, songId, draft, useStarterPair ? "browse" : "pick", replaceSessionId);
 }
 
+export async function placeQueuedSong(
+  userId: string, listKey: ListKey, songId: number, queueId: number, draft: SongReorder, replaceSessionId?: number,
+) {
+  return placeSong(userId, listKey, songId, draft, "pick", replaceSessionId, queueId);
+}
+
 // Replaying a short set of choices keeps the original list visible until
 // the last pick. Closing the dialog or going back requires no rollback.
 async function placeSong(
   userId: string, listKey: ListKey, songId: number, draft: SongReorder,
-  mode: "existing" | "pick" | "browse", replaceSessionId?: number,
+  mode: "existing" | "pick" | "browse", replaceSessionId?: number, queueId?: number,
 ) {
   const parsed = draftSchema.safeParse(draft);
   if (!parsed.success) return unavailable;
@@ -43,6 +50,7 @@ async function placeSong(
   const inList = and(eq(rankings.userId, userId), eq(rankings.listKey, listKey));
   const fields = { id: rankings.songId, tie: rankings.tiedWithSongId };
   const rows = await db.select(fields).from(rankings).where(inList).orderBy(asc(rankings.position));
+  if (queueId && (!rows.length || rows.some(row => row.id === songId))) return unavailable;
   const active = and(
     eq(insertionSessions.userId, userId), eq(insertionSessions.listKey, listKey),
     eq(insertionSessions.status, "active"),
@@ -123,6 +131,10 @@ async function placeSong(
     // the ranking or the unfinished insertion while the dialog was open.
     const fresh = await tx.select(fields).from(rankings).where(inList).orderBy(asc(rankings.position));
     if (JSON.stringify(fresh) !== JSON.stringify(rows)) return unavailable;
+    if (queueId && !await tx.select({ id: insertionSessions.id }).from(insertionSessions)
+      .where(and(eq(insertionSessions.id, queueId), eq(insertionSessions.status, "queued"),
+        eq(insertionSessions.userId, userId), eq(insertionSessions.listKey, listKey),
+        eq(insertionSessions.targetSongId, songId))).get()) return unavailable;
     const current = await tx.select().from(insertionSessions).where(active).get();
     if (useStarter && (current?.id !== starter?.id || current?.targetSongId !== starter?.targetSongId ||
       current?.pairSongId !== starter?.pairSongId)) return unavailable;
@@ -152,6 +164,7 @@ async function placeSong(
         tiedWithSongId: pairSongId && tied && row.id === songId ? pairSongId : row.tie,
         updatedAt: now,
       })));
+      await dequeueSongs(userId, listKey, additions.map(row => row.id), tx);
     }
     // On an empty list there was no comparison to log or undo.
     if (!opponents.length) return { kind: "ranked" } as const;

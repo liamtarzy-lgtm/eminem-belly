@@ -10,6 +10,7 @@ type PreviewProps = { kind: ScreenKind; item: ScreenTitle };
 // for a first pick that would otherwise be ranked immediately.
 export function TrailerButton({ kind, item, className }: PreviewProps & { className: string }) {
   const [open, setOpen] = useState(false);
+  if (kind === "books") return null;
   const name = screenTitleLabel(item);
   return (
     <>

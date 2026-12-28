@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FriendRanks } from "@/lib/friends/affinity";
-import { screenTitleLabel, type ScreenChoice, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
+import { GoodreadsRating } from "./Goodreads";
+import { screenLabel, screenTitleLabel, type ScreenChoice, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { FriendRankHint } from "../FriendRankHint";
 import { Poster, SeasonCredit } from "./Poster";
 import { ScreenPreview } from "./ScreenPreview";
@@ -10,6 +11,7 @@ import { ScreenPreview } from "./ScreenPreview";
 type Props = {
   kind: ScreenKind;
   signedIn: boolean;
+  remaining?: number;
   target: ScreenTitle;
   opponent: ScreenTitle;
   current: number;
@@ -23,6 +25,7 @@ type Props = {
 export function ScreenMatch({
   kind,
   signedIn,
+  remaining,
   target,
   opponent,
   current,
@@ -36,10 +39,10 @@ export function ScreenMatch({
   const firstChoice = useRef<HTMLButtonElement>(null);
   const [preview, setPreview] = useState<ScreenTitle | null>(null);
   const [hints, setHints] = useState<{ query: string; ranks: FriendRanks }>();
+  const targetId = target.rankingId ?? target.id;
+  const opponentId = opponent.rankingId ?? opponent.id;
   const query = new URLSearchParams([
-    ["kind", kind],
-    ["id", target.id],
-    ["id", opponent.id],
+    ["kind", kind], ["id", targetId], ["id", opponentId],
   ]).toString();
   const ranks = signedIn && hints?.query === query ? hints.ranks : undefined;
 
@@ -96,7 +99,10 @@ export function ScreenMatch({
         role="status"
         className="text-center text-xs font-semibold tracking-wider text-(--accent-soft) uppercase"
       >
-        {pending ? "Saving…" : current === total ? "Final pick" : `Pick ${current} of up to ${total}`}
+        {remaining ? `${remaining} left · ` : ""}
+        {pending ? "Saving…" : current === total
+          ? remaining && remaining > 1 ? "Last pick for this spot" : "Final pick"
+          : `Pick ${current} of up to ${total}`}
       </p>
       <h2 id="match-title" className="my-3 text-center text-xl font-bold tracking-tight sm:text-3xl">
         Which do you like more?
@@ -112,7 +118,9 @@ export function ScreenMatch({
                 ref={item.id === target.id ? firstChoice : undefined}
                 type="button"
                 disabled={pending}
-                aria-label={`Choose ${name}`}
+                aria-label={item.goodreadsRating
+                  ? `Choose ${name}. Your Goodreads rating was ${item.goodreadsRating} out of 5.`
+                  : `Choose ${name}`}
                 className="group flex w-full flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border border-(--border) bg-(--surface) p-2 transition hover:border-(--accent) focus-visible:outline-(--accent-soft) disabled:opacity-60 sm:p-4"
                 onClick={() => choose(target.id === item.id)}
               >
@@ -122,30 +130,33 @@ export function ScreenMatch({
                 >
                   {item.title}
                 </span>
-                {item.year && <span className="mt-1 text-xs text-neutral-400">{item.year}</span>}
+                {(item.author || item.year) && <span className="mt-1 text-xs wrap-anywhere text-neutral-400">{item.author || item.year}</span>}
+                <GoodreadsRating rating={item.goodreadsRating} />
               </button>
-              {ranks?.[target.id]?.length || ranks?.[opponent.id]?.length ? (
+              {ranks?.[targetId]?.length || ranks?.[opponentId]?.length ? (
                 <div className="flex h-8 w-full justify-center">
                   <FriendRankHint
                     title={name}
-                    scope={kind === "shows" ? "All TV shows" : "All movies"}
-                    entries={ranks[item.id]}
+                    scope={`All ${screenLabel(kind)}`}
+                    entries={ranks[item.rankingId ?? item.id]}
                   />
                 </div>
               ) : null}
-              <button
-                type="button"
-                aria-label={`${active ? "Close preview for" : "Play preview for"} ${name}`}
-                aria-pressed={active}
-                disabled={pending}
-                onClick={() => setPreview(active ? null : item)}
-                className="flex min-h-10 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium text-neutral-300 hover:bg-(--surface-2) hover:text-foreground aria-pressed:text-(--accent-soft)"
-              >
-                <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                  <path d={active ? "M2 2h12v12H2z" : "M3 1L15 8L3 15z"} />
-                </svg>
-                {active ? "Close" : item.id.includes(":s") ? "Series preview" : "Preview"}
-              </button>
+              {kind !== "books" && (
+                <button
+                  type="button"
+                  aria-label={`${active ? "Close preview for" : "Play preview for"} ${name}`}
+                  aria-pressed={active}
+                  disabled={pending}
+                  onClick={() => setPreview(active ? null : item)}
+                  className="flex min-h-10 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium text-neutral-300 hover:bg-(--surface-2) hover:text-foreground aria-pressed:text-(--accent-soft)"
+                >
+                  <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                    <path d={active ? "M2 2h12v12H2z" : "M3 1L15 8L3 15z"} />
+                  </svg>
+                  {active ? "Close" : item.id.includes(":s") ? "Series preview" : "Preview"}
+                </button>
+              )}
             </div>
           );
         })}
@@ -188,7 +199,7 @@ export function ScreenMatch({
           onClick={onCancel}
           className="p-2 hover:text-foreground"
         >
-          Cancel
+          {remaining ? "Pause" : "Cancel"}
         </button>
       </div>
       <SeasonCredit items={[target, opponent]} />

@@ -25,8 +25,8 @@ export default async function SignInPage({
     message = "Sign in to find people by name, manage friend requests and compare rankings.";
   } else if (path?.startsWith("/friends/")) {
     message = "Sign in to see profiles and compare rankings with your friends.";
-  } else if (path === "/shows" || path === "/movies") {
-    const category = path === "/shows" ? "TV show" : "movie";
+  } else if (path === "/shows" || path === "/movies" || path === "/books") {
+    const category = path === "/shows" ? "TV show" : path === "/books" ? "book" : "movie";
     message = `Sign in to save your ${category} ranking and pick up where you left off on any device.`;
   }
 
@@ -43,7 +43,7 @@ export default async function SignInPage({
 
       <p className="text-center text-xs text-(--muted)">
         Signed-in users can find you by name and see your profile photo.
-        Friends can see your rankings. Saved songs stay private.
+        Friends can see your rankings. Saved songs and Goodreads ratings stay private.
       </p>
     </div>
   );

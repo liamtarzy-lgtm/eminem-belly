@@ -37,7 +37,7 @@ function hasRanking(userId: string, listKey: string) {
   );
 }
 
-// Keep TV and movie keys out of the music list parser and selection cookie.
+// Keep non-music keys out of the music list parser and selection cookie.
 export function inviteListKey(value: unknown) {
   if (typeof value !== "string") return null;
   return isScreenKind(value) ? value : parseListKey(value);
@@ -240,6 +240,7 @@ export async function getPendingInvites(senderId: string) {
       label: sql<string>`case ${invites.listKey}
         when 'shows' then 'TV shows'
         when 'movies' then 'Movies'
+        when 'books' then 'Books'
         else coalesce(${artists.name}, 'All songs') end`,
     })
     .from(invites)

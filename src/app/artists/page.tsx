@@ -115,9 +115,9 @@ export default async function ArtistsPage() {
 
       <footer className="border-t border-(--border) pt-5 text-sm text-neutral-400">
         You can also rank{" "}
-        <Link href="/movies" prefetch={false} className="font-medium text-(--accent-soft) hover:underline">movies</Link>{" "}
-        and{" "}
-        <Link href="/shows" prefetch={false} className="font-medium text-(--accent-soft) hover:underline">TV shows</Link>.
+        <Link href="/movies" prefetch={false} className="font-medium text-(--accent-soft) hover:underline">movies</Link>,{" "}
+        <Link href="/shows" prefetch={false} className="font-medium text-(--accent-soft) hover:underline">TV shows</Link>{" "}
+        and <Link href="/books" prefetch={false} className="font-medium text-(--accent-soft) hover:underline">books</Link>.
       </footer>
     </div>
   );

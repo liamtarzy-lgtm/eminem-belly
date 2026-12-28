@@ -26,6 +26,7 @@
     "@libsql/client": "^0.17.3",
     "@next/third-parties": "16.2.4",
     "@vercel/oidc": "6.0.7",
+    "csv-parse": "^7.0.3",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
     "next": "16.2.4",

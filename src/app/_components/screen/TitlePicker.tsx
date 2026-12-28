@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { appendTitlePage, type TitlePage } from "@/lib/screen/paging";
 import { inGenre, withScreenRanks } from "@/lib/screen/placement";
 import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
-import { screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
+import { bookKey } from "@/lib/books/identity";
+import { screenLabel, screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { Poster } from "./Poster";
 import { TrailerButton } from "./ScreenPreview";
 
@@ -14,6 +15,7 @@ type Props = {
   genre: string | null;
   picks: TitlePage;
   ranking: ScreenTitle[];
+  queue: ScreenTitle[];
   onPick: (item: ScreenTitle) => void;
   disabled: boolean;
 };
@@ -24,7 +26,7 @@ export function TitlePicker(props: Props) {
   const { kind, genre } = props;
   const [text, setText] = useState("");
   const query = text.trim();
-  const label = kind === "shows" ? "TV shows" : "movies";
+  const label = screenLabel(kind);
 
   return (
     <section className="mt-5">
@@ -45,7 +47,7 @@ export function TitlePicker(props: Props) {
         <input
           type="search"
           aria-label={`Search ${label}`}
-          placeholder={`Search ${genre ? genre + " " : ""}${label}…`}
+          placeholder={kind === "books" ? "Search by title or author…" : `Search ${genre ? genre + " " : ""}${label}…`}
           autoComplete="off"
           maxLength={100}
           value={text}
@@ -61,7 +63,7 @@ export function TitlePicker(props: Props) {
 
 // Keep the input mounted while replacing the results and canceling any
 // pending requests when the search changes.
-function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: Props & { query: string }) {
+function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disabled }: Props & { query: string }) {
   const [page, setPage] = useState<TitlePage>(query ? { items: [], nextOffset: 0 } : picks);
   const [limit, setLimit] = useState(gridBatch);
   const [status, setStatus] = useState<"idle" | "loading" | "error">(query ? "loading" : "idle");
@@ -118,6 +120,8 @@ function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: 
   const ranks = new Map(
     withScreenRanks(ranking.filter((item) => inGenre(item, genre))).map((item) => [item.id, item]),
   );
+  const books = kind === "books" ? new Map(Array.from(ranks.values(), (item) => [bookKey(item), item])) : null;
+  const waiting = new Map(queue.map((item) => [books ? bookKey(item) : item.id, item]));
   const visible = items.slice(0, limit);
 
   return (
@@ -131,11 +135,11 @@ function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: 
         </h2>
         <a
           className="text-xs text-neutral-400 hover:underline"
-          href="https://www.stremio.com/"
+          href={books ? "https://openlibrary.org/" : "https://www.stremio.com/"}
           target="_blank"
           rel="noreferrer"
         >
-          Data by Cinemeta
+          Data by {books ? "Open Library" : "Cinemeta"}
         </a>
       </div>
       {loading ? (
@@ -161,8 +165,9 @@ function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: 
       ) : (
         <ul className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-5 sm:gap-x-5 sm:gap-y-6">
           {visible.map((item) => {
-            const ranked = placed.has(item.id);
-            const current = ranks.get(item.id);
+            const current = ranks.get(item.id) ?? books?.get(bookKey(item));
+            const queued = waiting.get(books ? bookKey(item) : item.id);
+            const ranked = !!current || placed.has(item.id);
             const anthology = kind === "shows" && anthologyFor(item.id);
             const name = screenTitleLabel(item);
             // A re-rank with no visible opponent would silently drop a hidden tie.
@@ -182,7 +187,7 @@ function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: 
                           ? `${name} already ranked${rank ? " " + rank : ""}`
                           : `Rank ${name}`
                   }
-                  onClick={() => onPick(current ?? item)}
+                  onClick={() => onPick(current ?? queued ?? item)}
                   className="group block w-full rounded-xl text-left enabled:cursor-pointer focus-visible:outline-(--accent-soft)"
                 >
                   <span className="relative block">
@@ -197,7 +202,8 @@ function TitleResults({ kind, genre, query, picks, ranking, onPick, disabled }: 
                     {item.title}
                   </span>
                   <span className="mt-0.5 block truncate text-xs text-neutral-400">
-                    {item.year && `${item.year} · `}
+                    {item.author ?? (item.year && `${item.year} · `)}
+                    {item.author && ranked && " · "}
                     {anthology ? (
                       <span className="font-medium text-neutral-300">Seasons ▾</span>
                     ) : rerank ? (

@@ -3,11 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getOrCreateViewerId, getViewer } from "@/lib/session";
+import { lookupBook, storedBookId } from "@/lib/books/catalog";
+import { bookKey, isBookId } from "@/lib/books/identity";
 import { lookupTitle } from "./catalog";
 import {
   conflictsWithShow,
   getSavedScreenTitle,
   getScreenRanking,
+  getScreenQueue,
+  startScreenRerank,
   placeScreenTitle,
   removeScreenTitle,
   replaceShow,
@@ -16,10 +20,10 @@ import { inGenre, placement, withScreenRanks } from "./placement";
 import { baseScreenId, isScreenId, seasonOptions } from "./seasons";
 import { SCREEN_GENRES, type ScreenTitle } from "./types";
 
-const screenId = z.string().refine(isScreenId);
+const screenId = z.string().refine((id) => isScreenId(id) || isBookId(id));
 
 const target = z.object({
-  kind: z.enum(["shows", "movies"]),
+  kind: z.enum(["shows", "movies", "books"]),
   id: screenId,
   accountId: z.string().nullable(),
 });
@@ -61,8 +65,11 @@ export async function rankTitle(
     revalidatePath(`/${kind}`);
     return { error: "Your list changed. Pick the title again to use the latest order." };
   }
+  if (kind === "books" ? !isBookId(id) : !isScreenId(id)) return { error: "Invalid title." };
   if (kind === "movies" && baseScreenId(id) !== id) return { error: "Invalid movie." };
-  if (kind === "shows" && conflictsWithShow(expectedIds, id)) {
+  if (kind === "books" && genre) return { error: "Books have one list across all genres." };
+  const queued = viewer && kind === "shows" ? await getScreenQueue(viewer.userId, kind) : [];
+  if (kind === "shows" && conflictsWithShow([...expectedIds, ...queued.map((item) => item.id)], id)) {
     return { error: "You already ranked this show. Edit it in your list to change seasons." };
   }
   let result;
@@ -78,15 +85,22 @@ export async function rankTitle(
   const title =
     ranking.find((item) => item.id === id) ??
     (await getSavedScreenTitle(kind, id)) ??
-    (await lookupTitle(kind, id));
+    (kind === "books" ? await lookupBook(id) : await lookupTitle(kind, id));
   if (!title || title.id !== id || !inGenre(title, genre)) {
+    if (kind === "books") return { error: "Couldn’t verify that book. Try searching again." };
     return { error: "Couldn’t verify that title. Try again or search in All genres." };
+  }
+  if (kind === "books" && !expectedIds.includes(id)) {
+    const key = bookKey(title);
+    if (ranking.some((item) => bookKey(item) === key)) {
+      return { error: "This book is already in your list. Open your list to rerank it." };
+    }
   }
   const userId = await getOrCreateViewerId();
   const saved = await placeScreenTitle(
     userId,
     kind,
-    title,
+    kind === "books" && !expectedIds.includes(id) ? { ...title, id: storedBookId(title) } : title,
     result.index,
     expectedIds,
     expectedTies,
@@ -118,7 +132,8 @@ export async function changeSeason(
     revalidatePath("/shows");
     return changedList;
   }
-  if (conflictsWithShow(expectedIds, seasonId, id)) {
+  const queued = await getScreenQueue(viewer.userId, "shows");
+  if (conflictsWithShow([...expectedIds, ...queued.map((item) => item.id)], seasonId, id)) {
     return {
       error:
         seasonId === baseScreenId(id)
@@ -139,9 +154,23 @@ export async function removeTitle(input: z.infer<typeof target>) {
   const parsed = target.safeParse(input);
   if (!parsed.success) return { error: "Invalid title." };
   const { kind, id, accountId } = parsed.data;
+  if (kind === "books" ? !isBookId(id) : !isScreenId(id)) return { error: "Invalid title." };
   if (kind === "movies" && baseScreenId(id) !== id) return { error: "Invalid movie." };
   const viewer = await getViewer();
   if (!viewer || (viewer.isGuest ? null : viewer.userId) !== accountId) return changedAccount;
   await removeScreenTitle(viewer.userId, kind, id);
   revalidatePath(`/${kind}`);
+}
+
+const reset = target.omit({ id: true }).extend(snapshot.shape);
+
+export async function rerankAllTitles(input: z.infer<typeof reset>) {
+  const parsed = reset.safeParse(input);
+  if (!parsed.success) return changedList;
+  const { accountId, kind, expectedIds, expectedTies } = parsed.data;
+  const viewer = await getViewer();
+  if (!viewer || (viewer.isGuest ? null : viewer.userId) !== accountId) return changedAccount;
+  const started = await startScreenRerank(viewer.userId, kind, expectedIds, expectedTies);
+  revalidatePath(`/${kind}`);
+  if (!started) return changedList;
 }

@@ -1,14 +1,58 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { bookKey } from "@/lib/books/identity";
 import { clearSingleTies } from "@/lib/screen/data";
 
 const { rankings, comparisons, insertionSessions, userArtists, savedSongs, users } = schema;
-const { screenRankings, screenTitles } = schema;
+const { screenRankings, screenTitles, screenQueue } = schema;
+
+// A Goodreads import can have a different ID than the same work found by
+// search. Prefer the account's copy (even if queued), then the guest's
+// already-placed copy. Leave the user's existing positions and stars alone.
+async function guestTitles(guestId: string, userId: string) {
+  const rows = await db.all<{
+    owner: string; kind: string; id: string; title: string; author: string | null; rating: number | null;
+  }>(sql`
+    SELECT item.user_id AS owner, title.kind, title.id, title.title, title.author,
+           item.goodreads_rating AS rating
+    FROM (
+      SELECT user_id, kind, title_id, goodreads_rating, 0 AS queued FROM ${screenRankings}
+      WHERE user_id IN (${guestId}, ${userId})
+      UNION ALL
+      SELECT user_id, kind, title_id, goodreads_rating, 1 FROM ${screenQueue}
+      WHERE user_id IN (${guestId}, ${userId})
+    ) AS item
+    JOIN ${screenTitles} AS title ON item.kind = title.kind AND item.title_id = title.id
+    WHERE item.kind = 'books' OR (item.kind = 'shows' AND item.user_id = ${guestId})
+    ORDER BY item.user_id = ${guestId}, item.queued
+  `);
+  const works = new Map<string, string>();
+  const duplicates: string[] = [];
+  const ratings = new Map<string, number>();
+  const prune: [string, string][] = [];
+  for (const row of rows) {
+    if (row.kind === "shows") {
+      prune.push([row.kind, row.id]);
+      continue;
+    }
+    const key = bookKey(row);
+    const previous = works.get(key);
+    if (!previous) works.set(key, row.id);
+    else if (row.owner === guestId) {
+      if (previous !== row.id) {
+        duplicates.push(row.id);
+        prune.push([row.kind, row.id]);
+      }
+      if (row.rating && !ratings.has(previous)) ratings.set(previous, row.rating);
+    }
+  }
+  return { duplicates, ratings, prune };
+}
 
 /**
  * Move a guest's rankings onto the account they just signed in with.
- * An existing song list on the account always wins. Shows and movies append
+ * An existing song list on the account always wins. Other media append
  * any new titles. Returns the song count for the default /list redirect.
  */
 export async function claimGuest(guestId: string, userId: string): Promise<number> {
@@ -73,16 +117,35 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
       .onConflictDoNothing()
       .run();
   }
-  const guestShows = await db
-    .select({ id: screenRankings.titleId })
-    .from(screenRankings)
-    .where(and(eq(screenRankings.userId, guestId), eq(screenRankings.kind, "shows")));
+  const { duplicates, ratings, prune } = await guestTitles(guestId, userId);
+  const mine = sql`
+    SELECT kind, title_id FROM ${screenRankings} WHERE user_id = ${userId}
+    UNION ALL
+    SELECT kind, title_id FROM ${screenQueue} WHERE user_id = ${userId}
+  `;
+  // Look up exact IDs as a set. Only TV needs to check for a whole series
+  // versus an individual season, which would be expensive on large libraries.
+  const newTitle = sql`
+    guest.user_id = ${guestId}
+    AND NOT EXISTS (
+      SELECT 1 FROM (${mine}) AS mine
+      WHERE mine.kind = guest.kind AND mine.title_id = guest.title_id
+    )
+    AND (guest.kind != 'books' OR guest.title_id NOT IN (SELECT value FROM json_each(${JSON.stringify(duplicates)})))
+    AND (guest.kind != 'shows' OR NOT EXISTS (
+      SELECT 1 FROM (${mine}) AS mine
+      WHERE mine.kind = 'shows' AND (
+        mine.title_id GLOB (guest.title_id || ':s*') OR
+        guest.title_id GLOB (mine.title_id || ':s*')
+      )
+    ))
+  `;
   await db.batch([
-    // Keep the account's order, then append new guest titles in guest order
-    // independently for shows and movies. Merge and clean up in one transaction.
+    // Append in guest order, independently for each list. Copy the queue
+    // separately so pending choices never appear as public placements.
     db.run(sql`
-      INSERT INTO ${screenRankings} (user_id, kind, title_id, tie_group, position)
-      SELECT ${userId}, guest.kind, guest.title_id, guest.tie_group,
+      INSERT INTO ${screenRankings} (user_id, kind, title_id, tie_group, goodreads_rating, position)
+      SELECT ${userId}, guest.kind, guest.title_id, guest.tie_group, guest.goodreads_rating,
         coalesce(account.last_position, 0) +
           row_number() OVER (PARTITION BY guest.kind ORDER BY guest.position)
       FROM ${screenRankings} AS guest
@@ -90,26 +153,30 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
         SELECT kind, max(position) AS last_position FROM ${screenRankings}
         WHERE user_id = ${userId} GROUP BY kind
       ) AS account ON account.kind = guest.kind
-      WHERE guest.user_id = ${guestId} AND NOT EXISTS (
-        SELECT 1 FROM ${screenRankings} AS mine
-        WHERE mine.user_id = ${userId} AND mine.kind = guest.kind AND (
-          mine.title_id = guest.title_id OR
-          (guest.kind = 'shows' AND (
-            mine.title_id GLOB (guest.title_id || ':s*') OR
-            guest.title_id GLOB (mine.title_id || ':s*')
-          ))
-        )
-      )
+      WHERE ${newTitle}
     `),
+    db.run(sql`
+      INSERT INTO ${screenQueue} (user_id, kind, title_id, goodreads_rating)
+      SELECT ${userId}, guest.kind, guest.title_id, guest.goodreads_rating
+      FROM ${screenQueue} AS guest WHERE ${newTitle} ORDER BY guest.id
+    `),
+    ...(ratings.size ? [screenRankings, screenQueue].map((table) => db.run(sql`
+      UPDATE ${table} SET goodreads_rating = stars.value
+      FROM json_each(${JSON.stringify(Object.fromEntries(ratings))}) AS stars
+      WHERE user_id = ${userId} AND kind = 'books' AND title_id = stars.key
+        AND goodreads_rating IS NULL AND EXISTS (SELECT 1 FROM ${users} WHERE id = ${guestId})
+    `)) : []),
     clearSingleTies(userId),
     db.delete(screenRankings).where(eq(screenRankings.userId, guestId)),
-    // A whole show on the account takes precedence over a guest season
-    // (and vice versa). Only prune guest titles that no one ranks anymore.
-    ...(guestShows.length ? [db.run(sql`
-      DELETE FROM ${screenTitles} WHERE kind = 'shows'
-        AND id IN (SELECT value FROM json_each(${JSON.stringify(guestShows.map((show) => show.id))}))
+    db.delete(screenQueue).where(eq(screenQueue.userId, guestId)),
+    // A skipped season or edition might still be waiting in another user's queue.
+    ...(prune.length ? [db.run(sql`
+      DELETE FROM ${screenTitles}
+      WHERE (kind, id) IN (SELECT value->>0, value->>1 FROM json_each(${JSON.stringify(prune)}))
         AND NOT EXISTS (SELECT 1 FROM ${screenRankings}
-          WHERE kind = 'shows' AND title_id = ${screenTitles}.id)
+          WHERE kind = ${screenTitles}.kind AND title_id = ${screenTitles}.id)
+        AND NOT EXISTS (SELECT 1 FROM ${screenQueue}
+          WHERE kind = ${screenTitles}.kind AND title_id = ${screenTitles}.id)
     `)] : []),
     // Whatever didn't move goes away with the guest.
     db.delete(rankings).where(eq(rankings.userId, guestId)),

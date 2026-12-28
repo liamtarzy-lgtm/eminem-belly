@@ -21,9 +21,9 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const title = `${SITE_NAME} | Rank Songs, Movies & TV Shows Head to Head`;
+const title = `${SITE_NAME} | Rank Songs, Movies, TV Shows & Books`;
 const description =
-  "Rank your favorite songs, movies and TV shows two at a time. Make a tier list, share your top 10 and compare picks with friends. Start free without an account.";
+  "Rank your favorite songs, movies, TV shows and books two at a time. Make a tier list, share your top 10 and compare picks with friends. Start free without an account.";
 const bingVerification = process.env.BING_SITE_VERIFICATION?.trim();
 
 export const metadata: Metadata = {

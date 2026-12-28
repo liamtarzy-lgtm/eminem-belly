@@ -8,7 +8,7 @@ import { getViewerScreenRanking } from "@/lib/friends/comparison";
 import { parseRequestRef } from "@/lib/friends/invitation";
 import { screenSharePath, validScreenShare } from "@/lib/friends/screen-share";
 import { getScreenRanking } from "@/lib/screen/data";
-import { screenPath } from "@/lib/screen/types";
+import { screenNoun, screenPath } from "@/lib/screen/types";
 import { getViewer } from "@/lib/session";
 import { SITE_NAME } from "@/lib/site";
 import { SharedTitleList } from "../../../../_components/screen/SharedTitleList";
@@ -31,8 +31,9 @@ const sharedRanking = cache(async (userId: string, kind: string, signature: stri
   ]);
   if (!user) notFound();
   const name = user.name || "Someone";
-  const title = `${name}’s ${kind === "shows" ? "TV show" : "movie"} ranking`;
-  return { name, title, items, kind, href: screenSharePath(userId, kind) };
+  const label = screenNoun(kind);
+  const title = `${name}’s ${label} ranking`;
+  return { name, title, items, kind, label, href: screenSharePath(userId, kind) };
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -56,7 +57,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ScreenSharePage({ params, searchParams }: Props) {
   const { userId, kind: rawKind, signature } = await params;
-  const { name, title, items, href, kind } = await sharedRanking(userId, rawKind, signature);
+  const { name, title, items, href, kind, label } = await sharedRanking(userId, rawKind, signature);
   const viewer = await getViewer();
   const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
   const options = await searchParams;
@@ -66,7 +67,6 @@ export default async function ScreenSharePage({ params, searchParams }: Props) {
   const ranking = items.length ? await getViewerScreenRanking(viewer, userId, kind) : null;
   const listHref = requestRef ? `${href}?request=${requestRef}` : href;
   const publicHref = tiers ? `${href}?view=tiers` : href;
-  const label = kind === "shows" ? "TV show" : "movie";
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
       <header className="mb-6 text-center">
@@ -99,12 +99,14 @@ export default async function ScreenSharePage({ params, searchParams }: Props) {
           tiers={tiers}
         />
       )}
-      <Link
-        href={`/${kind}`}
-        className="mx-auto mt-6 block w-fit rounded-full bg-(--accent) px-5 py-3 text-sm font-semibold text-white hover:bg-red-700"
-      >
-        Rank your favorite {label}s →
-      </Link>
+      {ranking !== "reranking" && (
+        <Link
+          href={`/${kind}`}
+          className="mx-auto mt-6 block w-fit rounded-full bg-(--accent) px-5 py-3 text-sm font-semibold text-white hover:bg-red-700"
+        >
+          Rank your favorite {label}s →
+        </Link>
+      )}
     </div>
   );
 }

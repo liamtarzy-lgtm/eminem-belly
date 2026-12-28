@@ -3,9 +3,10 @@ import Link from "next/link";
 import { SITE_NAME } from "@/lib/site";
 import { getViewer } from "@/lib/session";
 import { screenSharePath } from "@/lib/friends/screen-share";
+import { bookPicks } from "@/lib/books/catalog";
 import { initialPicks } from "@/lib/screen/catalog";
-import { getScreenRanking } from "@/lib/screen/data";
-import { screenGenre, screenListView, type ScreenKind } from "@/lib/screen/types";
+import { getOwnScreenRanking, readScreenQueue } from "@/lib/screen/data";
+import { screenGenre, screenLabel, screenListView, type ScreenKind } from "@/lib/screen/types";
 import { FriendsWhoRanked } from "../FriendsWhoRanked";
 import { MIN_TIER_ITEMS } from "../TierGrid";
 import { ScreenRanker } from "./ScreenRanker";
@@ -20,10 +21,12 @@ export async function screenMetadata(
 ): Promise<Metadata> {
   const { view, genre } = await searchParams;
   const movies = kind === "movies";
-  const title = `${movies ? "Movie" : "TV Show"} Ranker & Tier List Maker | ${SITE_NAME}`;
-  const description = movies
-    ? "Rank movies head to head for free. Watch trailers, pick a winner or call a tie, then filter your list by genre and share your movie tiers with friends."
-    : "Rank TV shows head to head, from entire series to individual seasons of select anthologies. Build a TV show tier list for free and share it with friends.";
+  const title = `${kind === "books" ? "Book" : movies ? "Movie" : "TV Show"} Ranker & Tier List Maker | ${SITE_NAME}`;
+  const description = kind === "books"
+    ? "Rank books head to head. Search by title or author, import Goodreads ratings, break ties and share your book list or tiers with friends."
+    : movies
+      ? "Rank movies head to head for free. Watch trailers, pick a winner or call a tie, then filter your list by genre and share your movie tiers with friends."
+      : "Rank TV shows head to head, from entire series to individual seasons of select anthologies. Build a TV show tier list for free and share it with friends.";
   const url = `/${kind}`;
   return {
     title: { absolute: title },
@@ -63,6 +66,7 @@ function RankingGuide({ kind }: { kind: ScreenKind }) {
         </p>
         <nav aria-label="More rankings" className="flex flex-wrap gap-x-4 gap-y-1 font-medium text-(--accent-soft) [&_a:hover]:underline">
           <Link href={movies ? "/shows" : "/movies"}>{movies ? "Rank TV shows" : "Rank movies"}</Link>
+          <Link href="/books">Rank books</Link>
           <Link href="/">Rank songs</Link>
           <Link href="/artists">Browse artists</Link>
         </nav>
@@ -73,11 +77,14 @@ function RankingGuide({ kind }: { kind: ScreenKind }) {
 
 export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kind: ScreenKind }) {
   const [viewer, params] = await Promise.all([getViewer(), searchParams]);
-  const genre = screenGenre(params.genre);
+  const genre = kind === "books" ? null : screenGenre(params.genre);
   const view = screenListView(params.view);
-  const [ranking, picks] = await Promise.all([
-    viewer ? getScreenRanking(viewer.userId, kind) : [],
-    view ? { items: [], nextOffset: null } : initialPicks(kind, genre),
+  const [ranking, queue, picks] = await Promise.all([
+    viewer ? getOwnScreenRanking(viewer.userId, kind) : [],
+    viewer
+      ? readScreenQueue(viewer.userId, kind, view && kind !== "shows" ? 1 : -1)
+      : { items: [], remaining: 0 },
+    view ? { items: [], nextOffset: null } : kind === "books" ? bookPicks("") : initialPicks(kind, genre),
   ]);
   const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
   return (
@@ -89,10 +96,12 @@ export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kin
       accountId={accountId}
       sharePath={view && ranking.length && accountId ? screenSharePath(accountId, kind) : null}
       ranking={ranking}
+      queue={queue.items}
+      remaining={queue.remaining}
       picks={picks}
     >
-      {!accountId && !view && !genre && ranking.length === 0 && <RankingGuide kind={kind} />}
-      <FriendsWhoRanked list={kind} label={kind === "shows" ? "TV shows" : "movies"} />
+      {kind !== "books" && !accountId && !view && !genre && ranking.length === 0 && <RankingGuide kind={kind} />}
+      <FriendsWhoRanked list={kind} label={screenLabel(kind)} />
     </ScreenRanker>
   );
 }

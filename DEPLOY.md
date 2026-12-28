@@ -121,6 +121,10 @@ Before enabling TV shows or movies on an existing database, run `npx tsx scripts
 
 After creating the TV and movie tables, run `npx tsx scripts/migrate-screen-ties.ts` before deploying ties. This adds the nullable `tie_group` column without changing existing positions. Both migrations can be repeated. For local development, use `npx tsx --env-file=.env.local scripts/migrate-screen-ties.ts`. TV and movie share links use the same signing secret as authentication. Rotating `AUTH_SECRET` invalidates previously shared links.
 
+Before deploying books or full-list reranking, run `npx tsx scripts/migrate-books.ts` after both screen migrations. It extends the title constraint, copies existing positions and ties in a transaction, and adds author, personal rating and pending title storage. It is safe to repeat. For local development, run `npx tsx --env-file=.env.local scripts/migrate-books.ts`. Fresh databases created with the current schema already have these changes.
+
+Book search uses [Open Library](https://openlibrary.org/developers/api). Set `OPEN_LIBRARY_CONTACT` to a public contact email for identified requests. Goodreads imports use the reader’s [library CSV](https://www.goodreads.com/review/import). The browser reads up to 25 MB and sends only details for rated books, up to 5,000 works and 900 KB of parsed data per import. Reimporting refreshes stars and appends new works without moving existing ones. No Goodreads account credentials are needed.
+
 Before deploying Friends or upgrading an earlier Friends installation, set `DATABASE_URL` and `TURSO_AUTH_TOKEN` for that database and run `npx tsx scripts/migrate-friends.ts`. For a local database configured in `.env.local`, run `npx tsx --env-file=.env.local scripts/migrate-friends.ts`. The migration adds the friend request table and indexes and the browser and account fields for one-use invites. It preserves existing friendships and invite links and is safe to repeat. Fresh databases created in step 3 already include these changes.
 
 Once everything's wired, every `git push origin main` triggers an auto-deploy on Vercel. About 60 seconds later it's live.

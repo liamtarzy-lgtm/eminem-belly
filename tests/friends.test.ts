@@ -35,6 +35,7 @@ test("friend invitations", async (t) => {
   await db.insert(schema.screenTitles).values([
     { id: "tt1234567", kind: "shows", title: "A show", genres: ["Comedy"] },
     { id: "tt2345678", kind: "movies", title: "A movie", genres: ["Drama"] },
+    { id: "novel", kind: "books", title: "A book", genres: [] },
   ]);
   t.beforeEach(async () => {
     // Foreign keys cascade to invites, friendships and rankings.
@@ -134,16 +135,19 @@ test("friend invitations", async (t) => {
     assert.equal(await acceptInvite(again, "alice", "a:2", "bob"), "used");
   });
 
-  for (const kind of ["shows", "movies"] as const) {
+  for (const [kind, titleId, label] of [
+    ["shows", "tt1234567", "TV shows"],
+    ["movies", "tt2345678", "Movies"],
+    ["books", "novel", "Books"],
+  ] as const) {
     await t.test(`${kind} invites require the matching list and explicit acceptance`, async () => {
       const other = kind === "shows" ? "movies" : "shows";
-      const titleId = kind === "shows" ? "tt1234567" : "tt2345678";
       await assert.rejects(createInvite("alice", kind)); // Has songs only.
       await db.insert(schema.screenRankings).values({ userId: "cam", kind, titleId, position: 1 });
       await assert.rejects(createInvite("cam", other));
       const ticket = browser(await createInvite("cam", kind));
       assert.deepEqual(await findInvite(ticket.token), { senderId: "cam", listKey: kind, canOpen: true });
-      assert.equal((await getPendingInvites("cam"))[0].label, kind === "shows" ? "TV shows" : "Movies");
+      assert.equal((await getPendingInvites("cam"))[0].label, label);
       assert.equal(await openInvite(ticket, "cam", kind, "bob"), "available");
       assert.equal(await acceptInvite(ticket, "cam", other, "bob"), "invalid");
       assert.equal(await acceptInvite(ticket, "cam", kind, guest), "invalid");

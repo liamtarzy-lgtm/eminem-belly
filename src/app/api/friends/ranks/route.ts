@@ -1,3 +1,4 @@
+import { isBookId } from "@/lib/books/identity";
 import { getFriendRanks } from "@/lib/friends/affinity";
 import { baseScreenId, isScreenId } from "@/lib/screen/seasons";
 import { isScreenKind } from "@/lib/screen/types";
@@ -13,7 +14,9 @@ export async function GET(request: Request) {
     !isScreenKind(kind) ||
     ids.length < 1 ||
     ids.length > 2 ||
-    ids.some((id) => !isScreenId(id) || (kind === "movies" && baseScreenId(id) !== id))
+    ids.some((id) => kind === "books"
+      ? !isBookId(id)
+      : !isScreenId(id) || (kind === "movies" && baseScreenId(id) !== id))
   ) {
     return Response.json({ error: "Invalid matchup" }, { status: 400, headers });
   }

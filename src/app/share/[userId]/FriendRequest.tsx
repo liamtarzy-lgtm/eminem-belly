@@ -135,7 +135,7 @@ export async function FriendRequest({
         <h2 className="font-semibold wrap-anywhere">{name} sent you a friend request</h2>
       </div>
       <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-        Friends can see each other’s current and future rankings. Saved songs stay private.
+        Friends can see each other’s current and future rankings. Saved songs and Goodreads ratings stay private.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <AcceptRequest

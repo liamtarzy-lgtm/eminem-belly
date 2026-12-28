@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const title = `${profile.name}’s rankings`;
   const description = profile.artists.length
     ? `Most-ranked artists include ${profile.artists.slice(0, 3).map((a) => a.label).join(", ")}. See what you have in common.`
-    : "Compare your favorite songs, movies and TV shows on SongRanker.";
+    : "Compare your favorite songs, movies, TV shows and books on SongRanker.";
   return {
     title, description, robots: { index: false, follow: false }, referrer: "same-origin",
     openGraph: { title, description, url: sharedProfilePath(token) },

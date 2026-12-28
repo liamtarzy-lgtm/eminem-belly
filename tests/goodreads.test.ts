@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { generateSQLiteDrizzleJson, generateSQLiteMigration } from "drizzle-kit/api";
+import { parseGoodreads, type RatedBook } from "@/lib/books/goodreads";
+import { starterBook } from "@/lib/books/catalog";
+import { withScreenRanks } from "@/lib/screen/placement";
+import { rankingNavigation } from "@/lib/screen/navigation";
+
+test("parses personal stars from Goodreads, excluding notes, library fields, duplicates and unrated works", async () => {
+  const csv = [
+    '\uFEFFBook Id,Title,Author,ISBN,ISBN13,My Rating,Average Rating,Original Publication Year,My Review',
+    '1,"Dune (Dune, #1)",Frank Herbert,,"=""9780441172719""",4,4.8,1965,"private,\r\nmultiline ""text"""',
+    '2,Untouched Book,A Writer,,,0,5,2022,',
+    '3,"The ""Other"" Book",Q. Writer,"=""015123455X""",,5,3.1,,',
+    '4,Dune,Frank Herbert,,,1,4,1965,',
+    '5,Dune,Different Author,,="9780441172719",2,5,2001,',
+    '6,Invalid,Somebody,,,6,3,1999,',
+  ].join("\r\n");
+  const { books, skipped } = await parseGoodreads(csv);
+  assert.equal(skipped, 3);
+  assert.deepEqual(books, [
+    { title: 'The "Other" Book', author: "Q. Writer", rating: 5, isbn: "015123455X", year: null },
+    { title: "Dune (Dune, #1)", author: "Frank Herbert", rating: 4, isbn: "9780441172719", year: 1965 },
+    { title: "Dune", author: "Different Author", rating: 2, isbn: "9780441172719", year: 2001 },
+  ]);
+  assert.ok(!JSON.stringify(books).includes("private"));
+});
+
+test("invalid exports never infer personal stars from community scores", async () => {
+  await assert.rejects(parseGoodreads("Title,Author,Average Rating\nA,B,5"), /My Rating/);
+  await assert.rejects(parseGoodreads("Title,Author,My Rating\nA,B,0"), /No books/);
+  await assert.rejects(parseGoodreads('Title,Author,My Rating\n"A,B,1'), /CSV/);
+});
+
+test("books navigation always points to the full book list", () => {
+  assert.deepEqual(rankingNavigation("/books", "Drama", "tiers"), {
+    ranking: "/books", list: "/books?view=tiers", listActive: true, rankingActive: false,
+  });
+});
+
+function rated(title: string, rating: number, author = "A Writer"): RatedBook {
+  return { title, rating, author, isbn: null, year: null };
+}
+
+test("library import and guided reranking", async (t) => {
+  process.env.DATABASE_URL = "file::memory:";
+  delete process.env.TURSO_AUTH_TOKEN;
+  const { db, schema } = await import("@/db");
+  const { getOwnScreenRanking, getScreenRanking, startScreenRerank, getScreenQueue,
+    placeScreenTitle, removeScreenTitle } = await import("@/lib/screen/data");
+  const { saveGoodreads } = await import("@/lib/books/import");
+  const { screenTitles, users } = schema;
+  t.after(() => db.$client.close());
+  await db.$client.batch(await generateSQLiteMigration(
+    await generateSQLiteDrizzleJson({}), await generateSQLiteDrizzleJson(schema),
+  ));
+  t.beforeEach(async () => {
+    await db.delete(users);
+    await db.delete(screenTitles);
+    await db.insert(users).values([{ id: "one" }, { id: "two" }]);
+  });
+  const list = () => getOwnScreenRanking("one", "books");
+  const queued = () => getScreenQueue("one", "books");
+  const sample = [
+    rated("Another", 2), rated("Dune (Dune, #1)", 5, "Frank Herbert"), rated("Fiction", 5),
+    rated("One More", 4), rated("Fiction", 3),
+  ];
+
+  await t.test("orders by stars with real ties, keeps other readers' stars private and reuses catalog works", async () => {
+    assert.deepEqual(await saveGoodreads("one", sample), { added: 4, matched: 0 });
+    assert.deepEqual(withScreenRanks(await list()).map((b) => [b.title, b.goodreadsRating, b.rank]), [
+      ["Dune", 5, 1], ["Fiction", 5, 1], ["One More", 4, 3], ["Another", 2, 4],
+    ]);
+    assert.equal((await list())[0].id, "OL893414W");
+    assert((await getScreenRanking("one", "books")).every((b) => !("goodreadsRating" in b)));
+    await saveGoodreads("two", [rated("Another", 3)]);
+    assert.equal((await getOwnScreenRanking("two", "books"))[0].goodreadsRating, 3);
+    assert.equal((await list())[3].goodreadsRating, 2);
+    assert.equal((await db.select().from(screenTitles)).length, 4);
+  });
+
+  await t.test("refresh preserves manual order and ties, adding only missing works", async () => {
+    const dune = starterBook(sample[1])!;
+    assert(await placeScreenTitle("one", "books", dune, 0, []));
+    assert.deepEqual(await saveGoodreads("one", sample), { added: 3, matched: 1 });
+    const original = await list();
+    assert(await placeScreenTitle("one", "books", original[3], 0, original.map(b => b.id)));
+    const reordered = await list();
+    assert.equal(reordered[0].goodreadsRating, 2);
+    assert.deepEqual(await saveGoodreads("one", [rated("Another", 1), ...sample]), { added: 0, matched: 4 });
+    assert.deepEqual((await list()).map(b => b.id), reordered.map(b => b.id));
+    assert.equal((await list())[0].goodreadsRating, 1);
+  });
+
+  await t.test("stale confirmations cannot erase new ties or an active queue, and ratings follow each placement", async () => {
+    await saveGoodreads("one", sample);
+    const before = await list();
+    const ids = before.map(b => b.id);
+    const ties = before.map(b => b.tieGroup ?? null);
+    assert.equal(await startScreenRerank("one", "books", ids, ids.map(() => null)), false);
+    assert.deepEqual(await list(), before);
+    assert(await startScreenRerank("one", "books", ids, ties));
+    assert.equal(await startScreenRerank("one", "books", ids, ties), false);
+    assert.equal(await saveGoodreads("one", [rated("Blocked", 5)]), null);
+    assert.equal((await list()).length, 1);
+    assert.equal((await queued()).length, 3);
+    assert.equal((await db.select().from(screenTitles)).length, 4);
+    for (const item of await queued()) {
+      const current = await list();
+      assert(await placeScreenTitle("one", "books", item, 0, current.map(b => b.id)));
+    }
+    assert.deepEqual(await queued(), []);
+    const result = await list();
+    assert(result.every(b => !b.tieGroup));
+    assert.deepEqual(new Map(result.map(b => [b.id, b.goodreadsRating])), new Map(before.map(b => [b.id, b.goodreadsRating])));
+  });
+
+  await t.test("reranking movies only touches that user's movie list and keeps queued catalog entries", async () => {
+    const items = ["tt1000001", "tt1000002", "tt1000003"].map(id => ({
+      id, title: id, genres: [], year: null, poster: null,
+    }));
+    const ids = items.map(item => item.id);
+    for (const [i, item] of items.entries()) {
+      for (const [id, kind] of [["one", "movies"], ["two", "movies"], ["one", "shows"]] as const) {
+        assert(await placeScreenTitle(id, kind, item, i, ids.slice(0, i)));
+      }
+    }
+    assert(await startScreenRerank("one", "movies", ids, ids.map(() => null)));
+    const pending = await getScreenQueue("one", "movies");
+    assert.equal((await getScreenRanking("one", "shows")).length, 3);
+    assert.equal((await getScreenRanking("two", "movies")).length, 3);
+    await removeScreenTitle("two", "movies", pending[0].id);
+    assert.deepEqual(await getScreenQueue("one", "movies"), pending);
+    await removeScreenTitle("one", "movies", (await getScreenRanking("one", "movies"))[0].id);
+    assert.equal((await getScreenRanking("one", "movies"))[0].id, pending[0].id);
+    assert.deepEqual(await getScreenQueue("one", "movies"), pending.slice(1));
+  });
+});

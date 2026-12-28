@@ -133,16 +133,17 @@ export const friendRequests = sqliteTable(
 export const screenTitles = sqliteTable(
   "screen_titles",
   {
-    kind: text("kind", { enum: ["shows", "movies"] }).notNull(),
+    kind: text("kind", { enum: ["shows", "movies", "books"] }).notNull(),
     id: text("id").notNull(),
     title: text("title").notNull(),
     year: integer("year"),
+    author: text("author"),
     poster: text("poster"),
     genres: text("genres", { mode: "json" }).$type<string[]>().notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.kind, t.id] }),
-    check("screen_titles_kind", sql`${t.kind} IN ('shows', 'movies')`),
+    check("screen_titles_kind", sql`${t.kind} IN ('shows', 'movies', 'books')`),
   ],
 );
 
@@ -153,21 +154,41 @@ export const screenRankings = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["shows", "movies"] }).notNull(),
+    kind: text("kind", { enum: ["shows", "movies", "books"] }).notNull(),
     titleId: text("title_id").notNull(),
     position: integer("position").notNull(),
     // Adjacent members share a display rank and keep unique storage positions.
     tieGroup: text("tie_group"),
+    // This is personal metadata. Never select it into public lists or the catalog.
+    goodreadsRating: integer("goodreads_rating"),
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.kind, t.titleId] }),
     foreignKey({ columns: [t.kind, t.titleId], foreignColumns: [screenTitles.kind, screenTitles.id] }),
+    check("ranked_stars", sql`${t.goodreadsRating} IS NULL OR (${t.kind} = 'books' AND ${t.goodreadsRating} BETWEEN 1 AND 5)`),
     uniqueIndex("screen_rankings_position_uq").on(t.userId, t.kind, t.position),
     index("screen_rankings_title_idx").on(t.kind, t.titleId),
   ],
 );
 
-// An artist row exists only once someone chooses to rank that artist.
+// Unplaced items survive pauses without contributing to public rankings.
+export const screenQueue = sqliteTable(
+  "screen_queue",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["shows", "movies", "books"] }).notNull(),
+    titleId: text("title_id").notNull(),
+    goodreadsRating: integer("goodreads_rating"),
+  },
+  (t) => [
+    foreignKey({ columns: [t.kind, t.titleId], foreignColumns: [screenTitles.kind, screenTitles.id] }),
+    uniqueIndex("screen_queue_item_uq").on(t.userId, t.kind, t.titleId),
+    index("screen_queue_title_idx").on(t.kind, t.titleId),
+  ],
+);
+
+// Artists discovered through a public artist page or chosen for a ranking.
 export const artists = sqliteTable("artists", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   deezerArtistId: integer("deezer_artist_id").notNull().unique(),
@@ -353,7 +374,7 @@ export const insertionSessions = sqliteTable(
       .$type<number[]>()
       .notNull()
       .default(sql`'[]'`),
-    status: text("status", { enum: ["active", "completed", "abandoned"] })
+    status: text("status", { enum: ["active", "completed", "abandoned", "queued"] })
       .notNull()
       .default("active"),
     isRecompare: integer("is_recompare", { mode: "boolean" })

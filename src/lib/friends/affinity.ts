@@ -26,8 +26,8 @@ export async function getFriendRanks(
     : sql`(prev.song_id = chain.link OR prev.tied_with_song_id = chain.member)`;
 
   // Start at the two requested IDs and follow only adjacent ties back to
-  // their first position. A song can link in either direction, while TV and
-  // movies use a shared group. Both display ranks like 1, 1, 3.
+  // their first position. A song can link in either direction, while the
+  // other lists use a shared group. Both display ranks like 1, 1, 3.
   const rows = await db.all<{ item: string | number; name: string | null; rank: number }>(sql`
     WITH RECURSIVE friends(id) AS (
       SELECT user_b FROM ${friendships} WHERE user_a = ${viewerId}

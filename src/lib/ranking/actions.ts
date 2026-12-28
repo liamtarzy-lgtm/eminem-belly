@@ -27,7 +27,8 @@ import {
 import { ensureSong, nextCandidate } from "./candidates";
 import { getSongOptions, getSongRanks } from "./catalog";
 import { resolveSharedSong, type SharedSongRequest } from "./shared";
-import { reorderSong, placePickedSong, type SongReorder } from "./reorder";
+import { reorderSong, placePickedSong, placeQueuedSong, type SongReorder } from "./reorder";
+import { dequeueSongs, nextQueuedSong, resetSongList } from "./rerank";
 import { pickSchema, resolvePick, type SongDestination } from "./pick";
 import {
   getActiveSession,
@@ -153,6 +154,7 @@ async function placeAndComplete(
       position: finalPosition,
       updatedAt: new Date(),
     }),
+    dequeueSongs(userId, listKey, [session.targetSongId]),
     db
       .update(insertionSessions)
       .set({ ...sessionPatch, status: "completed", completedAt: new Date() })
@@ -188,6 +190,7 @@ async function placePairAndComplete(
       tiedWithSongId: tied ? winnerId : null,
       updatedAt: new Date(),
     }),
+    dequeueSongs(userId, listKey, [winnerId, loserId]),
     db.insert(comparisons).values({
       userId,
       listKey,
@@ -240,6 +243,7 @@ async function startInsertionIn(
           position: 1,
           updatedAt: new Date(),
         }),
+        dequeueSongs(userId, listKey, [target.id]),
       ]);
       safeRevalidate("/", "/list");
       return { kind: "done", finalPosition: 1, targetSongId: target.id };
@@ -332,6 +336,47 @@ async function matchCards(userId: string | null, list: ListInfo, target: Song, o
         .catch(() => ({}))
     : {};
   return { scope: list.label, friends, target: sharedCard(target), opponent: sharedCard(opponent) };
+}
+
+async function ownSongList(accountId: string, listKey: string) {
+  const [viewer, list] = await Promise.all([getViewer(), getCurrentList()]);
+  return viewer && !viewer.isGuest && viewer.userId === accountId && list.key === listKey ? list : null;
+}
+
+const changedSongList = { error: "Your account or list changed. Refresh and try again." };
+
+export async function rerankAllSongs(accountId: string, listKey: string, version: string) {
+  const list = await ownSongList(accountId, listKey);
+  if (!list || !await resetSongList(accountId, list.key, version)) return changedSongList;
+  safeRevalidate("/", "/list");
+}
+
+export async function compareQueuedSong(
+  accountId: string, listKey: string,
+  answer?: { queueId: number; draft: SongReorder; replaceSessionId?: number },
+) {
+  const list = await ownSongList(accountId, listKey);
+  if (!list) return changedSongList;
+  let next = await nextQueuedSong(accountId, list.key);
+  if (answer && (next?.id !== answer.queueId || !answer.draft?.version)) return changedSongList;
+  while (next) {
+    const result = await placeQueuedSong(
+      accountId, list.key, next.song.id, next.id, answer?.draft ?? { choices: [] }, answer?.replaceSessionId,
+    );
+    if (result.kind === "compare") {
+      const cards = await matchCards(accountId, list, next.song, result.opponent);
+      return {
+        kind: "compare", ...cards, remaining: next.remaining, queueId: next.id,
+        progress: result.progress, reorder: result.reorder,
+      } as const;
+    }
+    if (result.kind === "confirm") return result;
+    if (result.kind !== "ranked") return changedSongList;
+    safeRevalidate("/", "/list");
+    answer = undefined;
+    next = await nextQueuedSong(accountId, list.key);
+  }
+  return { kind: "finished" } as const;
 }
 
 export async function rankPickedSong(input: {
@@ -918,12 +963,14 @@ export async function getOrStartNextStep(): Promise<CompareStep | null> {
   const userId = await getCurrentUserId();
   const list = await getCurrentList();
 
-  const active = await getActiveStepIn(userId, list.key);
+  const [active, queued] = await Promise.all([
+    getActiveStepIn(userId, list.key), nextQueuedSong(userId, list.key, true),
+  ]);
   if (active) return active;
 
   const tried: Song[] = [];
   for (let attempts = 0; attempts < 5; attempts++) {
-    const rec = await nextCandidate(userId, list, tried);
+    const rec = attempts === 0 && queued ? queued.song : await nextCandidate(userId, list, tried);
     if (!rec) return null;
     tried.push(rec);
     const result = await startInsertionIn(userId, list, rec, "suggest");

@@ -1,5 +1,6 @@
 import { withScreenRanks } from "@/lib/screen/placement";
-import { screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
+import { GoodreadsRating } from "./Goodreads";
+import { screenLabel, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { MIN_TIER_ITEMS, TierGrid } from "../TierGrid";
 import { Poster, SeasonCredit } from "./Poster";
 import { TrailerButton } from "./ScreenPreview";
@@ -17,7 +18,7 @@ export function TitleTiers({
     <>
       <TierGrid
         items={withScreenRanks(items)}
-        label={kind === "shows" ? "TV shows" : "movies"}
+        label={screenLabel(kind)}
         displayRank={(item) => item.rank}
         renderItem={(item) => (
           <div
@@ -30,7 +31,8 @@ export function TitleTiers({
               <TrailerButton kind={kind} item={item} className="right-1 bottom-1" />
             </div>
             <div className="mt-1 line-clamp-2 wrap-anywhere">{item.title}</div>
-            {item.year && <div className="mt-0.5 text-(--muted)">{item.year}</div>}
+            {(item.author || item.year) && <div className="mt-0.5 line-clamp-2 text-(--muted)">{item.author || item.year}</div>}
+            <GoodreadsRating compact rating={item.goodreadsRating} />
             {viewerAction?.(item)}
           </div>
         )}

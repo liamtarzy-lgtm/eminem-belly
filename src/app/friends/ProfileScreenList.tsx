@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { getViewerScreenRanking } from "@/lib/friends/comparison";
 import { profileIdentity } from "@/lib/friends/requests";
 import { getScreenRanking } from "@/lib/screen/data";
-import type { ScreenKind } from "@/lib/screen/types";
+import { screenLabel, type ScreenKind } from "@/lib/screen/types";
 import type { Viewer } from "@/lib/session";
 import { SharedTitleList } from "../_components/screen/SharedTitleList";
 
@@ -31,7 +31,7 @@ export async function ProfileScreenList({ userId, viewer, kind, tiers, back }: {
         ← Back to profile
       </Link>
       <h1 className="text-3xl font-bold tracking-tight wrap-anywhere">
-        {name}’s {kind === "shows" ? "TV shows" : "movies"}
+        {name}’s {screenLabel(kind)}
       </h1>
       {items.length ? (
         <SharedTitleList

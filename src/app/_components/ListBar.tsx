@@ -21,7 +21,7 @@ export function ListBar({ children }: { children?: React.ReactNode }) {
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-1.5 px-4 pb-2.5 sm:flex-row sm:items-center sm:gap-5 sm:px-6">
       {showCategories && (
         <div className="flex shrink-0 items-center gap-2">
-          <span className={labelStyle}>Ranking</span>
+          <span className={`${labelStyle} max-[365px]:hidden`}>Ranking</span>
           <Suspense fallback={null}>
             <Categories kind={kind} />
           </Suspense>
@@ -48,6 +48,7 @@ function Categories({ kind }: { kind: string }) {
     { label: "Songs", active: !screen, href: list === "tiers" ? "/list?view=tiers" : list ? "/list" : "/" },
     { label: "TV shows", active: kind === "shows", href: screenPath("shows", null, list) },
     { label: "Movies", active: kind === "movies", href: screenPath("movies", null, list) },
+    { label: "Books", active: kind === "books", href: screenPath("books", null, list) },
   ];
 
   return (
@@ -60,7 +61,7 @@ function Categories({ kind }: { kind: string }) {
           <span
             key={label}
             aria-current="true"
-            className="rounded-full bg-neutral-700 px-2.5 py-2 font-semibold text-white sm:px-3 sm:py-1"
+            className="rounded-full bg-neutral-700 px-2 py-2 font-semibold text-white sm:px-3 sm:py-1"
           >
             {label}
           </span>
@@ -69,7 +70,7 @@ function Categories({ kind }: { kind: string }) {
             key={label}
             href={href}
             prefetch={false}
-            className="rounded-full px-2.5 py-2 text-neutral-400 hover:bg-(--surface-2) hover:text-foreground sm:px-3 sm:py-1"
+            className="rounded-full px-2 py-2 text-neutral-400 hover:bg-(--surface-2) hover:text-foreground sm:px-3 sm:py-1"
           >
             {label}
           </Link>

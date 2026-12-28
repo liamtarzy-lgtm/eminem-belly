@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
-
-export const rankingImageSize = { width: 1200, height: 630 };
+import { SITE_OG_IMAGE } from "@/lib/site";
 
 export function rankingImage(tagline: string, item: string) {
   return new ImageResponse(
@@ -42,7 +41,7 @@ export function rankingImage(tagline: string, item: string) {
               background: "#161616",
             }}
           >
-            this {item}
+            {`this ${item}`}
           </div>
           <div style={{ display: "flex", margin: "0 32px", color: "#ff5959" }}>vs</div>
           <div
@@ -54,11 +53,11 @@ export function rankingImage(tagline: string, item: string) {
               background: "#161616",
             }}
           >
-            that {item}
+            {`that ${item}`}
           </div>
         </div>
       </div>
     ),
-    rankingImageSize,
+    { width: SITE_OG_IMAGE.width, height: SITE_OG_IMAGE.height },
   );
 }

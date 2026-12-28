@@ -7,6 +7,7 @@ import { profilePath } from "@/lib/friends/links";
 import { getFriendSummaries } from "@/lib/friends/profile";
 import { getFriendRequests, type PendingRequest } from "@/lib/friends/requests";
 import { getCurrentListKey, getListInfo, parseListKey } from "@/lib/lists";
+import { screenNoun } from "@/lib/screen/types";
 import { requireAccountId } from "@/lib/session";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
 import { SocialIcon } from "../_components/SocialIcon";
@@ -20,8 +21,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// Prefer the selected music list, then another ranked artist. People who
-// only rank shows or movies can still invite friends from this page.
+// Prefer the selected music list, then another ranked artist, then the
+// largest list of movies, TV shows or books.
 async function inviteList(userId: string) {
   const { rankings } = schema;
   const key = await getCurrentListKey();
@@ -46,9 +47,7 @@ async function inviteList(userId: string) {
     .orderBy(desc(count()), screen.kind)
     .limit(1)
     .get();
-  return fallback
-    ? { key: fallback.kind, label: fallback.kind === "shows" ? "TV show" : "movie" }
-    : null;
+  return fallback ? { key: fallback.kind, label: screenNoun(fallback.kind) } : null;
 }
 
 export default async function FriendsPage() {
@@ -75,7 +74,7 @@ export default async function FriendsPage() {
           )}
         </div>
         <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          Friends can see all your current and future rankings. Saved songs stay private.
+          Friends can see all your current and future rankings. Saved songs and Goodreads ratings stay private.
         </p>
       </header>
 

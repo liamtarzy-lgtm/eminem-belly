@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import type { ScreenKind, ScreenTitle } from "@/lib/screen/types";
 import { baseScreenId, isScreenId } from "./seasons";
 
-const { screenTitles: titles, screenRankings: ranks, users } = schema;
+const { screenTitles: titles, screenRankings: ranks, screenQueue: queue, users } = schema;
 const titleFields = {
   id: titles.id,
   title: titles.title,
@@ -17,20 +17,92 @@ const titleFields = {
 // the client or copying anybody's position or tie group.
 export function getSavedScreenTitle(kind: ScreenKind, id: string) {
   return db
-    .select(titleFields)
+    .select({ ...titleFields, ...(kind === "books" && { author: titles.author }) })
     .from(titles)
     .where(and(eq(titles.kind, kind), eq(titles.id, id)))
     .get();
 }
 
-export async function getScreenRanking(userId: string, kind: ScreenKind): Promise<ScreenTitle[]> {
+// Default to public fields. Only the owner's own list and comparisons need stars.
+export function getScreenRanking(userId: string, kind: ScreenKind) {
+  return readRanking(userId, kind, false);
+}
+
+export function getOwnScreenRanking(userId: string, kind: ScreenKind) {
+  return readRanking(userId, kind, true);
+}
+
+async function readRanking(userId: string, kind: ScreenKind, own: boolean): Promise<ScreenTitle[]> {
   return db
-    .select({ ...titleFields, tieGroup: ranks.tieGroup })
+    .select({
+      ...titleFields, tieGroup: ranks.tieGroup,
+      ...(kind === "books" && { author: titles.author }),
+      ...(kind === "books" && own && { goodreadsRating: ranks.goodreadsRating }),
+    })
     .from(ranks)
     .innerJoin(titles, and(eq(titles.kind, ranks.kind), eq(titles.id, ranks.titleId)))
     .where(and(eq(ranks.userId, userId), eq(ranks.kind, kind)))
     .orderBy(asc(ranks.position))
     .all();
+}
+
+export async function getScreenQueue(userId: string, kind: ScreenKind, limit = -1): Promise<ScreenTitle[]> {
+  return (await readScreenQueue(userId, kind, limit)).items;
+}
+
+// The comparison page only needs the next queued book, even in a large
+// library. The picker needs all of them to recognize pending search results.
+export async function readScreenQueue(userId: string, kind: ScreenKind, limit = -1) {
+  const rows = await db
+    .select({
+      item: { ...titleFields, author: titles.author, goodreadsRating: queue.goodreadsRating },
+      remaining: sql<number>`count(*) over ()`,
+    })
+    .from(queue)
+    .innerJoin(titles, and(eq(titles.kind, queue.kind), eq(titles.id, queue.titleId)))
+    .where(and(eq(queue.userId, userId), eq(queue.kind, kind)))
+    .orderBy(asc(queue.id))
+    .limit(limit)
+    .all();
+  return { items: rows.map((row) => row.item), remaining: rows[0]?.remaining ?? 0 };
+}
+
+export function currentOrder(userId: string, kind: ScreenKind) {
+  return sql`(SELECT json_group_array(json_array(title_id, tie_group)) FROM (
+    SELECT title_id, tie_group FROM ${ranks}
+    WHERE user_id = ${userId} AND kind = ${kind} ORDER BY position
+  ))`;
+}
+
+// The first insert is the concurrency check. Erase positions and ties only
+// when every title was queued. A fresh random seed makes the first pair.
+export async function startScreenRerank(
+  userId: string, kind: ScreenKind, ids: string[], ties: (string | null)[],
+) {
+  if (ids.length < 2 || ids.length !== ties.length) return false;
+  const expected = JSON.stringify(ids.map((id, i) => [id, ties[i]]));
+  const list = sql`user_id = ${userId} AND kind = ${kind}`;
+  const [queued] = await db.batch([
+    db.run(sql`
+      INSERT INTO ${queue} (user_id, kind, title_id, goodreads_rating)
+      SELECT user_id, kind, title_id, goodreads_rating FROM ${ranks}
+      WHERE ${list} AND ${currentOrder(userId, kind)} = ${expected}
+        AND NOT EXISTS (SELECT 1 FROM ${queue} WHERE ${list})
+      ORDER BY random()
+    `),
+    db.run(sql`DELETE FROM ${ranks} WHERE changes() = ${ids.length} AND ${list}`),
+    db.run(sql`
+      INSERT INTO ${ranks} (user_id, kind, title_id, goodreads_rating, position)
+      SELECT user_id, kind, title_id, goodreads_rating, 1 FROM ${queue}
+      WHERE changes() = ${ids.length} AND ${list} ORDER BY id LIMIT 1
+    `),
+    db.run(sql`
+      DELETE FROM ${queue} WHERE changes() = 1 AND id = (
+        SELECT min(id) FROM ${queue} WHERE ${list}
+      )
+    `),
+  ]);
+  return queued.rowsAffected === ids.length;
 }
 
 // Removing or re-ranking one partner, or skipping a duplicate on guest
@@ -69,15 +141,12 @@ function writeTitleIfCurrent(
   const updates =
     metadata === "preserve"
       ? sql`title = ${titles}.title`
-      : sql`title = excluded.title, year = excluded.year, poster = excluded.poster, genres = excluded.genres`;
+      : sql`title = excluded.title, year = excluded.year, author = excluded.author, poster = excluded.poster, genres = excluded.genres`;
   return db.run(sql`
-    INSERT INTO ${titles} (kind, id, title, year, poster, genres)
-    SELECT ${kind}, ${title.id}, ${title.title}, ${title.year}, ${title.poster}, ${JSON.stringify(title.genres)}
+    INSERT INTO ${titles} (kind, id, title, year, author, poster, genres)
+    SELECT ${kind}, ${title.id}, ${title.title}, ${title.year}, ${title.author ?? null}, ${title.poster}, ${JSON.stringify(title.genres)}
     WHERE EXISTS (SELECT 1 FROM ${users} WHERE id = ${userId})
-      AND (SELECT json_group_array(json_array(title_id, tie_group)) FROM (
-        SELECT title_id, tie_group FROM ${ranks}
-        WHERE user_id = ${userId} AND kind = ${kind} ORDER BY position
-      )) = ${JSON.stringify(expected)}
+      AND ${currentOrder(userId, kind)} = ${JSON.stringify(expected)}
     ON CONFLICT (kind, id) DO UPDATE SET ${updates}
   `);
 }
@@ -86,6 +155,7 @@ function pruneTitle(kind: ScreenKind, id: string) {
   return db.run(sql`
     DELETE FROM ${titles} WHERE kind = ${kind} AND id = ${id}
       AND NOT EXISTS (SELECT 1 FROM ${ranks} WHERE kind = ${kind} AND title_id = ${id})
+      AND NOT EXISTS (SELECT 1 FROM ${queue} WHERE kind = ${kind} AND title_id = ${id})
   `);
 }
 
@@ -171,8 +241,10 @@ export async function placeScreenTitle(
   const [catalog] = await db.batch([
     writeTitleIfCurrent(userId, kind, title, expected, "refresh"),
     db.run(sql`
-      INSERT INTO ${ranks} (user_id, kind, title_id, position, tie_group)
-      SELECT ${userId}, ${kind}, ${title.id}, ${-to}, ${tieGroup} WHERE changes() = 1
+      INSERT INTO ${ranks} (user_id, kind, title_id, position, tie_group, goodreads_rating)
+      SELECT ${userId}, ${kind}, ${title.id}, ${-to}, ${tieGroup},
+        (SELECT goodreads_rating FROM ${queue} WHERE ${list} AND title_id = ${title.id})
+      WHERE changes() = 1
       ON CONFLICT (user_id, kind, title_id) DO UPDATE SET
         position = excluded.position, tie_group = excluded.tie_group
     `),
@@ -192,6 +264,11 @@ export async function placeScreenTitle(
       `),
         ]
       : []),
+    db.run(sql`
+      DELETE FROM ${queue} WHERE ${list} AND title_id = ${title.id} AND EXISTS (
+        SELECT 1 FROM ${ranks} WHERE ${list} AND title_id = ${title.id} AND position = ${-to}
+      )
+    `),
     db.run(sql`UPDATE ${ranks} SET position = -position WHERE ${list} AND position < 0`),
     ...(expectedTies[previous] ? [clearSingleTies(userId)] : []),
   ]);
@@ -207,6 +284,17 @@ export async function removeScreenTitle(userId: string, kind: ScreenKind, id: st
     `),
     db.run(sql`DELETE FROM ${ranks} WHERE ${list} AND title_id = ${id}`),
     db.run(sql`UPDATE ${ranks} SET position = -position - 1 WHERE ${list} AND position < 0`),
+    // Removing the last seed during a pause must leave a playable pair.
+    db.run(sql`
+      INSERT INTO ${ranks} (user_id, kind, title_id, goodreads_rating, position)
+      SELECT user_id, kind, title_id, goodreads_rating, 1 FROM ${queue}
+      WHERE ${list} AND NOT EXISTS (SELECT 1 FROM ${ranks} WHERE ${list}) ORDER BY id LIMIT 1
+    `),
+    db.run(sql`
+      DELETE FROM ${queue} WHERE changes() = 1 AND id = (
+        SELECT min(id) FROM ${queue} WHERE ${list}
+      )
+    `),
     clearSingleTies(userId),
     pruneTitle(kind, id),
   ]);

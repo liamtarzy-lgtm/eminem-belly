@@ -9,12 +9,14 @@ import { Poster, SeasonCredit } from "./Poster";
 export function SeasonPicker({
   item,
   ranking,
+  queue,
   edit,
   onPick,
   onCancel,
 }: {
   item: ScreenTitle;
   ranking: ScreenTitle[];
+  queue: ScreenTitle[];
   edit: boolean;
   onPick: (selection: ScreenTitle, replaceId?: string) => void;
   onCancel: () => void;
@@ -27,7 +29,9 @@ export function SeasonPicker({
   // Editing replaces just the chosen entry. Searching again adds another
   // season, unless the entire series is already on the list.
   const current = existing.find((row) => row.id === (edit ? item.id : series.id));
-  const allowSeries = !existing.length || (current && existing.length === 1);
+  const waiting = new Set(queue.filter((row) => baseScreenId(row.id) === series.id).map((row) => row.id));
+  const allowSeries = (!waiting.size || waiting.has(series.id)) &&
+    (!existing.length || (current && existing.length === 1));
 
   useEffect(() => {
     const el = dialog.current!;
@@ -72,6 +76,7 @@ export function SeasonPicker({
         <div className="min-h-0 overflow-y-auto px-3 pb-3">
           {options.map((option, index) => {
             if (index === 0 && !allowSeries) return null;
+            if (index > 0 && waiting.has(series.id)) return null;
             const ranked = existing.find((row) => row.id === option.id);
             const active = selected?.id === option.id;
             const label = index === 0 ? "Entire series" : option.title.slice(series.title.length + 3);
@@ -79,7 +84,7 @@ export function SeasonPicker({
               <button
                 key={option.id}
                 type="button"
-                disabled={!!ranked}
+                disabled={!!ranked || (!!current && waiting.has(option.id))}
                 onClick={() => (current ? setSelected(option) : onPick(option))}
                 aria-pressed={current ? active : undefined}
                 className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-transparent px-2 py-1.5 text-left text-sm enabled:cursor-pointer enabled:hover:bg-white/5 disabled:text-neutral-400 aria-pressed:border-(--accent-soft)/50 aria-pressed:bg-(--accent)/10"
@@ -89,6 +94,8 @@ export function SeasonPicker({
                 <span className="shrink-0 text-xs text-neutral-400 tabular-nums">
                   {ranked ? (
                     `#${ranked.rank} · Ranked`
+                  ) : waiting.has(option.id) ? (
+                    "Awaiting rank"
                   ) : active ? (
                     <span className="text-(--accent-soft)">✓</span>
                   ) : index ? (

@@ -185,7 +185,9 @@ export function ShareLinkButton({
           </div>
           <p className="mt-1 text-sm text-neutral-400">
             Anyone with {fromFriends ? "this" : "either"} link can see your name and{" "}
-            {screen ? `full ${label} ranking and tiers across all genres, including future updates.` : "full ranking and tiers."}
+            {listKey === "books"
+              ? "full book ranking and tiers, including future updates. Your Goodreads ratings stay private."
+              : screen ? `full ${label} ranking and tiers across all genres, including future updates.` : "full ranking and tiers."}
           </p>
           {!fromFriends && publicPath && (
             <section className="my-5">

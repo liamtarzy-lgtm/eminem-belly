@@ -88,7 +88,7 @@ async function screenLists(ownerId: string): Promise<ProfileList[]> {
   const rows = await db.select({
     key: screenRankings.kind,
     count: count(),
-    first: sql<string>`max(${screenTitles.title})`,
+    first: sql<string>`max(${screenTitles.title} || coalesce(' · ' || ${screenTitles.author}, ''))`,
     pictureUrl: sql<string | null>`max(${screenTitles.poster})`,
   })
     .from(screenRankings)
@@ -99,7 +99,8 @@ async function screenLists(ownerId: string): Promise<ProfileList[]> {
     .where(eq(screenRankings.userId, ownerId))
     .groupBy(screenRankings.kind)
     .orderBy(screenRankings.kind);
-  return rows.map((row) => ({ ...row, label: row.key === "movies" ? "Movies" : "TV shows" }));
+  const labels = { movies: "Movies", shows: "TV shows", books: "Books" };
+  return rows.map((row) => ({ ...row, label: labels[row.key] }));
 }
 
 // Only the server session supplies viewerId. A public ranking URL or a pending
@@ -153,6 +154,7 @@ async function loadProfile(viewerId: string | null, ownerId: string) {
       songs: totals?.songs ?? 0,
       movies: screens.find((list) => list.key === "movies")?.count ?? 0,
       shows: screens.find((list) => list.key === "shows")?.count ?? 0,
+      books: screens.find((list) => list.key === "books")?.count ?? 0,
     },
     artists,
     general,

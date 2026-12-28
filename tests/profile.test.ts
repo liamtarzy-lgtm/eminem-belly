@@ -10,7 +10,7 @@ test("profile links keep the selected list and route the owner to their own rank
   assert.equal(profileListPath(id, "all"), "/share/a%2Fb%3Fc?list=all");
   assert.equal(profileListPath(id, "a:13", true), "/list/open?list=a%3A13");
   assert.equal(profileListPath(id, "all", true), "/list/open?list=all");
-  for (const kind of ["movies", "shows"] as const) {
+  for (const kind of ["movies", "shows", "books"] as const) {
     assert.equal(profileListPath(id, kind), `/friends/a%2Fb%3Fc/${kind}`);
     assert.equal(profileListPath(id, kind, true), `/${kind}?view=list`);
   }
@@ -72,11 +72,13 @@ test("ranking profiles and friend summaries", async (t) => {
     { kind: "shows", id: "1", title: "Series", poster: "series", genres: [] },
     { kind: "movies", id: "1", title: "Film", poster: "film", genres: [] },
     { kind: "movies", id: "2", title: "Sequel", genres: [] },
+    { kind: "books", id: "1", title: "Novel", author: "Author", poster: "cover", genres: [] },
   ]);
   await db.insert(schema.screenRankings).values([
     { userId: "liam", kind: "movies", titleId: "2", position: 2 },
     { userId: "liam", kind: "movies", titleId: "1", position: 1 },
     { userId: "liam", kind: "shows", titleId: "1", position: 1 },
+    { userId: "liam", kind: "books", titleId: "1", position: 1, goodreadsRating: 4 },
     { userId: "me", kind: "movies", titleId: "1", position: 1 },
   ]);
 
@@ -98,7 +100,7 @@ test("ranking profiles and friend summaries", async (t) => {
 
   await t.test("summary counts each list once and excludes All songs from artist overlap", async () => {
     assert.deepEqual(await getFriendSummaries("me"), [
-      { id: "liam", name: "Liam", image, listCount: 6, commonArtists: 2 },
+      { id: "liam", name: "Liam", image, listCount: 7, commonArtists: 2 },
       { id: "new", name: "SongRanker user", image: null, listCount: 0, commonArtists: 0 },
     ]);
   });
@@ -107,7 +109,7 @@ test("ranking profiles and friend summaries", async (t) => {
     const profile = await getRankingProfile("liam", "liam");
     assert.ok(profile?.own);
     assert.equal(profile.overlap, null);
-    assert.deepEqual(profile.counts, { songs: 5, movies: 2, shows: 1 });
+    assert.deepEqual(profile.counts, { songs: 5, movies: 2, shows: 1, books: 1 });
     assert.deepEqual(profile.artists, [
       { key: "a:1", label: "Eminem", count: 3, first: "Two", pictureUrl: "artist" },
       { key: "a:3", label: "alpha", count: 1, first: "Five", pictureUrl: null },
@@ -115,6 +117,7 @@ test("ranking profiles and friend summaries", async (t) => {
     ]);
     assert.deepEqual(profile.general, [
       { key: "all", label: "All songs", count: 2, first: "Three · Artist", pictureUrl: "cover-3" },
+      { key: "books", label: "Books", count: 1, first: "Novel · Author", pictureUrl: "cover" },
       { key: "movies", label: "Movies", count: 2, first: "Film", pictureUrl: "film" },
       { key: "shows", label: "TV shows", count: 1, first: "Series", pictureUrl: "series" },
     ]);
@@ -123,8 +126,8 @@ test("ranking profiles and friend summaries", async (t) => {
   await t.test("empty friends retain a private profile with zero overlap", async () => {
     assert.deepEqual(await getRankingProfile("me", "new"), {
       id: "new", own: false, name: "SongRanker user", image: null, bio: "", editor: null,
-      counts: { songs: 0, movies: 0, shows: 0 }, artists: [], general: [],
-      overlap: { songs: 0, movies: 0, shows: 0, common: [], sameTop: null, highlights: [] },
+      counts: { songs: 0, movies: 0, shows: 0, books: 0 }, artists: [], general: [],
+      overlap: { songs: 0, movies: 0, shows: 0, books: 0, common: [], sameTop: null, highlights: [] },
     });
   });
 
@@ -136,7 +139,7 @@ test("ranking profiles and friend summaries", async (t) => {
     assert.equal(friend?.listCount, 1);
     assert.equal(friend.commonArtists, 0);
     const profile = await getRankingProfile("me", "new");
-    assert.deepEqual(profile?.counts, { songs: 0, movies: 0, shows: 1 });
+    assert.deepEqual(profile?.counts, { songs: 0, movies: 0, shows: 1, books: 0 });
     assert.deepEqual(profile?.artists, []);
     assert.deepEqual(profile?.general.map(({ key }) => key), ["shows"]);
   });
@@ -175,6 +178,9 @@ test("ranking profiles and friend summaries", async (t) => {
     assert.equal(publicView.image, null);
     assert.equal(publicView.editor, null);
     assert.equal(publicView.overlap, null);
+    assert.deepEqual(publicView.general.find((list) => list.key === "books"), {
+      key: "books", label: "Books", count: 1, first: "Novel · Author", pictureUrl: "cover",
+    });
     assert.equal((await getSharedProfile(token, "guest_123"))?.overlap, null);
     assert.equal((await getSharedProfile(token, "pending"))?.overlap?.songs, 1);
     assert.equal(await getRankingProfile("pending", "liam"), null);
@@ -182,6 +188,7 @@ test("ranking profiles and friend summaries", async (t) => {
     assert.ok(!JSON.stringify(await getRankingProfile("me", "liam")).includes(token));
     assert.equal((await getFriendSummaries("me"))[0].image, null);
     assert.equal(profileListPath("liam", "movies", false, token), `/p/${token}/movies`);
+    assert.equal(profileListPath("liam", "books", false, token), `/p/${token}/books`);
     await setProfileSharing("liam", false);
     assert.equal(await getSharedProfile(token, "pending"), null);
     assert.equal((await getRankingProfile("me", "liam"))?.bio, form.get("bio"));

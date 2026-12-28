@@ -4,7 +4,7 @@ import { screenSharePath, validScreenShare } from "@/lib/friends/screen-share";
 
 test("public links are scoped to a signed-in owner and one category", () => {
   process.env.AUTH_SECRET = "test-secret-for-sharing";
-  for (const kind of ["shows", "movies"] as const) {
+  for (const kind of ["shows", "movies", "books"] as const) {
     const path = screenSharePath("alice", kind);
     const key = path.split("/").at(-1)!;
     assert.equal(path, `/share/alice/${kind}/${key}`);

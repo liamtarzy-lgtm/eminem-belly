@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { changeSeason, removeTitle } from "@/lib/screen/actions";
+import { changeSeason, removeTitle, rerankAllTitles } from "@/lib/screen/actions";
 import type { TitlePage } from "@/lib/screen/paging";
 import { anthologyFor } from "@/lib/screen/seasons";
 import { inGenre } from "@/lib/screen/placement";
 import {
   SCREEN_GENRES,
+  screenLabel,
+  screenNoun,
   screenPath,
   screenTitleLabel,
   type ScreenKind,
@@ -16,6 +18,8 @@ import {
   type ScreenListView,
   type ScreenTitle,
 } from "@/lib/screen/types";
+import { RerankAll } from "../RerankAll";
+import { GoodreadsImport } from "./Goodreads";
 import { RankingTabs } from "../ListTabs";
 import { ShareLinkButton } from "../ShareLinkButton";
 import { useScreenComparison } from "./useScreenComparison";
@@ -32,10 +36,14 @@ type Props = {
   accountId: string | null;
   sharePath: string | null;
   ranking: ScreenTitle[];
+  queue: ScreenTitle[];
+  remaining: number;
   picks: TitlePage;
 };
 
-export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking, picks, children }: Props) {
+export function ScreenRanker({
+  kind, genre, view, accountId, sharePath, ranking, queue, remaining, picks, children,
+}: Props) {
   const router = useRouter();
   const [editingPending, start] = useTransition();
   const [note, setNote] = useState("");
@@ -43,11 +51,26 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
   const [editing, setEditing] = useState("");
   const [seasonPicker, setSeasonPicker] = useState<ScreenTitle | null>(null);
   const items = ranking.filter((item) => inGenre(item, genre));
-  const label = kind === "shows" ? "TV shows" : "movies";
-  const comparison = useScreenComparison({ kind, genre, accountId, ranking }, (item, result) => {
-    if ("error" in result) setError(result.error);
-    else setNote(`${result.tied ? "Tied at " : ""}#${result.rank} · ${screenTitleLabel(item)}`);
-  });
+  const label = screenLabel(kind);
+  const books = kind === "books";
+  const [running, setRunning] = useState(false);
+  const comparison = useScreenComparison(
+    { kind, genre, accountId, ranking },
+    (item, result) => {
+      if ("error" in result) {
+        setRunning(false);
+        setError(result.error);
+      } else if (running && remaining === 1) {
+        setRunning(false);
+        setNote(`Finished reranking ${ranking.length + 1} ${label}`);
+      } else {
+        setNote(`${result.tied ? "Tied at " : ""}#${result.rank} · ${screenTitleLabel(item)}`);
+      }
+    },
+    running && remaining
+      ? { next: queue[0], remaining, pause: () => setRunning(false) }
+      : undefined,
+  );
   const pending = editingPending || comparison.pending;
   const list = view !== null;
   const listUrl = screenPath(kind, genre, "list");
@@ -86,7 +109,7 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
   function remove(item: ScreenTitle) {
     if (
       !window.confirm(
-        `Remove ${screenTitleLabel(item)} from your ${kind === "shows" ? "TV" : "movie"} ranking and every genre?`,
+        `Remove ${screenTitleLabel(item)} from your ${screenNoun(kind)} ranking${books ? "" : " and every genre"}?`,
       )
     )
       return;
@@ -112,31 +135,39 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
           <h1 className="text-xl font-bold tracking-tight min-[360px]:text-2xl sm:text-4xl">
             {list ? "Your" : "Rank"} {label}
           </h1>
-          <div className="relative">
-            <select
-              aria-label="Genre"
-              value={genre ?? ""}
-              onChange={(event) =>
-                router.push(screenPath(kind, event.target.value, view), { scroll: false })
-              }
-              className="h-10 w-32 cursor-pointer appearance-none rounded-full border border-(--border) bg-(--surface) pr-6 pl-3 text-xs font-semibold hover:border-(--muted) sm:w-40 sm:pl-4 sm:text-sm"
-            >
-              <option value="">All genres</option>
-              {SCREEN_GENRES.map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-            <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm text-neutral-400">
-              ▾
-            </span>
-          </div>
+          {books ? (
+            !remaining && <GoodreadsImport accountId={accountId} ranking={ranking} onImported={setNote} />
+          ) : (
+            <div className="relative">
+              <select
+                aria-label="Genre"
+                value={genre ?? ""}
+                onChange={(event) =>
+                  router.push(screenPath(kind, event.target.value, view), { scroll: false })
+                }
+                className="h-10 w-32 cursor-pointer appearance-none rounded-full border border-(--border) bg-(--surface) pr-6 pl-3 text-xs font-semibold hover:border-(--muted) sm:w-40 sm:pl-4 sm:text-sm"
+              >
+                <option value="">All genres</option>
+                {SCREEN_GENRES.map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm text-neutral-400">
+                ▾
+              </span>
+            </div>
+          )}
         </div>
         <p className="mt-2 text-sm text-neutral-400 sm:text-base">
-          {list
-            ? "Filter by genre to see how your favorites stack up."
-            : items.length
-              ? "Pick another favorite to compare head to head."
-              : "Pick a favorite to start. Then compare two at a time."}
+          {books && !ranking.length
+            ? "Pick a favorite or import your Goodreads ratings to start your list."
+            : list
+              ? books
+                ? "Compare books head to head to break ties or change a rank."
+                : "Filter by genre to see how your favorites stack up."
+              : items.length
+                ? "Pick another favorite to compare head to head."
+                : "Pick a favorite to start. Then compare two at a time."}
         </p>
         {children}
       </header>
@@ -154,6 +185,18 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
           </Link>
         </div>
       )}
+      {remaining > 0 && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          disabled={pending}
+          onClick={() => { setError(""); setEditing(""); setRunning(true); }}
+          className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-(--border) bg-(--surface) px-4 py-3 text-sm font-medium hover:border-(--accent-soft)"
+        >
+          <span className="text-(--accent-soft)">Resume reranking</span>
+          <span>{remaining} {remaining === 1 ? screenNoun(kind) : label} left</span>
+        </button>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-(--accent-soft)">
           {error}
@@ -170,7 +213,7 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
                     key={sharePath}
                     userId={accountId}
                     listKey={kind}
-                    label={kind === "shows" ? "TV show" : "movie"}
+                    label={screenNoun(kind)}
                     sharePath={view === "tiers" ? `${sharePath}?view=tiers` : sharePath}
                   />
                 </>
@@ -184,6 +227,33 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
                   </Link>{" "}
                   to share this list or send a friend invite.
                 </p>
+              )}
+            </div>
+          )}
+          {ranking.length > 1 && !remaining && !pending && (
+            <div className="mb-4">
+              {genre ? (
+                <Link href={screenPath(kind, null, view)} className="text-sm font-semibold text-(--accent-soft) hover:underline">
+                  View all genres to rerank all {label} →
+                </Link>
+              ) : (
+                <RerankAll
+                  label={label}
+                  hasRatings={books && ranking.some((book) => book.goodreadsRating)}
+                  count={ranking.length}
+                  onConfirm={async () => {
+                    const result = await rerankAllTitles({
+                      kind, accountId,
+                      expectedIds: ranking.map((row) => row.id),
+                      expectedTies: ranking.map((row) => row.tieGroup ?? null),
+                    });
+                    if (result?.error) throw new Error(result.error);
+                    setNote("");
+                    setError("");
+                    setEditing("");
+                    setRunning(true);
+                  }}
+                />
               )}
             </div>
           )}
@@ -266,6 +336,7 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
           genre={genre}
           picks={picks}
           ranking={ranking}
+          queue={queue}
           onPick={(item) =>
             kind === "shows" && anthologyFor(item.id) ? setSeasonPicker(item) : choose(item)
           }
@@ -277,6 +348,7 @@ export function ScreenRanker({ kind, genre, view, accountId, sharePath, ranking,
         <SeasonPicker
           item={seasonPicker}
           ranking={ranking}
+          queue={queue}
           edit={list}
           onPick={pickSeason}
           onCancel={() => setSeasonPicker(null)}

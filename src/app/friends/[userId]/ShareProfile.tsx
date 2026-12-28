@@ -73,7 +73,8 @@ export function ShareProfile({ accountId, token }: { accountId: string; token: s
             </button>
           </div>
           <p className="mt-2 text-sm leading-relaxed text-neutral-300">
-            Anyone with the link can see your name, photo, bio and all current and future rankings. Saved songs stay private.
+            Anyone with the link can see your name, photo, bio and all current and future rankings.
+            Saved songs and Goodreads ratings stay private.
           </p>
           <div className="mt-5 flex gap-2 text-sm font-semibold">
             <button

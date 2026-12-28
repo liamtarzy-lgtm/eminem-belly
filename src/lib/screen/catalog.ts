@@ -1,7 +1,7 @@
 import "server-only";
 import type { TitlePage } from "./paging";
 import { anthologyFor, anthologySearch, baseScreenId, isScreenId, seasonOptions } from "./seasons";
-import { isScreenKind, screenGenre, type ScreenKind, type ScreenTitle } from "./types";
+import { isScreenKind, screenGenre, type VideoKind, type ScreenTitle } from "./types";
 
 // Public metadata only. Browsing and searching never touch the ranking database.
 const BASE = "https://v3-cinemeta.strem.io";
@@ -16,7 +16,7 @@ function starter(id: string, title: string, year: number, ...genres: string[]): 
 
 // A few verified favorites keep every genre usable if the live feed is down.
 // These are suggestions only, never a database seed.
-const STARTERS: Record<ScreenKind, ScreenTitle[]> = {
+const STARTERS: Record<VideoKind, ScreenTitle[]> = {
   shows: [
     starter("tt0903747", "Breaking Bad", 2008, "Crime", "Drama", "Thriller"),
     starter("tt0386676", "The Office", 2005, "Comedy"),
@@ -77,7 +77,7 @@ async function request(
   return response.json();
 }
 
-function valid(kind: ScreenKind, row: Meta) {
+function valid(kind: VideoKind, row: Meta) {
   if (row?.type !== TYPES[kind] || typeof row.id !== "string" || !ID.test(row.id)) return false;
   if (typeof row.name !== "string" || !row.name.trim() || row.adult || row.isAdult) return false;
   const genres = row.genres ?? row.genre;
@@ -87,7 +87,7 @@ function valid(kind: ScreenKind, row: Meta) {
   );
 }
 
-function normalize(kind: ScreenKind, row: Meta): ScreenTitle | null {
+function normalize(kind: VideoKind, row: Meta): ScreenTitle | null {
   if (!valid(kind, row)) return null;
   // A mismatched movie/series ID can produce a partial live fallback for an
   // unrelated work instead of a 404. Never accept that as a confirmed title.
@@ -121,7 +121,7 @@ const browseWindow = 50;
 const searchWindow = 20;
 
 export async function discoverPage(
-  kind: ScreenKind, genre: string | null, offset = 0,
+  kind: VideoKind, genre: string | null, offset = 0,
 ): Promise<TitlePage> {
   if (!isScreenKind(kind) || (genre && !screenGenre(genre))) return { items: [], nextOffset: null };
   const filter = screenGenre(genre);
@@ -142,19 +142,19 @@ export async function discoverPage(
 
 // Serve the local picks immediately on an outage. Scrolling then retries
 // the first live page instead of skipping ahead or repeating the starters.
-export async function initialPicks(kind: ScreenKind, genre: string | null): Promise<TitlePage> {
+export async function initialPicks(kind: VideoKind, genre: string | null): Promise<TitlePage> {
   return discoverPage(kind, genre).catch(() => ({
     items: matching(STARTERS[kind], screenGenre(genre)), nextOffset: 0,
   }));
 }
 
-export async function discoverTitles(kind: ScreenKind, genre: string | null): Promise<ScreenTitle[]> {
+export async function discoverTitles(kind: VideoKind, genre: string | null): Promise<ScreenTitle[]> {
   return (await initialPicks(kind, genre)).items;
 }
 
 // Keep trailer data out of ScreenTitle, ranking records and the picker response.
 // The same metadata checks apply to saved picks and on-demand previews.
-export async function catalogDetails(kind: ScreenKind, id: string, timeout?: number) {
+export async function catalogDetails(kind: VideoKind, id: string, timeout?: number) {
   if (!isScreenKind(kind) || typeof id !== "string" || !ID.test(id)) return null;
   const { meta } = await request(`/meta/${TYPES[kind]}/${id}.json`, DAY, timeout);
   if (!meta || meta.id !== id) return null;
@@ -162,14 +162,14 @@ export async function catalogDetails(kind: ScreenKind, id: string, timeout?: num
   return title ? { title, trailers: meta.trailers, trailerStreams: meta.trailerStreams } : null;
 }
 
-async function details(kind: ScreenKind, id: string, timeout?: number): Promise<ScreenTitle | null> {
+async function details(kind: VideoKind, id: string, timeout?: number): Promise<ScreenTitle | null> {
   if (!isScreenKind(kind)) return null;
   const known = STARTERS[kind].find((t) => t.id === id);
   if (known) return known;
   return (await catalogDetails(kind, id, timeout))?.title ?? null;
 }
 
-export async function lookupTitle(kind: ScreenKind, id: string): Promise<ScreenTitle | null> {
+export async function lookupTitle(kind: VideoKind, id: string): Promise<ScreenTitle | null> {
   if (typeof id !== "string" || !isScreenId(id)) return null;
   const base = baseScreenId(id);
   if (base !== id && (kind !== "shows" || !anthologyFor(id))) return null;
@@ -179,7 +179,7 @@ export async function lookupTitle(kind: ScreenKind, id: string): Promise<ScreenT
 }
 
 export async function searchPage(
-  kind: ScreenKind,
+  kind: VideoKind,
   query: string,
   genre: string | null,
   offset = 0,
@@ -222,6 +222,6 @@ export async function searchPage(
   }
 }
 
-export async function searchTitles(kind: ScreenKind, query: string, genre: string | null) {
+export async function searchTitles(kind: VideoKind, query: string, genre: string | null) {
   return (await searchPage(kind, query, genre)).items;
 }

@@ -13,13 +13,13 @@ export type ProfileMatch = {
   ownerRank: number;
 };
 
-type MatchCounts = { songs: number; movies: number; shows: number };
+type MatchCounts = Record<"songs" | ScreenKind, number>;
 export type ProfileMatches = MatchCounts & { highlights: ProfileMatch[] };
 
 /** The caller must verify the signed-in viewer's friendship with the owner first. */
 export async function getProfileMatches(viewerId: string, ownerId: string): Promise<ProfileMatches> {
   if (viewerId === ownerId || [viewerId, ownerId].some((id) => !id || id.startsWith("guest_"))) {
-    return { songs: 0, movies: 0, shows: 0, highlights: [] };
+    return { songs: 0, movies: 0, shows: 0, books: 0, highlights: [] };
   }
 
   const { rankings, screenRankings, songs, artists, screenTitles } = schema;
@@ -34,7 +34,8 @@ export async function getProfileMatches(viewerId: string, ownerId: string): Prom
       )
       SELECT (SELECT count(*) FROM shared_songs) AS songs,
              count(*) FILTER (WHERE mine.kind = 'movies') AS movies,
-             count(*) FILTER (WHERE mine.kind = 'shows') AS shows
+             count(*) FILTER (WHERE mine.kind = 'shows') AS shows,
+             count(*) FILTER (WHERE mine.kind = 'books') AS books
       FROM ${screenRankings} mine
       JOIN ${screenRankings} theirs USING (kind, title_id)
       WHERE mine.user_id = ${viewerId} AND theirs.user_id = ${ownerId}
@@ -82,6 +83,7 @@ export async function getProfileMatches(viewerId: string, ownerId: string): Prom
       )
       SELECT f.list_key AS key, coalesce(s.title, t.title) AS title,
              CASE WHEN f.category = 'songs' THEN coalesce(f.artist, 'All songs')
+                  WHEN f.category = 'books' THEN 'Book' || coalesce(' · ' || t.author, '')
                   ELSE (CASE WHEN f.category = 'movies' THEN 'Movie' ELSE 'TV show' END)
                     || coalesce(' · ' || t.year, '') END AS subtitle,
              coalesce(s.art_url, t.poster) AS pictureUrl, viewerRank, ownerRank

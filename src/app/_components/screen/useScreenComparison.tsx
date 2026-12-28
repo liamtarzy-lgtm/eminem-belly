@@ -22,9 +22,20 @@ type Result = Awaited<ReturnType<typeof rankTitle>>;
 export function useScreenComparison(
   list: List,
   onResult: (item: ScreenTitle, result: Result) => void,
+  run?: { next: ScreenTitle; remaining: number; pause: () => void },
 ) {
   const [pending, start] = useTransition();
-  const [active, setActive] = useState<(Pick & { opponent: ScreenTitle; total: number }) | null>(null);
+  const [draft, setActive] = useState<(Pick & { opponent: ScreenTitle; total: number }) | null>(null);
+
+  // As each completed placement returns the fresh server list, start the
+  // next match. A paused run returns to the beginning of its unplaced title.
+  function firstMatch(target: ScreenTitle) {
+    const step = placement(list.ranking, null, target.id, []);
+    return step.opponent
+      ? { ...list, genre: null, target, choices: [], opponent: step.opponent, total: step.comparisons }
+      : null;
+  }
+  const active = draft ?? (run && firstMatch(run.next));
 
   function choose(pick: Pick) {
     const { kind, genre, accountId, ranking, target, choices } = pick;
@@ -61,6 +72,7 @@ export function useScreenComparison(
       <ScreenMatch
         kind={active.kind}
         signedIn={!!active.accountId}
+        remaining={run?.remaining}
         target={active.target}
         opponent={active.opponent}
         current={active.choices.length + 1}
@@ -68,7 +80,7 @@ export function useScreenComparison(
         pending={pending}
         onChoose={(answer) => choose({ ...active, choices: [...active.choices, answer] })}
         onBack={() => choose({ ...active, choices: active.choices.slice(0, -1) })}
-        onCancel={() => setActive(null)}
+        onCancel={() => { setActive(null); run?.pause(); }}
       />
     ),
   };

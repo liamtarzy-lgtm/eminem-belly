@@ -53,7 +53,7 @@ export async function Landing() {
         applicationCategory: "MusicApplication",
         operatingSystem: "Any",
         description:
-          "Compare songs, movies and TV shows head to head, build a tier list and share your top 10 with friends.",
+          "Compare songs, movies, TV shows and books head to head, build a tier list and share your top 10 with friends.",
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       },
     ],
@@ -91,10 +91,13 @@ export async function Landing() {
           You can also rank{" "}
           <Link href="/shows" prefetch={false} className="font-semibold text-(--accent-soft) hover:underline">
             TV shows
-          </Link>{" "}
-          or{" "}
+          </Link>,{" "}
           <Link href="/movies" prefetch={false} className="font-semibold text-(--accent-soft) hover:underline">
             movies
+          </Link>{" "}
+          or{" "}
+          <Link href="/books" prefetch={false} className="font-semibold text-(--accent-soft) hover:underline">
+            books
           </Link>
           .
         </p>

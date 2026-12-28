@@ -1,13 +1,13 @@
 import "server-only";
 import { catalogDetails } from "./catalog";
-import type { ScreenKind } from "./types";
+import type { VideoKind } from "./types";
 
 function isVideoId(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
 }
 
 /** Resolve a YouTube ID only. Never pass through a catalog-supplied URL. */
-export async function lookupTrailer(kind: ScreenKind, id: string): Promise<string | null> {
+export async function lookupTrailer(kind: VideoKind, id: string): Promise<string | null> {
   // The Office's catalog trailer was removed and The Last of Us has no entry.
   // These promos are published by The Office US and HBO Max respectively.
   if (kind === "shows" && id === "tt0386676") return "9VRpoC4TFMA";

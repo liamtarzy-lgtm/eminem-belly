@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { profileListPath } from "@/lib/friends/links";
 import type { ProfileList, RankingProfile } from "@/lib/friends/profile";
-import { isScreenKind } from "@/lib/screen/types";
+import { isScreenKind, screenNoun } from "@/lib/screen/types";
 import { SocialIcon } from "../../_components/SocialIcon";
 import { DisconnectButton } from "../DisconnectButton";
 import { FriendAvatar } from "../Person";
@@ -28,6 +28,7 @@ export function ProfileView({ profile, viewerId, token, action }: {
     [counts.songs, "Song"],
     [counts.movies, "Movie"],
     [counts.shows, "TV show"],
+    [counts.books, "Book"],
   ] as const;
 
   return (
@@ -70,10 +71,10 @@ export function ProfileView({ profile, viewerId, token, action }: {
           </div>
         </div>
         {bio && <p className="mt-4 text-[15px] leading-relaxed whitespace-pre-line text-neutral-200 wrap-anywhere">{bio}</p>}
-        <dl aria-label="Ranked totals" className="mt-5 grid grid-cols-3 divide-x divide-(--border) rounded-2xl border border-(--border) bg-(--surface) py-3.5 text-center">
+        <dl aria-label="Ranked totals" className="mt-5 grid grid-cols-4 divide-x divide-(--border) rounded-2xl border border-(--border) bg-(--surface) py-3.5 text-center">
           {stats.map(([value, label]) => (
             <div key={label} className="flex flex-col-reverse gap-0.5">
-              <dt className="text-xs text-neutral-400 sm:text-sm">{label}{value !== 1 && "s"} ranked</dt>
+              <dt className="text-xs text-neutral-400 sm:text-sm">{label}{value !== 1 && "s"}<span className="max-sm:sr-only"> ranked</span></dt>
               <dd className="text-xl font-bold tracking-tight tabular-nums sm:text-2xl">{value.toLocaleString("en-US")}</dd>
             </div>
           ))}
@@ -110,12 +111,13 @@ function TasteComparison({ profile, overlap, token }: {
   profile: RankingProfile;
   overlap: NonNullable<RankingProfile["overlap"]>;
 }) {
-  const { common, sameTop, highlights, songs, movies, shows } = overlap;
+  const { common, sameTop, highlights, songs, movies, shows, books } = overlap;
   const friend = profile.name === "SongRanker user" ? "Your friend" : profile.name.split(/\s+/)[0];
   const shared = [
     songs && total(songs, "song"),
     movies && total(movies, "movie"),
     shows && total(shows, "TV show"),
+    books && total(books, "book"),
   ].filter(Boolean).join(" · ");
   const artist = sameTop ?? common[0];
 
@@ -199,7 +201,7 @@ function RankingLists({ title, profile, lists, token }: {
       </div>
       <ul className="divide-y divide-(--border) overflow-hidden rounded-2xl border border-(--border) bg-(--surface)">
         {lists.map((list) => {
-          const unit = list.key === "movies" ? "movie" : list.key === "shows" ? "show" : "song";
+          const unit = isScreenKind(list.key) ? screenNoun(list.key) : "song";
           const href = profileListPath(profile.id, list.key, profile.own, token);
           return (
             <li key={list.key} data-common={common.has(list.key)}>
@@ -221,6 +223,13 @@ function RankingLists({ title, profile, lists, token }: {
   );
 }
 
+const artworkPaths = {
+  books: "M5 19a2 2 0 0 1 2-2h12V3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12m-2-4v4M9 3v14",
+  shows: "M2 5h20v13H2zM7 21h10",
+  movies: "M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4",
+  songs: "M9 18V5l11-2v13M9 9l11-2M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+};
+
 function Artwork({ listKey, url, artist }: { listKey: ProfileList["key"]; url: string | null; artist?: string }) {
   const poster = isScreenKind(listKey);
   const shape = artist ? "size-10 rounded-full" : poster ? "h-10 w-7 rounded" : "size-10 rounded-md";
@@ -232,7 +241,7 @@ function Artwork({ listKey, url, artist }: { listKey: ProfileList["key"]; url: s
         <span className={`grid place-items-center bg-white/8 font-medium text-neutral-300 ${shape}`}>
           {artist?.slice(0, 1) ?? (
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d={listKey === "shows" ? "M2 5h20v13H2zM7 21h10" : listKey === "movies" ? "M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4" : "M9 18V5l11-2v13M9 9l11-2M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0"} />
+              <path d={artworkPaths[poster ? listKey : "songs"]} />
             </svg>
           )}
         </span>
