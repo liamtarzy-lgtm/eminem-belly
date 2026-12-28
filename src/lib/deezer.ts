@@ -302,7 +302,7 @@ async function fetchArtistSearch(query: string): Promise<DeezerArtist[]> {
 }
 
 // Deezer can return an error within HTTP 200. Cache only validated results.
-const lookupArtists = unstable_cache(fetchArtistSearch, ["deezer-artist-search-v1"], {
+export const lookupArtists = unstable_cache(fetchArtistSearch, ["deezer-artist-search-v1"], {
   revalidate: 60 * 60,
 });
 
@@ -356,13 +356,18 @@ export async function getDeezerTrack(id: number, credit?: { deezerArtistId: numb
 
 // Public previews only need a sample of tracks. Fetching each studio album is
 // reserved for the real ranking flow, which also resolves original releases.
-export async function buildArtistPreview(artistId: number): Promise<CatalogTrack[]> {
+export async function fetchArtistSample(artistId: number, allowEmpty = false): Promise<CatalogTrack[]> {
   const res = await dz<{ data: RawTrack[] }>(`/artist/${artistId}/top?limit=100`, 0);
-  if (!res?.data?.length) throw new CatalogUnavailableError(`artist preview for ${artistId}`);
-  return dedupe(res.data
-    .filter((t) => t.artist.id === artistId && !isVariant(t.title))
-    .map((t) => toCatalog(t)))
-    .slice(0, 25);
+  if (!Array.isArray(res?.data) || (!allowEmpty && !res.data.length)) {
+    throw new CatalogUnavailableError(`artist preview for ${artistId}`);
+  }
+  return res.data
+    .filter((t) => t.artist?.id === artistId && t.artist.name && t.title && !isVariant(t.title))
+    .map((t) => toCatalog(t));
+}
+
+export async function buildArtistPreview(artistId: number): Promise<CatalogTrack[]> {
+  return dedupe(await fetchArtistSample(artistId)).slice(0, 25);
 }
 
 export const getArtistPreview = unstable_cache(buildArtistPreview, ["artist-preview-v1"], {

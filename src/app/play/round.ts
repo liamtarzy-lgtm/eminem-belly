@@ -27,6 +27,7 @@ export const roundScript = String.raw`
 ${placementScript}
 const byId = id => document.getElementById(id);
 const songs = [...document.querySelectorAll("template")].map(t => t.content);
+const rankingLabel = songs.length === 5 ? "top five" : "ranking";
 const title = index => songs[index].querySelector("strong").textContent;
 const votes = [];
 let shareText;
@@ -41,7 +42,7 @@ function render() {
   byId("undo").disabled = !votes.length;
   byId("notice").textContent = "";
   byId("manual").hidden = true;
-  byId("heading").textContent = done ? "Your top five" : "Which song wins?";
+  byId("heading").textContent = done ? "Your " + rankingLabel : "Which song wins?";
   byId("progress").textContent = done ? "Complete" : "Song " + (next + 1) + " of " + songs.length;
   document.querySelectorAll(".meter i").forEach((step, i) => {
     step.className = i < next ? "placed" : i === next ? "active" : "";
@@ -60,7 +61,7 @@ function render() {
 
   const ranking = byId("ranking");
   ranking.replaceChildren();
-  const lines = ["My " + byId("name").textContent + " top five on SongRanker"];
+  const lines = ["My " + byId("name").textContent + " " + rankingLabel + " on SongRanker"];
   for (const group of groups) {
     const rank = ranking.children.length + 1;
     for (const index of group) {
