@@ -15,7 +15,7 @@ import {
 import { trackEvent } from "@/lib/games/analytics";
 import { ScoreHeader } from "./ScoreHeader";
 import { AnswerFeedback } from "./AnswerFeedback";
-import { GameSummary } from "./GameSummary";
+import { EndGameButton, GameSummary } from "./GameSummary";
 
 const GAME_ID = "finish-the-bar";
 
@@ -39,6 +39,7 @@ export function FinishTheBar() {
   const [correctCount, setCorrectCount] = useState(0);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [topStreak, setTopStreak] = useState(0);
   const [highScore, setHighScoreState] = useState(0);
   const [bestStreakState, setBestStreakState] = useState(0);
   const [isNewHigh, setIsNewHigh] = useState(false);
@@ -91,6 +92,7 @@ export function FinishTheBar() {
     });
     setScore((s) => s + points);
     setStreak(newStreak);
+    setTopStreak((best) => Math.max(best, newStreak));
     if (isCorrect) setCorrectCount((c) => c + 1);
     setResultMatch(match);
     setResultPoints(points);
@@ -118,7 +120,7 @@ export function FinishTheBar() {
 
   function finishGame() {
     const newHigh = setHighScore(GAME_ID, score);
-    const newBest = setBestStreak(GAME_ID, Math.max(bestStreakState, streak));
+    const newBest = setBestStreak(GAME_ID, topStreak);
     setIsNewHigh(newHigh);
     setIsNewBestStreak(newBest);
     setHighScoreState(getHighScore(GAME_ID));
@@ -141,6 +143,7 @@ export function FinishTheBar() {
     setCorrectCount(0);
     setScore(0);
     setStreak(0);
+    setTopStreak(0);
     setIsNewHigh(false);
     setIsNewBestStreak(false);
     trackEvent("game_started", {
@@ -254,6 +257,7 @@ export function FinishTheBar() {
               >
                 Next →
               </button>
+              {sessionLength === "endless" && <EndGameButton onClick={finishGame} />}
             </>
           )}
         </>

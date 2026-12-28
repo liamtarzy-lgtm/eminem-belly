@@ -12,11 +12,11 @@ export function GameLayout({
       <div className="flex items-center justify-between gap-3">
         <Link
           href="/games"
-          className="text-xs text-(--muted) hover:text-foreground"
+          className="-my-2 shrink-0 py-2 text-sm text-(--muted) hover:text-foreground"
         >
           ← all games
         </Link>
-        <div className="text-xs font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
+        <div className="text-right text-xs font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
           {title}
         </div>
       </div>

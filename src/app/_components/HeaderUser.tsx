@@ -33,7 +33,7 @@ export async function HeaderUser() {
       >
         <button
           type="submit"
-          className="text-xs text-(--muted) hover:text-(--accent-soft)"
+          className="-my-2 -mr-2 cursor-pointer p-2 text-xs text-(--muted) hover:text-(--accent-soft)"
         >
           sign out
         </button>

@@ -20,7 +20,7 @@ export function SavedList({ items, accountId }: { items: SavedSongRow[]; account
       {items.map(({ song }) => (
         <li
           key={song.id}
-          className="group flex items-center gap-3 rounded-xl border border-transparent bg-(--surface) p-2.5 transition hover:border-(--border) hover:bg-(--surface-2) sm:gap-4 sm:p-3"
+          className="group flex items-center gap-2 rounded-xl border border-transparent bg-(--surface) p-2.5 transition hover:border-(--border) hover:bg-(--surface-2) sm:gap-4 sm:p-3"
         >
           <div className="relative shrink-0">
             <SongImage song={song} size="sm" />
@@ -35,7 +35,7 @@ export function SavedList({ items, accountId }: { items: SavedSongRow[]; account
             />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium sm:text-base">
+            <div className="line-clamp-2 text-sm leading-tight font-medium wrap-anywhere sm:text-base">
               {song.title}
             </div>
             <div className="truncate text-xs text-(--muted)">

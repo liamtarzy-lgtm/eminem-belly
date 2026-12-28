@@ -38,13 +38,13 @@ export function RankingList({
         return (
           <li
             key={song.id}
-            className="group flex items-center gap-3 rounded-xl border border-transparent bg-(--surface) p-2.5 transition hover:border-(--border) hover:bg-(--surface-2) sm:gap-4 sm:p-3"
+            className="group flex items-center gap-2 rounded-xl border border-transparent bg-(--surface) p-2.5 transition hover:border-(--border) hover:bg-(--surface-2) sm:gap-4 sm:p-3"
           >
-            <div className="w-9 shrink-0 text-right font-mono text-sm text-(--muted) sm:w-11 sm:text-base">
+            <div className="w-7 shrink-0 text-right font-mono text-sm text-(--muted) sm:w-11 sm:text-base">
               {isTiedWithPrev ? (
                 <span className="text-(--accent-soft)">=</span>
               ) : isInTie ? (
-                <span className="text-(--accent-soft)">T-{displayRank}</span>
+                <span className="whitespace-nowrap text-xs text-(--accent-soft) sm:text-base">T-{displayRank}</span>
               ) : (
                 displayRank
               )}
@@ -62,7 +62,7 @@ export function RankingList({
               />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium sm:text-base">
+              <div className="line-clamp-2 text-sm leading-tight font-medium wrap-anywhere sm:text-base">
                 {song.title}
               </div>
               <div className="truncate text-xs text-(--muted)">
@@ -74,10 +74,10 @@ export function RankingList({
                 )}
               </div>
             </div>
-            <div className="shrink-0 pr-1">
+            <div className="shrink-0 sm:pr-1">
               <Score score={score} size="md" />
             </div>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center sm:gap-1">
               <SaveButton
                 songId={song.id}
                 initialSaved={savedIds.has(song.id)}

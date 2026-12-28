@@ -24,7 +24,7 @@ export function TierList({ items }: { items: RankedSong[] }) {
               title={song.title}
               artist={song.primaryArtist}
               size="sm"
-              className="absolute inset-0 m-auto opacity-0 transition group-hover:opacity-100"
+              className="absolute inset-0 m-auto opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
             />
           </div>
           <div className="mt-1 line-clamp-2 text-center text-[10px] leading-tight text-(--muted)">

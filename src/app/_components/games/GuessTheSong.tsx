@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { GameSong, CatalogEntry } from "@/lib/games/queries";
 import type { SessionLength } from "@/lib/games/types";
@@ -15,7 +14,7 @@ import {
 import { trackEvent } from "@/lib/games/analytics";
 import { ScoreHeader } from "./ScoreHeader";
 import { AnswerFeedback } from "./AnswerFeedback";
-import { GameSummary } from "./GameSummary";
+import { EndGameButton, GameSummary } from "./GameSummary";
 
 const GAME_ID = "guess-the-song";
 const ANSWER_TIMEOUT_MS = 7000;
@@ -77,6 +76,7 @@ export function GuessTheSong({
   const [correctCount, setCorrectCount] = useState(0);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [topStreak, setTopStreak] = useState(0);
   const [highScore, setHighScoreState] = useState(0);
   const [bestStreakState, setBestStreakState] = useState(0);
   const [isNewHigh, setIsNewHigh] = useState(false);
@@ -113,22 +113,25 @@ export function GuessTheSong({
     answerTimerRef.current = null;
   }
 
-  function startAnswerCountdown() {
-    setTimeLeft(ANSWER_TIMEOUT_MS);
+  // Timers outlive the render that started them, so they carry their own round
+  // instead of reading it from state.
+  function startAnswerCountdown(r: Round, duration: number, replayed: boolean) {
+    setTimeLeft(duration);
     const startedAt = Date.now();
     answerTimerRef.current = setInterval(() => {
-      const remaining = ANSWER_TIMEOUT_MS - (Date.now() - startedAt);
+      const remaining = duration - (Date.now() - startedAt);
       if (remaining <= 0) {
-        clearTimers();
         setTimeLeft(0);
-        finalizeRound(null, true);
+        finalizeRound(r, null, replayed);
       } else {
         setTimeLeft(remaining);
       }
     }, 100);
   }
 
-  async function playSegment(r: Round, isReplay = false) {
+  // A replay stops the clock, then picks up with the time that was left.
+  async function playSegment(r: Round, answerTime = ANSWER_TIMEOUT_MS, isReplay = false) {
+    clearTimers();
     setAudioError(null);
     const audio = audioRef.current;
     if (!audio) return;
@@ -153,21 +156,19 @@ export function GuessTheSong({
       });
       audio.currentTime = r.segment.start;
       await audio.play();
-      if (!isReplay) setPhase("playing");
+      setPhase("playing");
       const duration = (r.segment.end - r.segment.start) * 1000;
       stopTimerRef.current = setTimeout(() => {
         audio.pause();
-        if (!isReplay) {
-          setPhase("answering");
-          startAnswerCountdown();
-        }
+        setPhase("answering");
+        startAnswerCountdown(r, answerTime, isReplay);
       }, duration);
     } catch {
       setAudioError(
         "Couldn't load the snippet. Skip this round or try again later.",
       );
       setPhase("answering");
-      startAnswerCountdown();
+      startAnswerCountdown(r, answerTime, isReplay);
     }
   }
 
@@ -189,17 +190,19 @@ export function GuessTheSong({
     void playSegment(newRound);
   }
 
-  function finalizeRound(choiceIndex: number | null, didTimeOut = false) {
+  /** A null choice means time ran out. */
+  function finalizeRound(r: Round, choiceIndex: number | null, replayed: boolean) {
     clearTimers();
-    if (!round) return;
-    const isCorrect = choiceIndex !== null && choiceIndex === round.correctIndex;
+    const didTimeOut = choiceIndex === null;
+    const isCorrect = choiceIndex === r.correctIndex;
     const newStreak = isCorrect ? streak + 1 : 0;
     const points = computeRoundScore({
       base: isCorrect ? 100 : 0,
-      replayUsed,
+      replayUsed: replayed,
       streakAfter: newStreak,
     });
     setStreak(newStreak);
+    setTopStreak((best) => Math.max(best, newStreak));
     setScore((s) => s + points);
     if (isCorrect) setCorrectCount((c) => c + 1);
     setPickedIndex(choiceIndex);
@@ -208,10 +211,10 @@ export function GuessTheSong({
     setPhase("result");
     trackEvent("question_answered", {
       gameId: GAME_ID,
-      songId: round.song.id,
+      songId: r.song.id,
       correct: isCorrect,
       timedOut: didTimeOut,
-      replayUsed,
+      replayUsed: replayed,
       streakAfter: newStreak,
     });
   }
@@ -220,7 +223,7 @@ export function GuessTheSong({
     clearTimers();
     if (audioRef.current) audioRef.current.pause();
     const newHigh = setHighScore(scoreKey, score);
-    const newBest = setBestStreak(scoreKey, Math.max(bestStreakState, streak));
+    const newBest = setBestStreak(scoreKey, topStreak);
     setIsNewHigh(newHigh);
     setIsNewBestStreak(newBest);
     setHighScoreState(getHighScore(scoreKey));
@@ -240,6 +243,7 @@ export function GuessTheSong({
     setCorrectCount(0);
     setScore(0);
     setStreak(0);
+    setTopStreak(0);
     setIsNewHigh(false);
     setIsNewBestStreak(false);
     trackEvent("game_started", {
@@ -262,42 +266,19 @@ export function GuessTheSong({
     if (!round || replayUsed) return;
     setReplayUsed(true);
     trackEvent("replay_used", { gameId: GAME_ID, songId: round.song.id });
-    void playSegment(round, true);
+    void playSegment(round, timeLeft, true);
   }
 
   // ── Pool gate ───────────────────────────────────────────────────────
   if (pool.length === 0) {
-    if (artistLabel !== "Eminem") {
-      return (
-        <div className="flex flex-col gap-3 rounded-2xl border border-(--border) bg-(--surface) p-6 sm:p-8">
-          <div className="text-2xl font-bold tracking-tight">Not enough songs yet</div>
-          <p className="text-sm text-(--muted)">
-            {artistLabel
-              ? `Couldn't load ${artistLabel}'s songs right now — try again in a few seconds.`
-              : "Rank some songs for any artist first — this game quizzes you on everything you've ranked."}
-          </p>
-        </div>
-      );
-    }
     return (
-      <div className="flex flex-col gap-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6 text-amber-100 sm:p-8">
-        <div className="text-2xl font-bold tracking-tight">
-          No validated rap snippets available yet.
-        </div>
-        <p className="text-sm">
-          The Guess-the-Song game only plays from windows that have been
-          manually validated as Eminem actively rapping. Once you mark
-          some, the game pool fills automatically.
+      <div className="flex flex-col gap-3 rounded-2xl border border-(--border) bg-(--surface) p-6 sm:p-8">
+        <div className="text-2xl font-bold tracking-tight">Not enough songs yet</div>
+        <p className="text-sm text-(--muted)">
+          {artistLabel
+            ? `Couldn't load ${artistLabel}'s songs right now — try again in a few seconds.`
+            : "Rank some songs for any artist first — this game quizzes you on everything you've ranked."}
         </p>
-        <Link
-          href="/admin/segments"
-          className="self-start rounded-lg bg-(--accent) px-5 py-2.5 font-semibold text-white hover:bg-(--accent-soft)"
-        >
-          Open the segment editor →
-        </Link>
-        <div className="text-xs text-amber-200/70">
-          (Admin only — visible to your account.)
-        </div>
       </div>
     );
   }
@@ -347,7 +328,7 @@ export function GuessTheSong({
               correctIndex={round.correctIndex}
               pickedIndex={pickedIndex}
               disabled={phase !== "answering"}
-              onPick={(i) => finalizeRound(i)}
+              onPick={(i) => finalizeRound(round, i, replayUsed)}
             />
 
             {phase === "result" && (
@@ -373,6 +354,7 @@ export function GuessTheSong({
                 >
                   Next →
                 </button>
+                {sessionLength === "endless" && <EndGameButton onClick={finishGame} />}
               </>
             )}
           </>
@@ -521,7 +503,11 @@ function SnippetPad({
             <div className="text-xs text-(--muted)">
               {phase === "answering"
                 ? `${(timeLeft / 1000).toFixed(1)}s to answer`
-                : "preparing audio"}
+                : phase === "loading"
+                  ? "preparing audio"
+                  : phase === "playing"
+                    ? "get ready to answer"
+                    : "round over"}
             </div>
           </div>
         </div>
