@@ -34,3 +34,10 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
+
+/* Let the tall mobile navigation scroll away with the song matchup. */
+@media (width < 40rem) {
+  body:has([data-song-matchup]) > header {
+    position: relative;
+  }
+}

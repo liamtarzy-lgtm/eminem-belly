@@ -135,7 +135,7 @@ export default async function HomePage() {
   const { sessionId, target, opponent, progress, isPair } = step;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 pb-3 pt-2 sm:px-6 sm:pt-6 sm:pb-6">
+    <div data-song-matchup className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 pb-3 pt-2 sm:px-6 sm:pt-6 sm:pb-6">
       <div className="mb-3 sm:mb-4">{search}</div>
       <div className="mb-2 flex items-center justify-between gap-3 px-1 sm:mb-4">
         <div className="min-w-0 flex items-center gap-2.5">
@@ -166,7 +166,7 @@ export default async function HomePage() {
         {isPair ? "Which one's your #1?" : "Which one's better?"}
       </h1>
 
-      <div className="relative grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-6">
+      <div className="relative grid flex-1 grid-cols-1 grid-rows-[auto_max-content_auto] sm:grid-cols-2 sm:grid-rows-1 sm:gap-6">
         <ChoiceCard
           sessionId={sessionId}
           opponentSongId={opponent.id}
@@ -176,7 +176,7 @@ export default async function HomePage() {
           listLabel={list.label}
           isSaved={savedIds.has(target.id)}
         />
-        <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
+        <div className="pointer-events-none z-10 justify-self-center sm:absolute sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2">
           <div className="flex h-10 w-10 items-center justify-center rounded-full border border-(--border) bg-(--background) text-[11px] font-bold uppercase tracking-wider text-(--accent-soft) shadow-lg sm:h-12 sm:w-12 sm:text-xs">
             vs
           </div>
@@ -235,9 +235,9 @@ export default async function HomePage() {
 
 function ListChip({ list, pictures }: { list: ListInfo; pictures: string[] }) {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-(--border) bg-(--surface) py-0.5 pl-0.5 pr-2 text-[11px] font-semibold">
+    <span className="flex max-w-1/2 shrink-0 items-center gap-1.5 rounded-full border border-(--border) bg-(--surface) py-0.5 pl-0.5 pr-2 text-[11px] font-semibold">
       <ListAvatar pictures={pictures} label={list.label} collage={list.kind === "all"} size="xs" />
-      {list.label}
+      <span className="truncate">{list.label}</span>
     </span>
   );
 }
@@ -330,7 +330,7 @@ function ChoiceCard({
         />
       </div>
 
-      <form action={submitChoiceForm} className="flex w-full">
+      <form action={submitChoiceForm} className="flex min-w-0 w-full">
         <input type="hidden" name="sessionId" value={sessionId} />
         <input type="hidden" name="opponentSongId" value={opponentSongId} />
         <input
@@ -344,7 +344,7 @@ function ChoiceCard({
         >
           <div className="absolute inset-x-0 top-0 h-1 origin-left scale-x-0 bg-(--accent) transition-transform duration-300 group-hover:scale-x-100" />
           <SongImage song={song} size="lg" />
-          <div className="flex w-full flex-col items-center gap-0.5 px-1 sm:gap-1">
+          <div className="flex w-full flex-col items-center gap-0.5 px-1 wrap-anywhere sm:gap-1">
             <div className="line-clamp-2 text-base font-bold leading-tight sm:text-2xl">
               {song.title}
             </div>
