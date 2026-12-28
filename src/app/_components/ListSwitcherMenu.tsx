@@ -131,7 +131,7 @@ export function ListSwitcherMenu({
               }}
               placeholder="+ Rank a new artist..."
               autoFocus
-              className="w-full rounded-lg border border-(--border) bg-(--background) px-3 py-2 text-sm outline-none focus:border-(--accent) placeholder:text-(--muted)"
+              className="w-full rounded-lg border border-(--border) bg-(--background) px-3 py-2 text-base sm:text-sm outline-none focus:border-(--accent) placeholder:text-(--muted)"
             />
             {!query.trim() && (
               <Link
