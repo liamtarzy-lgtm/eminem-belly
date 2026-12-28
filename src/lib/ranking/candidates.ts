@@ -10,8 +10,8 @@ import type { ListInfo } from "@/lib/lists";
 import {
   getAllListRecommendation,
   getCuratedRecommendation,
-  getRankedDeezerIds,
 } from "./queries";
+import { getListSongs, isSameSong, recordingKey } from "./same-song";
 
 type Song = typeof schema.songs.$inferSelect;
 
@@ -69,21 +69,24 @@ export async function ensureSong(
 async function liveQueue(
   userId: string,
   list: Extract<ListInfo, { kind: "artist" }>,
-  excludeDeezerIds: number[],
+  exclude: Song[],
   coversOnly = false,
 ): Promise<CatalogTrack[]> {
   const { deezerArtistId, name } = list.artist;
   const [top, ranked] = await Promise.all([
     getTopTracks(deezerArtistId).catch(() => [] as CatalogTrack[]),
-    getRankedDeezerIds(userId, list.key),
+    getListSongs(userId, list.key),
   ]);
-  const skip = new Set([...ranked, ...excludeDeezerIds]);
-  const fromTop = top.filter((t) => !skip.has(t.deezerId));
+  const taken = [...ranked, ...exclude];
+  const ids = new Set(taken.map((s) => s.deezerTrackId));
+  const recordings = new Set(taken.map(recordingKey));
+  const isNew = (t: CatalogTrack) => !ids.has(t.deezerId) && !recordings.has(recordingKey(t));
+  const fromTop = top.filter(isNew);
   // Preloading a few covers must never build the whole discography.
   if (fromTop.length || coversOnly) return fromTop;
   try {
     const full = await getFullCatalog(deezerArtistId, name);
-    return full.filter((t) => !skip.has(t.deezerId));
+    return full.filter(isNew);
   } catch (e) {
     // Couldn't build the discography. If the top list also failed we can't
     // tell "nothing left" from "Deezer unreachable" — surface the error.
@@ -98,21 +101,20 @@ export async function nextCandidate(
   list: ListInfo,
   exclude: Song[] = [],
 ): Promise<Song | null> {
-  const excludeIds = exclude.map((s) => s.id);
-  if (list.kind === "all") {
-    return (await getAllListRecommendation(userId, excludeIds)) ?? null;
+  if (list.kind === "all" || list.curated) {
+    const taken = [...await getListSongs(userId, list.key), ...exclude];
+    const excludeIds = exclude.map((s) => s.id);
+    // These queries skip ranked ids. Pass over any copy under another id.
+    while (true) {
+      const song = list.kind === "all"
+        ? await getAllListRecommendation(userId, excludeIds)
+        : await getCuratedRecommendation(userId, list.key, list.artist.id, excludeIds);
+      if (!song) return null;
+      if (!taken.some((s) => isSameSong(s, song))) return song;
+      excludeIds.push(song.id);
+    }
   }
-  if (list.curated) {
-    return (
-      (await getCuratedRecommendation(userId, list.key, list.artist.id, excludeIds)) ??
-      null
-    );
-  }
-  const queue = await liveQueue(
-    userId,
-    list,
-    exclude.map((s) => s.deezerTrackId).filter((x): x is number => x !== null),
-  );
+  const queue = await liveQueue(userId, list, exclude);
   if (queue.length === 0) return null;
   // Pick among the few most popular remaining so it's familiar-first but
   // not the same order for everyone.
@@ -131,7 +133,7 @@ export async function upcomingArt(
   const queue = await liveQueue(
     userId,
     list,
-    exclude.map((s) => s.deezerTrackId).filter((x): x is number => x !== null),
+    exclude,
     true,
   ).catch(() => [] as CatalogTrack[]);
   return queue

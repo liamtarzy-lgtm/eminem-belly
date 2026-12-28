@@ -528,25 +528,6 @@ export async function getCuratedRecommendation(
     .get();
 }
 
-/** Deezer ids already ranked in a list (to filter live catalogs). */
-export async function getRankedDeezerIds(
-  userId: string,
-  listKey: ListKey,
-): Promise<Set<number>> {
-  const rows = await db
-    .select({ deezerId: schema.songs.deezerTrackId })
-    .from(schema.rankings)
-    .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
-    .where(
-      and(
-        eq(schema.rankings.userId, userId),
-        eq(schema.rankings.listKey, listKey),
-      ),
-    )
-    .all();
-  return new Set(rows.map((r) => r.deezerId).filter((x): x is number => x !== null));
-}
-
 /** All list: a song you've ranked in an artist list but not yet in All. */
 export async function getAllListRecommendation(
   userId: string,
