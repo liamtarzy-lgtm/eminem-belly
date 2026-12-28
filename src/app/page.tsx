@@ -139,15 +139,18 @@ export default async function HomePage() {
       <div className="mb-3 sm:mb-4">{search}</div>
       <div className="mb-2 flex items-center justify-between gap-3 px-1 sm:mb-4">
         <div className="min-w-0 flex items-center gap-2.5">
-          <ListChip list={list} pictures={chipPictures} />
-          <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
+          {/* On phones the header's list switcher already names the list. */}
+          <div className="hidden shrink-0 sm:block">
+            <ListChip list={list} pictures={chipPictures} />
+          </div>
+          <div className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
             {isPair ? "first pick" : "placing"}
           </div>
           {!isPair && (
             <div className="truncate text-sm font-semibold">{target.title}</div>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
           {canUndo && (
             <form action={undoLastForm}>
               <button
@@ -166,7 +169,7 @@ export default async function HomePage() {
         {isPair ? "Which one's your #1?" : "Which one's better?"}
       </h1>
 
-      <div className="relative grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-6">
+      <div className="relative grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-6">
         <ChoiceCard
           sessionId={sessionId}
           opponentSongId={opponent.id}
@@ -176,8 +179,9 @@ export default async function HomePage() {
           listLabel={list.label}
           isSaved={savedIds.has(target.id)}
         />
-        <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full border border-(--border) bg-(--background) text-[11px] font-bold uppercase tracking-wider text-(--accent-soft) shadow-lg sm:h-12 sm:w-12 sm:text-xs">
+        {/* Its own row between stacked cards; centered over the gap side by side. */}
+        <div className="pointer-events-none z-10 place-self-center sm:absolute sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full border border-(--border) bg-(--background) text-[11px] font-bold uppercase tracking-wider text-(--accent-soft) shadow-lg sm:h-12 sm:w-12 sm:text-xs">
             vs
           </div>
         </div>
@@ -250,9 +254,10 @@ function ProgressBar({ current, max }: { current: number; max: number }) {
   return (
     <div className="flex items-center gap-2">
       <div className="text-[10px] font-medium tabular-nums text-(--muted)">
-        comparison {current} of ~{max}
+        <span className="sr-only sm:not-sr-only">comparison </span>
+        {current} of ~{max}
       </div>
-      <div className="h-1 w-16 overflow-hidden rounded-full bg-(--surface-2) sm:w-24">
+      <div className="hidden h-1 w-24 overflow-hidden rounded-full bg-(--surface-2) sm:block">
         <div
           className="h-full bg-(--accent) transition-all"
           style={{ width: `${pct}%` }}
@@ -314,7 +319,7 @@ function ChoiceCard({
       {/* Top-right corner cluster: play + save. Keys must be unique among
           siblings — sharing key={song.id} between two different components
           confuses React reconciliation and leaves stale DOM behind. */}
-      <div className="absolute right-3 top-3 z-10 flex flex-col gap-2 sm:right-4 sm:top-4">
+      <div className="absolute right-3 top-3 z-10 flex flex-col items-center gap-2 sm:right-4 sm:top-4">
         <PlayPreview
           key={`play-${song.id}`}
           songId={song.id}
@@ -345,7 +350,7 @@ function ChoiceCard({
           <div className="absolute inset-x-0 top-0 h-1 origin-left scale-x-0 bg-(--accent) transition-transform duration-300 group-hover:scale-x-100" />
           <SongImage song={song} size="lg" />
           <div className="flex w-full flex-col items-center gap-0.5 px-1 sm:gap-1">
-            <div className="line-clamp-2 text-base font-bold leading-tight sm:text-2xl">
+            <div className="line-clamp-2 text-base font-bold leading-tight wrap-anywhere sm:text-2xl">
               {song.title}
             </div>
             <div className="line-clamp-1 text-sm text-(--muted)">
