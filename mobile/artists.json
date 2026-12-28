@@ -1,0 +1,698 @@
+[
+  {
+    "id": 13,
+    "name": "Eminem",
+    "slug": "eminem",
+    "color": "#FF6059",
+    "songs": [
+      {
+        "title": "Lose Yourself",
+        "album": "Curtain Call: The Hits",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e2b36a9fda865cb2e9ed1476b6291a7d/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Without Me",
+        "album": "The Eminem Show",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/ec3c8ed67427064c70f67e5815b74cef/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Love The Way You Lie",
+        "album": "Recovery",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/be682506145061814eddee648edb7c59/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Mockingbird",
+        "album": "Curtain Call: The Hits",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e2b36a9fda865cb2e9ed1476b6291a7d/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "The Real Slim Shady",
+        "album": "Curtain Call: The Hits",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e2b36a9fda865cb2e9ed1476b6291a7d/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "The Monster",
+        "album": "The Marshall Mathers LP2 (Deluxe)",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/b6938db3addc3ccd9575d6d12220e466/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Till I Collapse",
+        "album": "The Eminem Show",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/ec3c8ed67427064c70f67e5815b74cef/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Stan",
+        "album": "Curtain Call: The Hits",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e2b36a9fda865cb2e9ed1476b6291a7d/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Superman",
+        "album": "The Eminem Show",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/ec3c8ed67427064c70f67e5815b74cef/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Not Afraid",
+        "album": "Recovery",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/be682506145061814eddee648edb7c59/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 12246,
+    "name": "Taylor Swift",
+    "slug": "taylor-swift",
+    "color": "#B096EB",
+    "songs": [
+      {
+        "title": "Cruel Summer",
+        "album": "Lover",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/6111c5ab9729c8eac47883e4e50e9cf8/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "The Fate of Ophelia",
+        "album": "The Life of a Showgirl",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Anti-Hero",
+        "album": "Midnights",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/f571cb780b339ec087201b1cea53c3d9/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Opalite",
+        "album": "The Life of a Showgirl",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "cardigan",
+        "album": "folklore",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/290abe93bdda84bb8b170f30a4998c4c/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Don’t Blame Me",
+        "album": "reputation",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e6f3afd8a5c3d8ea797f458694166e47/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Look What You Made Me Do",
+        "album": "reputation",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e6f3afd8a5c3d8ea797f458694166e47/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Elizabeth Taylor",
+        "album": "The Life of a Showgirl",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Eldest Daughter",
+        "album": "The Life of a Showgirl",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d0bed55a0efb3c5c3ddb3dacda67d9b3/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Patient Zero",
+        "album": "The Life of a Showgirl: The Encore",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/3b43f946f6478daf5233a41414c34067/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 525046,
+    "name": "Kendrick Lamar",
+    "slug": "kendrick-lamar",
+    "color": "#FFB657",
+    "songs": [
+      {
+        "title": "Not Like Us",
+        "album": "Not Like Us",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/84345d29bc2ed8e713112425f8417e97/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Swimming Pools (Drank)",
+        "album": "Swimming Pools (Drank)",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/4620d1f18a1e403b560efbf38a837c83/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "HUMBLE.",
+        "album": "DAMN.",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/7ce6b8452fae425557067db6e6a1cad5/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "PRIDE.",
+        "album": "DAMN.",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/7ce6b8452fae425557067db6e6a1cad5/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "luther",
+        "album": "GNX",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/da5256ff8cacfe9ad90521f6e3792259/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "tv off",
+        "album": "GNX",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/da5256ff8cacfe9ad90521f6e3792259/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "United In Grief",
+        "album": "Mr. Morale & The Big Steppers",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/412361ce41f0bd2595978dbf0e035ad3/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "LOVE.",
+        "album": "DAMN.",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/7ce6b8452fae425557067db6e6a1cad5/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "All The Stars",
+        "album": "Black Panther: The Album",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/85a8f14b8f104b4d617cff2efd0e2e35/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "DNA.",
+        "album": "DAMN.",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/7ce6b8452fae425557067db6e6a1cad5/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 4050205,
+    "name": "The Weeknd",
+    "slug": "the-weeknd",
+    "color": "#70B8F9",
+    "songs": [
+      {
+        "title": "Blinding Lights",
+        "album": "After Hours",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/fd00ebd6d30d7253f813dba3bb1c66a9/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Starboy",
+        "album": "Starboy",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/134778e4c4f19ea71c82408300925a9a/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "The Hills",
+        "album": "Beauty Behind The Madness",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/eea9f7fc913300e40307a0ff70dc73cf/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Call Out My Name",
+        "album": "My Dear Melancholy,",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/315804a0b7db8ec7dbe0f68413eb2cb5/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Save Your Tears",
+        "album": "After Hours",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/fd00ebd6d30d7253f813dba3bb1c66a9/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "I Feel It Coming",
+        "album": "Starboy",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/134778e4c4f19ea71c82408300925a9a/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Timeless",
+        "album": "Hurry Up Tomorrow",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e4b16c1afe136140bba34368357e8f05/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Die For You",
+        "album": "Starboy",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/134778e4c4f19ea71c82408300925a9a/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "One Of The Girls",
+        "album": "The Idol Episode 4 (Music from the HBO Original Series)",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/cf979d162bdd9430a742be2ba588c7f6/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Earned It",
+        "album": "Fifty Shades of Grey",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/dbfea307a9af808bf4395b9d78820870/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 9635624,
+    "name": "Billie Eilish",
+    "slug": "billie-eilish",
+    "color": "#66D1AB",
+    "songs": [
+      {
+        "title": "BIRDS OF A FEATHER",
+        "album": "HIT ME HARD AND SOFT",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/5d284b31cb9ddeb1a0c79aede5a94e1c/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "lovely",
+        "album": "lovely",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/910033ba5cd64291a921061c8e8ba85a/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "WILDFLOWER",
+        "album": "HIT ME HARD AND SOFT",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/5d284b31cb9ddeb1a0c79aede5a94e1c/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "What Was I Made For?",
+        "album": "What Was I Made For?",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/2562b8d68b75635bb2d4b92dc7ed9ab5/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "CHIHIRO",
+        "album": "HIT ME HARD AND SOFT",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/5d284b31cb9ddeb1a0c79aede5a94e1c/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "when the party's over",
+        "album": "WHEN WE ALL FALL ASLEEP, WHERE DO WE GO?",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/6630083f454d48eadb6a9b53f035d734/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "No Time To Die",
+        "album": "No Time To Die",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/5c8b9fe62c67cb0257ea76bcdf4ee06f/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "everything i wanted",
+        "album": "everything i wanted",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/0da7f3792b522921eb9aa5a44f0a4ce7/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Happier Than Ever",
+        "album": "Happier Than Ever",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/bb2880548dd3bc71fb97def2eedec130/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "BLUE",
+        "album": "HIT ME HARD AND SOFT",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/5d284b31cb9ddeb1a0c79aede5a94e1c/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 246791,
+    "name": "Drake",
+    "slug": "drake",
+    "color": "#E79ADA",
+    "songs": [
+      {
+        "title": "God's Plan",
+        "album": "Scorpion",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/b69d3bcbd130ad4cc9259de543889e30/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "One Dance",
+        "album": "Views",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/56bdb7a86a27fadb96332c0c8f1b8e81/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Hotline Bling",
+        "album": "Views",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/56bdb7a86a27fadb96332c0c8f1b8e81/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Passionfruit",
+        "album": "More Life",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8f0187ad83cdd1f47f1c55420f9df227/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Headlines",
+        "album": "Take Care (Deluxe)",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/6e7a6c8f36669dcd11abe7e7c3222e91/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Don’t Matter To Me",
+        "album": "Scorpion",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/b69d3bcbd130ad4cc9259de543889e30/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Hold On, We're Going Home",
+        "album": "Nothing Was The Same (Deluxe)",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/64ec37a4cf512c7810c40ba0d318ff1e/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Rich Baby Daddy",
+        "album": "For All The Dogs",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/868162e87da67d647789ed7b6456840c/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Yebba’s Heartbreak",
+        "album": "Certified Lover Boy",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/ea8f80f2edb20885ac8aed8751716794/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Janice STFU",
+        "album": "ICEMAN",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/cccf5e9af10b6aae96f5cdd5a27c2aff/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 145,
+    "name": "Beyoncé",
+    "slug": "beyonce",
+    "color": "#9B9BFF",
+    "songs": [
+      {
+        "title": "Crazy In Love",
+        "album": "Dangerously In Love",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/1ea1a631aa5235bbd0063643beb96fa8/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Single Ladies (Put a Ring on It)",
+        "album": "I AM...SASHA FIERCE",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/1f0450a010b5a825194d7ca00b3067ab/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "CUFF IT",
+        "album": "RENAISSANCE",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/2242a8d11b770d4d617afc02553510a8/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "TEXAS HOLD 'EM",
+        "album": "TEXAS HOLD 'EM",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e50407841497a26457036110eab49f1b/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Drunk in Love",
+        "album": "BEYONCÉ",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/fd920280eb3de243b3d0d7b313428c13/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Baby Boy",
+        "album": "Dangerously In Love",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/1ea1a631aa5235bbd0063643beb96fa8/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "All Night",
+        "album": "Lemonade",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/bb119e6869e38e386abf276eef6fe1c2/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Haunted",
+        "album": "BEYONCÉ [Platinum Edition]",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/e9348d5c24bdabc41d13222827c2aee1/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Ave Maria",
+        "album": "I AM...SASHA FIERCE",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/1f0450a010b5a825194d7ca00b3067ab/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "MORNING DEW (DONK)",
+        "album": "MORNING DEW (DONK)",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/474dbbba0426b3609ba48657f2d82f3e/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 10583405,
+    "name": "Bad Bunny",
+    "slug": "bad-bunny",
+    "color": "#EFC370",
+    "songs": [
+      {
+        "title": "DtMF",
+        "album": "DeBÍ TiRAR MáS FOToS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d98eaccfbb945bdf68241d6de7fe6a49/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "NUEVAYoL",
+        "album": "DeBÍ TiRAR MáS FOToS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d98eaccfbb945bdf68241d6de7fe6a49/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "BAILE INoLVIDABLE",
+        "album": "DeBÍ TiRAR MáS FOToS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d98eaccfbb945bdf68241d6de7fe6a49/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "DÁKITI",
+        "album": "DÁKITI",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/aa6aa7ac356ad9d6c578cccd1a62c394/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Tití Me Preguntó",
+        "album": "Un Verano Sin Ti",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/b29d1070377b784384c2456093f96a66/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "CAFé CON RON",
+        "album": "DeBÍ TiRAR MáS FOToS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d98eaccfbb945bdf68241d6de7fe6a49/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "EoO",
+        "album": "DeBÍ TiRAR MáS FOToS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d98eaccfbb945bdf68241d6de7fe6a49/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "MIA",
+        "album": "X 100PRE",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/72213221ed4529431857d42f6be61d56/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "MONACO",
+        "album": "nadie sabe lo que va a pasar mañana",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/f840891b70f6e240b8ecaec49346bd6a/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "VOY A LLeVARTE PA PR",
+        "album": "DeBÍ TiRAR MáS FOToS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/d98eaccfbb945bdf68241d6de7fe6a49/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 1562681,
+    "name": "Ariana Grande",
+    "slug": "ariana-grande",
+    "color": "#71C9D6",
+    "songs": [
+      {
+        "title": "7 rings",
+        "album": "thank u, next",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/49e86e935da829b44cb5ffae16826e55/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Into You",
+        "album": "Dangerous Woman",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/1a8f399e9ddbb8ec2530232c0dfd953f/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "we can't be friends (wait for your love)",
+        "album": "eternal sunshine",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/9349b2fcb4bd060060a33f054a619e83/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "no tears left to cry",
+        "album": "Sweetener",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8a5d4fa5c1b97100bf128909d766f06f/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "thank u, next",
+        "album": "thank u, next",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/49e86e935da829b44cb5ffae16826e55/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Dangerous Woman",
+        "album": "Dangerous Woman",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/1a8f399e9ddbb8ec2530232c0dfd953f/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "hate that i made you love me",
+        "album": "hate that i made you love me",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/020b1804e8c8a2aba6770f5b2763847b/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Last Christmas",
+        "album": "Christmas Kisses",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/34120edce93101faad1ec7d0a3776c23/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Let Me Love You",
+        "album": "Dangerous Woman",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/1a8f399e9ddbb8ec2530232c0dfd953f/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "God is a woman",
+        "album": "Sweetener",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8a5d4fa5c1b97100bf128909d766f06f/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 230,
+    "name": "Kanye West",
+    "slug": "kanye-west",
+    "color": "#DB7B61",
+    "songs": [
+      {
+        "title": "Flashing Lights",
+        "album": "Graduation",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8c6578a2099561992fb7544e6826f767/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Runaway",
+        "album": "My Beautiful Dark Twisted Fantasy",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/742aba8510ba803bea51d304cf2ca786/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Can't Tell Me Nothing",
+        "album": "Graduation",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8c6578a2099561992fb7544e6826f767/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Gold Digger",
+        "album": "Late Registration",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/7cbfc94084895e59b5a313a98ab1bd9a/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "POWER",
+        "album": "My Beautiful Dark Twisted Fantasy",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/742aba8510ba803bea51d304cf2ca786/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Heartless",
+        "album": "808s & Heartbreak",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/2877c6bf4fad750c54dd212fb50a366b/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "All Of The Lights",
+        "album": "My Beautiful Dark Twisted Fantasy",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/742aba8510ba803bea51d304cf2ca786/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Homecoming",
+        "album": "Graduation",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8c6578a2099561992fb7544e6826f767/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "I Wonder",
+        "album": "Graduation",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8c6578a2099561992fb7544e6826f767/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Violent Crimes",
+        "album": "ye",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/71d34b7f041d43ea821a9afaeab73666/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 5531258,
+    "name": "SZA",
+    "slug": "sza",
+    "color": "#D1C15C",
+    "songs": [
+      {
+        "title": "Snooze",
+        "album": "SOS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/328d68300e654b21831b261e413780e0/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Kill Bill",
+        "album": "SOS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/328d68300e654b21831b261e413780e0/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Open Arms",
+        "album": "SOS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/328d68300e654b21831b261e413780e0/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Good Days",
+        "album": "Good Days",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/8aafccd5fc82acdebc88372bd1bef371/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Normal Girl",
+        "album": "Ctrl",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/c2431a6ddfeaaea69562b7448e82d714/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Saturn",
+        "album": "Saturn",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/24965bc58fb4d1524b5615f9295c802c/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Nobody Gets Me",
+        "album": "SOS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/328d68300e654b21831b261e413780e0/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "The Other Side (from Trolls World Tour)",
+        "album": "The Other Side (from Trolls World Tour)",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/11e16c92b3cecbce7038550711e057bf/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Low",
+        "album": "SOS",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/328d68300e654b21831b261e413780e0/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Love Galore",
+        "album": "Ctrl",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/c2431a6ddfeaaea69562b7448e82d714/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  },
+  {
+    "id": 1,
+    "name": "The Beatles",
+    "slug": "the-beatles",
+    "color": "#94AEC5",
+    "songs": [
+      {
+        "title": "All You Need Is Love",
+        "album": "Magical Mystery Tour",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/4eb13af46f92a16e907745448ff91c70/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Let It Be",
+        "album": "Let It Be",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/fcf05300b7c17ec77a6d01028a4bef61/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Hey Jude",
+        "album": "1",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/c65b3bd84e81056e060be144381c06c8/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Here Comes The Sun",
+        "album": "Abbey Road",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/aa94ab293730bb7845d2aa8c672b2c29/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Come Together",
+        "album": "Abbey Road",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/aa94ab293730bb7845d2aa8c672b2c29/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Help!",
+        "album": "1",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/c65b3bd84e81056e060be144381c06c8/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Twist And Shout",
+        "album": "Please Please Me",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/03a4debd84fd2769cf1beb7c2e7c40a4/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Yesterday",
+        "album": "1",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/c65b3bd84e81056e060be144381c06c8/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "While My Guitar Gently Weeps",
+        "album": "The Beatles",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/f8b236243adae6bc187d27157bc61ae9/500x500-000000-80-0-0.jpg"
+      },
+      {
+        "title": "Day Tripper",
+        "album": "1",
+        "artURL": "https://cdn-images.dzcdn.net/images/cover/c65b3bd84e81056e060be144381c06c8/500x500-000000-80-0-0.jpg"
+      }
+    ]
+  }
+]

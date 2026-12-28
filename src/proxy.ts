@@ -23,6 +23,6 @@ export default auth((req) => {
 });
 
 export const config = {
-  // Skip API routes, Next internals, static + metadata files
-  matcher: ["/((?!api/|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  // Quick rounds are independent of account sign-in and guest list claiming.
+  matcher: ["/((?!api/|play(?:/|$)|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };
