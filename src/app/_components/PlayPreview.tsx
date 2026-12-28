@@ -134,7 +134,12 @@ export function PlayPreview({
       });
   };
 
-  const icon = loading ? "···" : playing ? "❚❚" : "▶";
+  // Drawn as an SVG because iOS turns the ▶ character into a blue emoji.
+  const icon = loading ? "···" : (
+    <svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor">
+      <path d={playing ? "M3 2h4v12H3zM9 2h4v12H9z" : "M4 2l10 6-10 6z"} />
+    </svg>
+  );
 
   return (
     <>

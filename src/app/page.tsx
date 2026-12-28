@@ -139,15 +139,16 @@ export default async function HomePage() {
       <div className="mb-3 sm:mb-4">{search}</div>
       <div className="mb-2 flex items-center justify-between gap-3 px-1 sm:mb-4">
         <div className="min-w-0 flex items-center gap-2.5">
+          {/* On phones the header's list switcher already names the list. */}
           <ListChip list={list} pictures={chipPictures} />
-          <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
+          <div className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
             {isPair ? "first pick" : "placing"}
           </div>
           {!isPair && (
             <div className="truncate text-sm font-semibold">{target.title}</div>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
           {canUndo && (
             <form action={undoLastForm}>
               <button
@@ -235,7 +236,7 @@ export default async function HomePage() {
 
 function ListChip({ list, pictures }: { list: ListInfo; pictures: string[] }) {
   return (
-    <span className="flex max-w-1/2 shrink-0 items-center gap-1.5 rounded-full border border-(--border) bg-(--surface) py-0.5 pl-0.5 pr-2 text-[11px] font-semibold">
+    <span className="hidden max-w-1/2 shrink-0 items-center gap-1.5 rounded-full border border-(--border) bg-(--surface) py-0.5 pl-0.5 pr-2 text-[11px] font-semibold sm:flex">
       <ListAvatar pictures={pictures} label={list.label} collage={list.kind === "all"} size="xs" />
       <span className="truncate">{list.label}</span>
     </span>
@@ -250,9 +251,10 @@ function ProgressBar({ current, max }: { current: number; max: number }) {
   return (
     <div className="flex items-center gap-2">
       <div className="text-[10px] font-medium tabular-nums text-(--muted)">
-        comparison {current} of ~{max}
+        <span className="sr-only sm:not-sr-only">comparison </span>
+        {current} of ~{max}
       </div>
-      <div className="h-1 w-16 overflow-hidden rounded-full bg-(--surface-2) sm:w-24">
+      <div className="hidden h-1 w-24 overflow-hidden rounded-full bg-(--surface-2) sm:block">
         <div
           className="h-full bg-(--accent) transition-all"
           style={{ width: `${pct}%` }}
@@ -314,7 +316,7 @@ function ChoiceCard({
       {/* Top-right corner cluster: play + save. Keys must be unique among
           siblings — sharing key={song.id} between two different components
           confuses React reconciliation and leaves stale DOM behind. */}
-      <div className="absolute right-3 top-3 z-10 flex flex-col gap-2 sm:right-4 sm:top-4">
+      <div className="absolute right-3 top-3 z-10 flex flex-col items-center gap-2 sm:right-4 sm:top-4">
         <PlayPreview
           key={`play-${song.id}`}
           songId={song.id}
