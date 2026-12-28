@@ -7,7 +7,7 @@ export function AlbumList({ items }: { items: AlbumRanking[] }) {
     return (
       <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-8 text-center">
         <div className="text-sm text-(--muted)">
-          Rank a few Eminem-primary songs and your album averages will show up here.
+          Rank a few songs and your album averages will show up here.
         </div>
       </div>
     );

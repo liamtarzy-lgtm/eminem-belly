@@ -47,7 +47,7 @@ export function GameSummary({
       </div>
 
       <div className="text-xs text-(--muted)">
-        previous high score: {highScore}
+        high score: {highScore}
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -66,6 +66,19 @@ export function GameSummary({
         </Link>
       </div>
     </div>
+  );
+}
+
+/** Endless games have no last round, so players need a way to bank their score. */
+export function EndGameButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-lg border border-(--border) bg-(--surface-2) px-5 py-3 font-semibold text-(--muted) hover:text-foreground"
+    >
+      End game
+    </button>
   );
 }
 

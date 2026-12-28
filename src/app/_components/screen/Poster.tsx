@@ -46,6 +46,11 @@ export function Poster({
       {item.poster && item.poster !== failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          // The browser can give up on a server-rendered image before React
+          // attaches onError.
+          ref={(image) => {
+            if (image?.complete && !image.naturalWidth) setFailed(item.poster!);
+          }}
           alt=""
           src={item.poster}
           loading={size === "match" ? "eager" : "lazy"}

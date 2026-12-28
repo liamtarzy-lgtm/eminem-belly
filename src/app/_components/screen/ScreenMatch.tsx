@@ -109,7 +109,7 @@ export function ScreenMatch({
         Which do you like more?
       </h2>
       {preview && <ScreenPreview key={preview.id} kind={kind} item={preview} />}
-      <div className="relative grid grid-cols-2 gap-2 sm:gap-4">
+      <div className="relative grid grid-cols-2 gap-3 sm:gap-4">
         {[target, opponent].map((item) => {
           const active = preview?.id === item.id;
           const name = screenTitleLabel(item);
@@ -164,7 +164,7 @@ export function ScreenMatch({
         {!preview && (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-[37%] left-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-(--border) bg-background text-xs font-bold text-(--accent-soft)"
+            className="pointer-events-none absolute top-[37%] left-1/2 grid size-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-(--border) bg-background text-[10px] font-bold text-(--accent-soft) sm:size-9 sm:text-xs"
           >
             VS
           </span>
