@@ -29,10 +29,10 @@ import { getSongOptions, getSongRanks } from "./catalog";
 import { resolveSharedSong, type SharedSongRequest } from "./shared";
 import { reorderSong, placePickedSong, placeQueuedSong, type SongReorder } from "./reorder";
 import { dequeueSongs, nextQueuedSong, resetSongList } from "./rerank";
+import { findSameSong, getListSongs, isSameSong } from "./same-song";
 import { pickSchema, resolvePick, type SongDestination } from "./pick";
 import {
   getActiveSession,
-  getRankingCount,
   getRankingForSong,
   getSongAtPosition,
   getSongById,
@@ -217,12 +217,13 @@ async function startInsertionIn(
   firstPick: "pair" | "solo" | "suggest" = "pair",
 ): Promise<Step | null> {
   const listKey = list.key;
-  const [existing, N] = await Promise.all([
-    getRankingForSong(userId, listKey, target.id),
-    getRankingCount(userId, listKey),
-  ]);
+  const ranked = await getListSongs(userId, listKey);
+  const N = ranked.length;
+  const existing = findSameSong(ranked, target);
   if (existing) {
-    return { kind: "done", finalPosition: existing.position, targetSongId: target.id };
+    // A re-rank can queue two copies of one song. Only the first is placed.
+    await dequeueSongs(userId, listKey, [target.id]);
+    return { kind: "done", finalPosition: existing.position, targetSongId: existing.id };
   }
 
   if (N === 0) {
@@ -360,6 +361,12 @@ export async function compareQueuedSong(
   let next = await nextQueuedSong(accountId, list.key);
   if (answer && (next?.id !== answer.queueId || !answer.draft?.version)) return changedSongList;
   while (next) {
+    if (findSameSong(await getListSongs(accountId, list.key), next.song)) {
+      await dequeueSongs(accountId, list.key, [next.song.id]);
+      answer = undefined;
+      next = await nextQueuedSong(accountId, list.key);
+      continue;
+    }
     const result = await placeQueuedSong(
       accountId, list.key, next.song.id, next.id, answer?.draft ?? { choices: [] }, answer?.replaceSessionId,
     );
@@ -377,6 +384,15 @@ export async function compareQueuedSong(
     next = await nextQueuedSong(accountId, list.key);
   }
   return { kind: "finished" } as const;
+}
+
+async function copyInList(userId: string, listKey: ListKey, song: Song) {
+  const [ranked, active] = await Promise.all([
+    getListSongs(userId, listKey), getActiveSession(userId, listKey),
+  ]);
+  if (ranked.length || !active?.pairSongId) return findSameSong(ranked, song);
+  const pair = await Promise.all([getSongById(active.targetSongId), getSongById(active.pairSongId)]);
+  return findSameSong(pair.filter((s) => s !== undefined), song);
 }
 
 export async function rankPickedSong(input: {
@@ -397,8 +413,11 @@ export async function rankPickedSong(input: {
   if (!pick) return { kind: "unavailable" } as const;
   const { song, list } = pick;
   const userId = viewer?.userId ?? await getOrCreateViewerId();
+  // The picked track can be another copy of a song that is already ranked,
+  // or of one in the home page's starting pair. Move that copy instead.
+  const placed = await copyInList(userId, list.key, song) ?? song;
   const result = await placePickedSong(
-    userId, list.key, song.id, input.draft, parsed.data.replaceSessionId, browsing,
+    userId, list.key, placed.id, input.draft, parsed.data.replaceSessionId, browsing,
   );
   if (result.kind === "compare") {
     const cards = await matchCards(accountId, list, song, result.opponent);
@@ -410,7 +429,7 @@ export async function rankPickedSong(input: {
   // the underlying home matchup only when the browser closes.
   const ranks = await getSongRanks(userId, list, true);
   return {
-    kind: "ranked", listKey: list.key, scope: list.label, rank: ranks[`s${song.id}`]?.rank,
+    kind: "ranked", listKey: list.key, scope: list.label, rank: ranks[`s${placed.id}`]?.rank,
     ranks: browsing ? ranks : undefined,
   } as const;
 }
@@ -963,14 +982,16 @@ export async function getOrStartNextStep(): Promise<CompareStep | null> {
   const userId = await getCurrentUserId();
   const list = await getCurrentList();
 
-  const [active, queued] = await Promise.all([
+  const [active, firstQueued] = await Promise.all([
     getActiveStepIn(userId, list.key), nextQueuedSong(userId, list.key, true),
   ]);
   if (active) return active;
 
   const tried: Song[] = [];
   for (let attempts = 0; attempts < 5; attempts++) {
-    const rec = attempts === 0 && queued ? queued.song : await nextCandidate(userId, list, tried);
+    // A queued copy of a ranked song is dropped, so look at the queue again.
+    const queued = attempts === 0 ? firstQueued : await nextQueuedSong(userId, list.key, true);
+    const rec = queued?.song ?? await nextCandidate(userId, list, tried);
     if (!rec) return null;
     tried.push(rec);
     const result = await startInsertionIn(userId, list, rec, "suggest");
@@ -988,6 +1009,17 @@ async function getActiveStepIn(
   return session ? getSessionStep(session) : null;
 }
 
+// Sessions saved before copies were recognized can still ask someone to
+// compare a song with itself. Close those so the next song comes up.
+async function closeSession(session: Session) {
+  await db
+    .update(insertionSessions)
+    .set({ status: "abandoned", completedAt: new Date() })
+    .where(and(eq(insertionSessions.id, session.id), eq(insertionSessions.status, "active")))
+    .run();
+  return null;
+}
+
 async function getSessionStep(session: Session): Promise<CompareStep | null> {
   const { userId } = session;
   const listKey = listKeyOf(session);
@@ -997,6 +1029,7 @@ async function getSessionStep(session: Session): Promise<CompareStep | null> {
       getSongById(session.pairSongId),
     ]);
     if (!target || !pair) return null;
+    if (isSameSong(target, pair)) return closeSession(session);
     return {
       kind: "compare",
       sessionId: session.id,
@@ -1007,13 +1040,15 @@ async function getSessionStep(session: Session): Promise<CompareStep | null> {
     };
   }
 
-  const [target, next] = await Promise.all([
+  const [target, ranked, next] = await Promise.all([
     getSongById(session.targetSongId),
+    getListSongs(userId, listKey),
     getSongInRangeExcluding(userId, listKey, session.low, session.high, [
       ...session.skippedOpponentIds,
       session.targetSongId,
     ]),
   ]);
+  if (target && findSameSong(ranked, target)) return closeSession(session);
   if (!target || !next) return null;
 
   return {
