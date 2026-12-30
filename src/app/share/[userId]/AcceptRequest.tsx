@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/analytics";
+import { isScreenKind } from "@/lib/screen/types";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { acceptInviteAction } from "@/lib/friends/actions";
@@ -26,8 +28,12 @@ export function AcceptRequest({
       setError("");
       try {
         const result = await acceptInviteAction(accountId, senderId, listKey, requestRef);
-        if (result === "friends") router.replace(publicHref, { scroll: false });
-        else if (result === "signed-out") setError("Your account changed. Refresh to continue.");
+        if (result === "accepted" || result === "friends") {
+          if (result === "accepted") {
+            track("friend_accepted", { kind: isScreenKind(listKey) ? listKey : "songs", source: "invite" });
+          }
+          router.replace(publicHref, { scroll: false });
+        } else if (result === "signed-out") setError("Your account changed. Refresh to continue.");
         else setError("This invite is no longer available.");
       } catch {
         setError("Couldn’t accept the invite. Try again.");

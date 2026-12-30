@@ -57,7 +57,7 @@ export async function recordMatchupAnswer(token: string, responderId: string, ch
 
   // The token determines the sender. Ignore self-votes, deleted accounts
   // and simultaneous retries, then return the actual winning write.
-  await db.run(sql`
+  const insert = await db.run(sql`
     INSERT INTO ${answers} (token, responder_id, choice)
     SELECT token, ${responderId}, ${choice} FROM ${matchups}
     WHERE token = ${token} AND sender_id != ${responderId}
@@ -66,7 +66,7 @@ export async function recordMatchupAnswer(token: string, responderId: string, ch
   `);
   const row = await db.select({ choice: answers.choice }).from(answers)
     .where(and(eq(answers.token, token), eq(answers.responderId, responderId))).get();
-  return row?.choice ?? null;
+  return row ? { answer: row.choice, created: insert.rowsAffected > 0 } : null;
 }
 
 export async function getUnreadMatchups(senderId: string) {
@@ -90,7 +90,7 @@ export async function getMatchupNotifications(senderId: string, token?: string) 
   const newest = desc(answers.id);
   const order = token === undefined ? [desc(isNull(answers.readAt)), newest] : [newest];
   const rows = await db.select({
-    id: answers.id, token: answers.token, name: users.name, items: matchups.items,
+    id: answers.id, token: answers.token, name: users.name, kind: matchups.kind, items: matchups.items,
     choice: answers.choice, answeredAt: answers.answeredAt, readAt: answers.readAt,
   }).from(matchups)
     .innerJoin(answers, eq(answers.token, matchups.token))

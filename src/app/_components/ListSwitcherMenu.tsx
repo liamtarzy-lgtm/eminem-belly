@@ -3,15 +3,11 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  searchArtistsAction,
-  selectArtist,
-  selectList,
-} from "@/lib/ranking/actions";
+import { selectArtist, selectList } from "@/lib/ranking/actions";
 import { ListAvatar } from "./ListAvatar";
+import { useArtistSearch } from "./useArtistSearch";
 
 type Item = { key: string; label: string; pictures: string[] };
-type ArtistHit = { id: number; name: string; picture: string | null; fans: number };
 
 function fmtFans(n: number) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M fans`;
@@ -32,26 +28,10 @@ export function ListSwitcherMenu({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<ArtistHit[]>([]);
-  const [searching, setSearching] = useState(false);
+  const { hits, searching } = useArtistSearch(open ? query : "");
   const [pendingLabel, setPendingLabel] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const ref = useRef<HTMLDivElement>(null);
-
-  // Debounced artist search (Deezer, cached server-side).
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) return;
-    const id = setTimeout(async () => {
-      setSearching(true);
-      try {
-        setHits(await searchArtistsAction(q));
-      } finally {
-        setSearching(false);
-      }
-    }, 250);
-    return () => clearTimeout(id);
-  }, [query]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +49,6 @@ export function ListSwitcherMenu({
   const go = (label: string, action: () => Promise<void>) => {
     setOpen(false);
     setQuery("");
-    setHits([]);
     setPendingLabel(label);
     startTransition(async () => {
       await action();
@@ -125,10 +104,7 @@ export function ListSwitcherMenu({
           <div className="border-t border-(--border) p-2">
             <input
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (!e.target.value.trim()) setHits([]);
-              }}
+              onChange={(e) => setQuery(e.target.value)}
               placeholder="+ Rank a new artist..."
               autoFocus
               className="w-full rounded-lg border border-(--border) bg-(--background) px-3 py-2 text-base sm:text-sm outline-none focus:border-(--accent) placeholder:text-(--muted)"

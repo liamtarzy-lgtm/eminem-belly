@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { track, trackPlacement } from "@/lib/analytics";
 import { compareQueuedSong, rerankAllSongs } from "@/lib/ranking/actions";
 import type { SharedSongAnswer } from "@/lib/ranking/shared";
 import { RerankAll } from "./RerankAll";
@@ -39,11 +40,18 @@ export function RerankSongs({ accountId, listKey, scope, version, count, remaini
           if (!window.confirm("Saving this rank will end your unfinished comparison on this list. Continue?")) return;
           result = await compareQueuedSong(accountId, listKey, { ...answer, replaceSessionId: result.sessionId });
         }
-        if ("error" in result) setError(result.error);
-        else if (result.kind === "compare") setMatch(result);
-        else if (result.kind === "finished") setMatch(null);
-        else setError("Your list changed. Refresh and try again.");
+        if ("error" in result || result.kind === "confirm") {
+          track("ranking_error", { kind: "songs", source: "list", reason: "save" });
+          setError("error" in result ? result.error : "Your list changed. Refresh and try again.");
+          return;
+        }
+        if (choice) track(choice === "back" ? "ranking_undo" : "ranking_choice", {
+          kind: "songs", source: "list", reason: choice === "tie" ? "tie" : undefined,
+        });
+        if (result.count) trackPlacement("songs", result.count, listKey, "list");
+        setMatch(result.kind === "compare" ? result : null);
       } catch {
+        track("ranking_error", { kind: "songs", source: "list", reason: "save" });
         setError("Couldn’t load the comparison. Please try again.");
       }
     });
@@ -83,7 +91,11 @@ export function RerankSongs({ accountId, listKey, scope, version, count, remaini
           pending={pending}
           error={error}
           onChoose={advance}
-          onClose={() => { setMatch(null); setError(""); }}
+          onClose={() => {
+            track("ranking_abandoned", { kind: "songs", source: "list", reason: "cancel" });
+            setMatch(null);
+            setError("");
+          }}
         />
       ) : error && <p role="alert" className="mt-2 text-sm text-(--accent-soft)">{error}</p>}
     </div>

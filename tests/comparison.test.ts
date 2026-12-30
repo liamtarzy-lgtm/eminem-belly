@@ -38,15 +38,17 @@ test("comparing a friend's ranking with the signed-in viewer", async (t) => {
   const ticket = { token: await createInvite(owner, "a:1"), browserKey: "x".repeat(43) };
   await openInvite(ticket, owner, "a:1", viewer.userId);
   assert.equal((await getViewerRanks(viewer, owner, "a:1"))?.get(3), 2);
-  assert.equal(await acceptInvite(ticket, owner, "a:1", viewer.userId), "friends");
+  assert.equal(await acceptInvite(ticket, owner, "a:1", viewer.userId), "accepted");
 
-  await t.test("visitors can make a first pick, guests see their own numbers and owners have no controls", async () => {
+  await t.test("visitors can make a first pick and guests can re-rank without revealing their positions", async () => {
     assert.equal((await getViewerRanks(null, owner, "a:1"))?.size, 0);
     assert.deepEqual(await getViewerScreenRanking(null, owner, "shows"), []);
     const guest = { userId: "guest_00000000-0000-4000-8000-000000000000", isGuest: true };
     await db.insert(schema.users).values({ id: guest.userId });
     await db.insert(schema.rankings).values({ userId: guest.userId, listKey: "a:1", songId: 3, position: 1 });
-    assert.equal((await getViewerRanks(guest, owner, "a:1"))?.get(3), 1);
+    const picks = await getViewerRanks(guest, owner, "a:1");
+    assert.equal(picks?.get(3), null);
+    assert.equal(picks?.get(1), undefined);
     assert.equal(await getViewerRanks(viewer, viewer.userId, "a:1"), null);
     assert.equal(await getViewerScreenRanking(viewer, viewer.userId, "movies"), null);
   });

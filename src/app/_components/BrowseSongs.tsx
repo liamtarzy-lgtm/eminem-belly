@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { track } from "@/lib/analytics";
 import type { SongOption, SongRanks } from "@/lib/ranking/catalog";
 import { SongResults } from "./SongResults";
 import { useSongPicker } from "./useSongPicker";
@@ -51,7 +52,10 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, acco
         if (!songs || !data.ranks) throw new Error();
         if (!controller.signal.aborted) onCatalog({ songs, ranks: data.ranks, sessionId: artist.sessionId });
       } catch {
-        if (!controller.signal.aborted) setError("Couldn’t load these songs.");
+        if (!controller.signal.aborted) {
+          track("search_failed", { kind: "songs", source: "search", reason: "request" });
+          setError("Couldn’t load these songs.");
+        }
       }
     }
     load();
@@ -69,7 +73,7 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, acco
   const visible = catalog && filtered.length
     ? withRanks(filtered.slice(start, start + pageSize), catalog.ranks)
     : remote.songs.slice(start, start + pageSize).map((song) => ({
-        ...song, ...catalog?.ranks[song.key],
+        ...song, ...catalog?.ranks[song.key], ranked: song.ranked || !!catalog?.ranks[song.key],
       }));
 
   return (

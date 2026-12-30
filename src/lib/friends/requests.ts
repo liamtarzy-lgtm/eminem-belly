@@ -164,7 +164,7 @@ export async function sendFriendRequest(viewerId: string, target: RequestTarget)
       AND NOT EXISTS (SELECT 1 FROM ${friendships} WHERE user_a = ${a} AND user_b = ${b})
     ON CONFLICT (user_a, user_b) DO NOTHING
   `);
-  if (result.rowsAffected) return "outgoing";
+  if (result.rowsAffected) return "sent";
   const { status } = await getRequestState(viewerId, recipientId);
   return status === "none" ? "invalid" : status;
 }

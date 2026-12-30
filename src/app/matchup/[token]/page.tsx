@@ -1,3 +1,4 @@
+import { VisibleSocial } from "@/app/_components/VisibleSocial";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -36,7 +37,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function MatchupPage({ params }: Props) {
   const { token } = await params;
   const { accountId, own, sender, items, kind, answer } = await load(token);
-  const respond = accountId && !own && !answer ? { accountId, token } : undefined;
+  const respond = !own && !answer ? { accountId, token } : undefined;
   const category = kind === "songs" ? "Song" : screenNoun(kind);
   const heading = own ? "Your matchup" : answer ? "Answer sent" : "Which would you pick?";
   const [left, right] = matchupLabels(...items);
@@ -57,26 +58,22 @@ export default async function MatchupPage({ params }: Props) {
         </p>
       )}
       <div className="mt-5">
-        <MatchupCards key={`${token}-${accountId}`} kind={kind} items={items} answer={answer} respond={respond} />
+        <MatchupCards key={`${token}-${accountId}`} kind={kind} items={items} answer={answer} respond={respond}>
+          {!accountId && <SignInButton next={`/matchup/${token}`} label="Continue with Google" primary />}
+        </MatchupCards>
       </div>
       {own || answer ? (
         <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sm">
-          <SendMatchup accountId={accountId} kind={kind} left={items[0]} right={items[1]} existingToken={own ? token : undefined} />
+          <SendMatchup accountId={accountId} kind={kind} left={items[0]} right={items[1]}
+            existingToken={own ? token : undefined} source={own ? "reshare" : "challenge_back"} />
           <Link href={kind === "songs" ? "/" : `/${kind}`} className="font-semibold text-(--accent-soft) hover:underline">
             Rank your own picks →
           </Link>
         </div>
       ) : (
-        <>
-          {!accountId && (
-            <div className="mx-auto mt-6 max-w-xs">
-              <SignInButton next={`/matchup/${token}`} label="Sign in with Google to answer" primary />
-            </div>
-          )}
-          <p className="mt-3 text-sm text-neutral-400">
-            Only the sender will see your name and answer. Your rankings stay the same.
-          </p>
-        </>
+        <p className="mt-3 text-sm text-neutral-400">
+          Only the sender will see your name and answer. Your rankings stay the same.
+        </p>
       )}
       {own && accountId && <SenderReplies token={token} accountId={accountId} />}
     </div>
@@ -95,8 +92,9 @@ async function SenderReplies({ token, accountId }: { token: string; accountId: s
       </div>
       {replies.length ? (
         <ViewedReplies accountId={accountId}>
-          {replies.map(({ id, name, choice, left, right, unread }) => (
+          {replies.map(({ id, kind, name, choice, left, right, unread }) => (
             <li key={id} data-unread={unread ? id : undefined} className="py-3 text-sm wrap-anywhere text-neutral-300">
+              <VisibleSocial name={unread ? "matchup_reply_viewed" : "matchup_reply_revisited"} replyId={id} kind={kind} source="matchup" />
               <strong className="text-foreground">{name}</strong>{" "}
               {choice === "tie" ? "called it a tie." : <>picked <strong>{choice === "left" ? left : right}</strong>.</>}
             </li>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import { appendTitlePage, type TitlePage } from "@/lib/screen/paging";
 import { inGenre, withScreenRanks } from "@/lib/screen/placement";
 import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
@@ -15,6 +16,7 @@ type Props = {
   genre: string | null;
   picks: TitlePage;
   ranking: ScreenTitle[];
+  showRanks: boolean;
   queue: ScreenTitle[];
   onPick: (item: ScreenTitle) => void;
   disabled: boolean;
@@ -68,7 +70,7 @@ export function TitlePicker(props: Props) {
 
 // Keep the input mounted while replacing the results and canceling any
 // pending requests when the search changes.
-function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disabled }: Props & { query: string }) {
+function TitleResults({ kind, genre, query, picks, ranking, showRanks, queue, onPick, disabled }: Props & { query: string }) {
   const [page, setPage] = useState<TitlePage>(query ? { items: [], nextOffset: 0 } : picks);
   const [limit, setLimit] = useState(gridBatch);
   const [status, setStatus] = useState<"idle" | "loading" | "error">(query ? "loading" : "idle");
@@ -94,11 +96,16 @@ function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disab
         const next = appendTitlePage(page, {
           items: batch, nextOffset: header === null ? null : Number(header),
         });
+        if (query && !next.items.length && next.nextOffset === null) {
+          track("search_failed", { kind, source: "search", reason: "empty" });
+        }
         setPage(next);
         // A genre filter may exclude this entire search batch.
         setStatus(!next.items.length && next.nextOffset !== null ? "loading" : "idle");
       } catch {
-        if (!controller.signal.aborted) setStatus("error");
+        if (controller.signal.aborted) return;
+        if (query) track("search_failed", { kind, source: "search", reason: "error" });
+        setStatus("error");
       }
     }, query && nextOffset === 0 ? 320 : 0);
     return () => {
@@ -178,7 +185,7 @@ function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disab
             const name = screenTitleLabel(item);
             // A re-rank with no visible opponent would silently drop a hidden tie.
             const rerank = !anthology && current && ranks.size > 1;
-            const rank = current && `${current.tied ? "tied at " : ""}#${current.rank}`;
+            const rank = showRanks && current && `${current.tied ? "tied at " : ""}#${current.rank}`;
             return (
               <li key={item.id} className="relative">
                 <button
@@ -188,7 +195,7 @@ function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disab
                     anthology
                       ? `Choose a season or the series for ${name}`
                       : rerank
-                        ? `Re-rank ${name}, currently ${rank}`
+                        ? `Re-rank ${name}${rank ? `, currently ${rank}` : ""}`
                         : ranked
                           ? `${name} already ranked${rank ? " " + rank : ""}`
                           : `Rank ${name}`
@@ -201,7 +208,7 @@ function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disab
                     <span
                       className={`absolute right-1.5 bottom-1.5 grid h-7 min-w-7 place-items-center rounded-full border border-white/25 px-1.5 font-medium text-white shadow-lg transition ${ranked ? "bg-(--accent) text-xs font-semibold tabular-nums" : "bg-black/75 group-hover:bg-(--accent)"}`}
                     >
-                      {current ? `${current.tied ? "T-" : "#"}${current.rank}` : ranked ? "✓" : "+"}
+                      {showRanks && current ? `${current.tied ? "T-" : "#"}${current.rank}` : ranked ? "✓" : "+"}
                     </span>
                   </span>
                   <span className="mt-2 line-clamp-2 text-sm leading-snug font-semibold sm:text-base">
@@ -217,7 +224,7 @@ function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disab
                     ) : ranked ? "Ranked" : item.genres[0]}
                   </span>
                 </button>
-                <TrailerButton kind={kind} item={item} className="top-1.5 left-1.5" />
+                <TrailerButton kind={kind} item={item} source={query ? "search" : "rank"} className="top-1.5 left-1.5" />
               </li>
             );
           })}

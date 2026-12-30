@@ -124,7 +124,9 @@ async function placeSong(
     const old = oldRows.get(move.id);
     return old && (old.position !== move.position || old.tie !== move.tie);
   });
-  if (original && !moves.length) return { kind: "ranked" } as const;
+  // A reordering or no-op never increases list depth, even at a milestone.
+  const placed = { kind: "ranked", count: original ? undefined : order.length } as const;
+  if (original && !moves.length) return placed;
 
   return db.transaction(async (tx) => {
     // Recheck under the write lock. A different tab may have changed either
@@ -167,7 +169,7 @@ async function placeSong(
       await dequeueSongs(userId, listKey, additions.map(row => row.id), tx);
     }
     // On an empty list there was no comparison to log or undo.
-    if (!opponents.length) return { kind: "ranked" } as const;
+    if (!opponents.length) return placed;
     const [session] = await tx.insert(insertionSessions).values({
       userId, listKey, targetSongId: songId, pairSongId, isRecompare: !!original, status: "completed",
       completedAt: now, low: target.position, high: target.position, questionsAsked: choices.length, maxQuestions: max,
@@ -177,6 +179,6 @@ async function placeSong(
       winnerSongId: choices[i] === "opponent" ? opponent : songId,
       loserSongId: choices[i] === "opponent" ? songId : opponent,
     })));
-    return { kind: "ranked" } as const;
+    return placed;
   });
 }

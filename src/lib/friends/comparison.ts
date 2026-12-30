@@ -11,6 +11,8 @@ import type { ScreenKind, ScreenTitle } from "@/lib/screen/types";
 export async function getViewerRanks(viewer: Viewer | null, ownerId: string, list: ListKey) {
   if (viewer?.userId === ownerId) return null;
   const rows = viewer ? await getRanking(viewer.userId, list) : [];
+  // Guests can re-rank a title without exposing its position in the page.
+  if (viewer?.isGuest) return new Map(rows.map(({ song }) => [song.id, null]));
   // Compute ties before filtering to shared songs so display ranks don't shift.
   return new Map(withDisplayRanks(rows).map(({ song, displayRank }) => [song.id, displayRank]));
 }

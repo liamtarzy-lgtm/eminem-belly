@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { track } from "@/lib/analytics";
+import { observeTrailer, trailerOrigin } from "@/lib/screen/playback";
 import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
 import { screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 
-type PreviewProps = { kind: ScreenKind; item: ScreenTitle };
+type PreviewProps = {
+  kind: ScreenKind;
+  item: ScreenTitle;
+  source?: "rank" | "list" | "shared" | "search" | "matchup";
+};
 
 // Browsing a trailer is separate from starting a comparison, especially
 // for a first pick that would otherwise be ranked immediately.
-export function TrailerButton({ kind, item, className }: PreviewProps & { className: string }) {
+export function TrailerButton({ kind, item, source = "matchup", className }: PreviewProps & { className: string }) {
   const [open, setOpen] = useState(false);
   if (kind === "books") return null;
   const name = screenTitleLabel(item);
@@ -42,7 +48,7 @@ export function TrailerButton({ kind, item, className }: PreviewProps & { classN
                 <button type="submit" aria-label="Close preview" className="size-9 rounded-full bg-(--surface-2) text-xl hover:bg-(--border)">×</button>
               </form>
             </div>
-            <ScreenPreview kind={kind} item={item} />
+            <ScreenPreview kind={kind} item={item} source={source} />
           </div>
         </dialog>
       )}
@@ -52,8 +58,11 @@ export function TrailerButton({ kind, item, className }: PreviewProps & { classN
 
 // Mounted on demand and keyed by title. Switching or closing the comparison
 // unmounts the iframe, so a previous preview can't keep playing off screen.
-export function ScreenPreview({ kind, item }: PreviewProps) {
+export function ScreenPreview({ kind, item, source = "rank" }: PreviewProps) {
   const [video, setVideo] = useState<string | null>();
+  const playerRef = useCallback((frame: HTMLIFrameElement | null) => {
+    if (frame) return observeTrailer(frame, () => track("preview_played", { kind, source }));
+  }, [kind, source]);
   const name = screenTitleLabel(item);
   const query = [item.title, item.year, kind === "shows" ? "TV series" : "movie", "official trailer"]
     .filter(Boolean)
@@ -64,24 +73,24 @@ export function ScreenPreview({ kind, item }: PreviewProps) {
     const params = new URLSearchParams({ kind, id: baseScreenId(item.id) });
     fetch(`/api/screen/trailer?${params}`, { signal: controller.signal })
       .then(async (res) => (res.ok ? (await res.json()).videoId : null))
+      .catch(() => null)
       .then((id: unknown) => {
-        if (!controller.signal.aborted) {
-          setVideo(typeof id === "string" && /^[\w-]{11}$/.test(id) ? id : null);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setVideo(null);
+        if (controller.signal.aborted) return;
+        const videoId = typeof id === "string" && /^[\w-]{11}$/.test(id) ? id : null;
+        setVideo(videoId);
+        if (!videoId) track("preview_unavailable", { kind, source });
       });
     return () => controller.abort();
-  }, [item.id, kind]);
+  }, [item.id, kind, source]);
 
   return (
     <section aria-label={`Preview of ${name}`} className="mb-3">
       <div className="relative flex aspect-video min-h-[200px] w-full items-center justify-center overflow-hidden rounded-lg bg-black">
         {video ? (
           <iframe
+            ref={playerRef}
             title={`${name} trailer preview`}
-            src={`https://www.youtube-nocookie.com/embed/${video}?autoplay=1&playsinline=1&end=30&rel=0`}
+            src={`${trailerOrigin}/embed/${video}?autoplay=1&playsinline=1&end=30&rel=0&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen

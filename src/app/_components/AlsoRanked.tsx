@@ -1,12 +1,15 @@
 "use client";
 
+import { track } from "@/lib/analytics";
+import { VisibleSocial } from "@/app/_components/VisibleSocial";
+import type { MatchupKind } from "@/lib/matchups/types";
 import Link from "next/link";
 import { useId, useRef } from "react";
 import type { RankedFriend } from "@/lib/friends/also-ranked";
 import { FriendAvatar } from "../friends/Person";
 import { SocialIcon } from "./SocialIcon";
 
-export function AlsoRanked({ friends, label }: { friends: RankedFriend[]; label: string }) {
+export function AlsoRanked({ friends, label, kind }: { friends: RankedFriend[]; label: string; kind: MatchupKind }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   if (!friends.length) return null;
@@ -23,8 +26,10 @@ export function AlsoRanked({ friends, label }: { friends: RankedFriend[]; label:
 
   return (
     <div className="flex w-fit max-w-full items-center gap-1 text-sm text-neutral-400">
+      <VisibleSocial name="also_ranked_shown" kind={kind} />
       <Link
         href={first.href}
+        onClick={() => track("also_ranked_clicked", { kind })}
         prefetch={false}
         aria-label={
           others
@@ -85,6 +90,7 @@ export function AlsoRanked({ friends, label }: { friends: RankedFriend[]; label:
                     <li key={friend.id}>
                       <Link
                         href={friend.href}
+                        onClick={() => track("also_ranked_clicked", { kind })}
                         prefetch={false}
                         onNavigate={() => dialog.current?.close()}
                         className="flex items-center gap-3 rounded-lg px-2 py-2.5 text-sm hover:bg-(--surface-2)"

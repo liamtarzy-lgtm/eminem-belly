@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useId, useRef, useState, type CSSProperties } from "react";
 import { deepenFanType } from "@/lib/ranking/fan-action";
+import { track } from "@/lib/analytics";
+import { Impression } from "./Impression";
 import type { FanType } from "@/lib/ranking/fan-type";
 import { SocialIcon } from "./SocialIcon";
 import styles from "./FanTypeDetails.module.css";
@@ -34,6 +36,7 @@ export function FanTypeDetails({ artist, total, result: initial, requestId }: {
   const result = updated ?? initial;
   function openDetails() {
     dialog.current?.showModal();
+    track("fan_type_opened", { kind: "songs", source: "list" });
     if (!requestId || pending || updated) return;
     setPending(true);
     setIssue("");
@@ -49,6 +52,7 @@ export function FanTypeDetails({ artist, total, result: initial, requestId }: {
   const name = artist.replace(/^The /i, "");
   return (
     <div className="mt-3 w-full" style={colors}>
+      <Impression name="fan_type_revealed" kind="songs" source="list" />
       <button type="button" aria-haspopup="dialog" onClick={openDetails} className={styles.trigger}>
         <span className={styles.icon}><Record art={art} /></span>
         <span className="min-w-0 flex-1 text-left">

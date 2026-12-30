@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/analytics";
+import { VisibleSocial } from "@/app/_components/VisibleSocial";
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { createMatchup } from "@/lib/matchups/actions";
@@ -14,6 +16,7 @@ type Props = {
   right: Side;
   disabled?: boolean;
   existingToken?: string;
+  source?: "matchup" | "challenge_back" | "reshare";
 };
 type LinkState = { url: string; canShare: boolean } | { signIn: string } | { error: string };
 
@@ -23,7 +26,7 @@ export function SendMatchup(props: Props) {
   return <MatchupLink key={JSON.stringify(key)} {...props} />;
 }
 
-function MatchupLink({ accountId, kind, left, right, disabled, existingToken }: Props) {
+function MatchupLink({ accountId, kind, left, right, disabled, existingToken, source = "matchup" }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [link, setLink] = useState<LinkState | null>(null);
@@ -47,11 +50,13 @@ function MatchupLink({ accountId, kind, left, right, disabled, existingToken }: 
         ? { path: `/matchup/${existingToken}` }
         : await createMatchup(accountId, kind, ids.left, ids.right);
       if ("error" in result) {
+        track("share_failed", { source, kind });
         setLink(result);
       } else {
         setLink({ url: window.location.origin + result.path, canShare: typeof navigator.share === "function" });
       }
     } catch {
+      track("share_failed", { source, kind });
       setLink({ error: "Couldn’t create a link. Check your connection and try again." });
     } finally {
       setBusy(false);
@@ -74,8 +79,10 @@ function MatchupLink({ accountId, kind, left, right, disabled, existingToken }: 
         });
         setFeedback("Matchup shared.");
       }
+      track("share_completed", { kind, source, method });
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
+      track("share_failed", { kind, source, method });
       setFeedback(method === "copy" ? "Select and copy the link above." : "Couldn’t share. Copy the link instead.");
     } finally {
       setBusy(false);
@@ -91,10 +98,12 @@ function MatchupLink({ accountId, kind, left, right, disabled, existingToken }: 
         onClick={() => {
           setFeedback("");
           dialog.current?.showModal();
+          track("share_opened", { kind, source });
           void prepare();
         }}
         className="flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-(--border) bg-(--surface) px-3 text-xs font-semibold text-foreground hover:border-(--accent-soft) disabled:opacity-60 sm:px-5 sm:text-sm"
       >
+        {!disabled && <VisibleSocial name="matchup_offered" kind={kind} source={source} />}
         <SocialIcon name="share" size={16} /> Send matchup
       </button>
       <dialog
@@ -126,7 +135,7 @@ function MatchupLink({ accountId, kind, left, right, disabled, existingToken }: 
           </div>
           <p className="text-neutral-300">
             Anyone with the link can see your name and these two choices.
-            They’ll sign in to answer, and you’ll get a notification in Friends.
+            They can pick before signing in to send their answer, and you’ll get a notification in Friends.
           </p>
           {!link ? (
             <p role="status" className="mt-4">Creating link…</p>

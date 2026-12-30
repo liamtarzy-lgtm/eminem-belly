@@ -11,14 +11,14 @@ export function ViewedReplies({ accountId, children }: { accountId: string; chil
     const unread = list.current!.querySelectorAll<HTMLElement>("[data-unread]");
     if (!unread.length || !("IntersectionObserver" in window)) return;
     const observer = new IntersectionObserver((entries) => {
-      const ids = entries.filter((entry) => entry.isIntersecting)
+      const ids = entries.filter((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.5)
         .map((entry) => Number(entry.target.getAttribute("data-unread")));
       if (ids.length && !document.hidden) {
         void markMatchupsRead(accountId, ids).catch(() => {
           // The sender can still mark these as read in Friends.
         });
       }
-    });
+    }, { threshold: 0.5 });
     function observeVisible() {
       observer.disconnect();
       if (!document.hidden) unread.forEach((row) => observer.observe(row));

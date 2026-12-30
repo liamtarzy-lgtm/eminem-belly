@@ -1,3 +1,7 @@
+# SongRanker
+
+See [Social analytics](docs/analytics.md) to measure repeat matchups, compare return rates and find where people drop out of sharing.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "@/lib/analytics";
 import { useRef, useState } from "react";
 import { shareProfileAction } from "@/lib/friends/profile-actions";
 import { publicProfilePath, sharedProfilePath } from "@/lib/friends/links";
@@ -34,11 +35,15 @@ export function ShareProfile({ accountId, token, isPublic }: { accountId: string
           setMessage("Profile link copied.");
         } catch {
           setFallback(url);
-          setMessage("Select and copy your link below.");
+          track("share_failed", { source: "profile", method });
+          return setMessage("Select and copy your link below.");
         }
       }
+      track("share_completed", { source: "profile", method });
     } catch (error) {
-      if (!(error instanceof Error && error.name === "AbortError")) setMessage("Couldn’t finish. Please try again.");
+      if (error instanceof Error && error.name === "AbortError") return;
+      if (method !== "disable") track("share_failed", { source: "profile", method });
+      setMessage("Couldn’t finish. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -54,6 +59,7 @@ export function ShareProfile({ accountId, token, isPublic }: { accountId: string
           setMessage("");
           setFallback("");
           dialog.current?.showModal();
+          track("share_opened", { source: "profile" });
         }}
         className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-2 text-sm font-semibold whitespace-nowrap text-background hover:bg-neutral-300"
       >

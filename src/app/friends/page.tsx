@@ -1,3 +1,4 @@
+import { VisibleSocial } from "@/app/_components/VisibleSocial";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, count, desc, eq } from "drizzle-orm";
@@ -204,13 +205,14 @@ function MatchupAnswers({ accountId, replies }: {
         {unread.length > 0 && <MarkMatchupsRead accountId={accountId} ids={unread} />}
       </div>
       <ul className="mt-2 max-h-80 divide-y divide-(--border) overflow-y-auto rounded-2xl border border-(--border) bg-(--surface)">
-        {replies.map(({ id, token, name, left, right, choice, unread, answeredAt }) => (
+        {replies.map(({ id, token, kind, name, left, right, choice, unread, answeredAt }) => (
           <li key={id}>
             <Link
               href={`/matchup/${token}`}
               prefetch={false}
               className="group flex items-center gap-3 p-4 text-sm hover:bg-(--surface-2) focus-visible:outline-offset-[-2px] sm:px-5"
             >
+              <VisibleSocial name={unread ? "matchup_reply_viewed" : "matchup_reply_revisited"} replyId={id} kind={kind} source="friends" />
               <span className={`size-2 shrink-0 rounded-full ${unread ? "bg-(--accent-soft)" : ""}`}>
                 {unread && <span className="sr-only">Unread. </span>}
               </span>

@@ -80,8 +80,9 @@ test("shareable matchups and sender notifications", async (t) => {
       recordMatchupAnswer(token, bob, "left"),
       recordMatchupAnswer(token, bob, "right"),
     ]);
-    assert.ok(one && one === two);
-    assert.equal((await getMatchup(token, bob))?.answer, one);
+    assert.ok(one && two && one.answer === two.answer);
+    assert.notEqual(one.created, two.created, "only one tab may count a successful answer");
+    assert.equal((await getMatchup(token, bob))?.answer, one.answer);
     assert.equal((await getMatchup(token, cam))?.answer, null);
     assert.equal((await getMatchup(token, null))?.answer, null);
     assert.deepEqual(await getMatchupNotifications(bob, token), []);
@@ -91,10 +92,10 @@ test("shareable matchups and sender notifications", async (t) => {
     const [{ id, answeredAt }] = replies;
     assert.ok(answeredAt instanceof Date);
     assert.deepEqual(replies[0], {
-      id, token, name: "Bob", left: "Second", right: "First", choice: one, answeredAt, unread: true,
+      id, token, kind: "songs", name: "Bob", left: "Second", right: "First", choice: one.answer, answeredAt, unread: true,
     });
     assert.deepEqual(await getUnreadMatchups(alice), { count: 1, latest: { id, token, name: "Bob" } });
-    assert.equal(await recordMatchupAnswer(token, cam, "tie"), "tie");
+    assert.deepEqual(await recordMatchupAnswer(token, cam, "tie"), { answer: "tie", created: true });
     const summary = await getUnreadMatchups(alice);
     assert.equal(summary.count, 2);
     assert.equal(summary.latest?.name, "SongRanker user");
@@ -115,7 +116,7 @@ test("shareable matchups and sender notifications", async (t) => {
     assert.equal(await readMatchupAnswers(alice, [reply.id, -1]), false);
     assert.equal((await getUnreadMatchups(alice)).count, 2);
     assert.equal(await readMatchupAnswers(alice, [reply.id]), true);
-    assert.equal(await recordMatchupAnswer(token, bob, "tie"), "right");
+    assert.deepEqual(await recordMatchupAnswer(token, bob, "tie"), { answer: "right", created: false });
     assert.deepEqual(await getMatchupNotifications(alice, token), [{ ...reply, unread: false }]);
     assert.equal((await getUnreadMatchups(alice)).count, 1);
     assert.equal((await getUnreadMatchups(alice)).latest?.token, second);

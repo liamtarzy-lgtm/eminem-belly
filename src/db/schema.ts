@@ -25,6 +25,17 @@ export const users = sqliteTable("users", {
     .default(sql`(unixepoch())`),
 });
 
+export const activityDays = sqliteTable(
+  "activity_days",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    day: integer("day").notNull(),
+    action: text("action").notNull(),
+    kind: text("kind").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day, t.action, t.kind] })],
+);
+
 export const accounts = sqliteTable(
   "accounts",
   {
@@ -176,6 +187,10 @@ export const matchupAnswers = sqliteTable(
     check("matchup_answers_choice", sql`${t.choice} IN ('left', 'right', 'tie')`),
   ],
 );
+
+export const viewedReplies = sqliteTable("viewed_replies", {
+  answerId: integer("answer_id").primaryKey().references(() => matchupAnswers.id, { onDelete: "cascade" }),
+});
 
 // Only titles actually placed in a ranking have a catalog row. The external
 // identifiers for movies and shows can overlap, so the kind is part of the key.
@@ -451,6 +466,20 @@ export const fanArtistCache = sqliteTable("fan_artist_cache", {
 }, t => [primaryKey({ columns: [t.artistId, t.version] })]);
 
 export const fanDailyUsage = sqliteTable("fan_daily_usage", {
+  day: text("day").primaryKey(),
+  attempts: integer("attempts").notNull().default(0),
+});
+
+export const screenTasteCache = sqliteTable("screen_taste_cache", {
+  kind: text("kind").notNull(),
+  itemId: text("item_id").notNull(),
+  version: integer("version").notNull(),
+  payload: text("payload"),
+  leaseToken: text("lease_token"),
+  retryAt: integer("retry_at").notNull().default(0),
+}, t => [primaryKey({ columns: [t.kind, t.itemId, t.version] })]);
+
+export const screenTasteUsage = sqliteTable("screen_taste_usage", {
   day: text("day").primaryKey(),
   attempts: integer("attempts").notNull().default(0),
 });

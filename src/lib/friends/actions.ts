@@ -28,7 +28,7 @@ export async function openInviteAction(
   const listKey = inviteListKey(key);
   if (accountId !== viewerId || !ticket || !listKey || typeof senderId !== "string") return false;
   const result = await openInvite(ticket, senderId, listKey, viewerId);
-  if (result === "invalid") return false;
+  if (result !== "friends" && result !== "available") return false;
   refresh();
   return true;
 }
@@ -45,7 +45,7 @@ export async function acceptInviteAction(
   const listKey = inviteListKey(key);
   if (!ticket || !listKey || typeof senderId !== "string") return "invalid";
   const result = await acceptInvite(ticket, senderId, listKey, viewerId);
-  if (result === "friends") revalidatePath("/friends");
+  if (result === "friends" || result === "accepted") revalidatePath("/friends");
   return result;
 }
 

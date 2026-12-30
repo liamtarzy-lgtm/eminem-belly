@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { SignInButton } from "../_components/SignInButton";
+import { Impression } from "../_components/Impression";
+import { signInContext } from "@/lib/analytics/events";
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -31,11 +33,12 @@ export default async function SignInPage({
     message = "Sign in to see profiles and compare rankings with your friends.";
   } else if (path === "/shows" || path === "/movies" || path === "/books") {
     const category = path === "/shows" ? "TV show" : path === "/books" ? "book" : "movie";
-    message = `Sign in to save your ${category} ranking and pick up where you left off on any device.`;
+    message = `Sign in to see your ${category} list, save it and pick up where you left off on any device.`;
   }
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-8 px-6 py-16">
+      <Impression name={signInContext(from).source === "list" ? "list_gate_viewed" : "sign_in_viewed"} {...signInContext(from)} />
       <div className="text-center">
         <h1 className="text-3xl font-bold tracking-tight">
           Song<span className="text-(--accent-soft)">Ranker</span>

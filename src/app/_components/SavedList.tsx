@@ -46,7 +46,7 @@ export function SavedList({ items, accountId }: { items: SavedSongRow[]; account
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <RankSongButton accountId={accountId} songId={song.id} title={song.title} primaryArtist={song.primaryArtist} />
+            <RankSongButton accountId={accountId} songId={song.id} title={song.title} primaryArtist={song.primaryArtist} source="list" />
             <AppleMusicLink title={song.title} artist={song.primaryArtist} />
             <SaveButton songId={song.id} initialSaved size="sm" />
           </div>

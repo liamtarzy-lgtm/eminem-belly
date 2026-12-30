@@ -54,10 +54,14 @@ export async function getSongOptions(list: ListInfo, query?: string) {
 
 export async function getSongRanks(userId: string, list: ListInfo, includeStoredIds = false) {
   const ranking = withDisplayRanks(await getRanking(userId, list.key));
-  const ranks: Record<string, { rank: number; songId: number }> = {};
+  // Guests can identify songs they've already placed without downloading
+  // an ordered list through the catalog or the search results.
+  const guest = userId.startsWith("guest_");
+  if (guest) ranking.sort((a, b) => a.song.id - b.song.id);
+  const ranks: Record<string, { rank: number | null; songId: number }> = {};
   const curated = list.kind === "artist" && list.curated;
   for (const { song, displayRank } of ranking) {
-    const value = { rank: displayRank, songId: song.id };
+    const value = { rank: guest ? null : displayRank, songId: song.id };
     if (curated || includeStoredIds) ranks[`s${song.id}`] = value;
     // Deep search can surface a credited track outside a curated catalog.
     if (song.deezerTrackId && (!curated || song.catalogArtistId === null)) {

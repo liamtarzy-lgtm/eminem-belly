@@ -7,7 +7,7 @@ import {
   skipOpponentForm,
   abandonAndNext,
   tooToughForm,
-  undoLastForm,
+  undoLastAction,
   hasUndoTarget,
 } from "@/lib/ranking/actions";
 import { getViewer } from "@/lib/session";
@@ -19,6 +19,7 @@ import { getRankingCount, getSavedSongIds } from "@/lib/ranking/queries";
 import { getCurrentList, getUserArtists, hasMusicList, type ListInfo } from "@/lib/lists";
 import { upcomingArt } from "@/lib/ranking/candidates";
 import { SongImage } from "./_components/SongImage";
+import { SongActionForm } from "./_components/SongActionForm";
 import { PlayPreview } from "./_components/PlayPreview";
 import { SaveButton } from "./_components/SaveButton";
 import { SendMatchup } from "./_components/SendMatchup";
@@ -158,14 +159,14 @@ export default async function HomePage() {
         </div>
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
           {canUndo && (
-            <form action={undoLastForm}>
+            <SongActionForm action={undoLastAction} event="ranking_undo" listKey={list.key}>
               <button
                 type="submit"
                 className="flex items-center gap-1 rounded-full border border-(--border) bg-(--surface) px-3 py-1 text-xs font-medium text-(--muted) hover:border-(--accent-soft) hover:text-foreground"
               >
                 ← back
               </button>
-            </form>
+            </SongActionForm>
           )}
           <ProgressBar current={progress.current} max={progress.max} />
           {visibilityControl}
@@ -181,6 +182,7 @@ export default async function HomePage() {
 
       <div className="relative grid flex-1 grid-cols-1 grid-rows-[auto_max-content_auto] sm:grid-cols-2 sm:grid-rows-1 sm:gap-6">
         <ChoiceCard
+          listKey={list.key}
           sessionId={sessionId}
           opponentSongId={opponent.id}
           isTarget
@@ -195,6 +197,7 @@ export default async function HomePage() {
           </div>
         </div>
         <ChoiceCard
+          listKey={list.key}
           sessionId={sessionId}
           opponentSongId={opponent.id}
           isTarget={false}
@@ -206,7 +209,7 @@ export default async function HomePage() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm sm:mt-5 sm:gap-3">
-        <form action={tooToughForm}>
+        <SongActionForm action={tooToughForm} event="ranking_choice" listKey={list.key} tie>
           <input type="hidden" name="sessionId" value={sessionId} />
           <input type="hidden" name="opponentSongId" value={opponent.id} />
           <button
@@ -215,7 +218,7 @@ export default async function HomePage() {
           >
             <span aria-hidden>⚖</span> <span><span className="hidden sm:inline">too tough — </span>call it a tie</span>
           </button>
-        </form>
+        </SongActionForm>
         <SendMatchup
           accountId={isGuest ? null : userId}
           kind="songs"
@@ -226,20 +229,22 @@ export default async function HomePage() {
 
       {isGuest && (
         <Link
-          href="/sign-in?from=%2Flist"
+          href="/list"
           className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-(--border) bg-(--surface) px-4 py-2.5 text-sm hover:border-(--accent-soft)"
         >
           <span className="text-(--muted)">
             {ranked >= 2 ? (
               <>
                 <span className="font-semibold text-foreground">{ranked} songs ranked.</span>{" "}
-                Sign in to save and see your ranking.
+                {ranked >= 5
+                  ? "Sign in to see your list and make your taste card."
+                  : "Sign in to save and see your ranking."}
               </>
             ) : (
               "Keep picking — sign in any time to save and see your ranking."
             )}
           </span>
-          <span className="shrink-0 font-semibold text-(--accent-soft)">sign in →</span>
+          <span className="shrink-0 font-semibold text-(--accent-soft)">see list →</span>
         </Link>
       )}
     </div>
@@ -287,6 +292,7 @@ type SongLike = {
 };
 
 function ChoiceCard({
+  listKey,
   sessionId,
   opponentSongId,
   isTarget,
@@ -295,6 +301,7 @@ function ChoiceCard({
   listLabel,
   isSaved,
 }: {
+  listKey: string;
   sessionId: number;
   opponentSongId: number;
   isTarget: boolean;
@@ -311,7 +318,8 @@ function ChoiceCard({
   return (
     <div className="relative flex min-w-0">
       {/* Top-left: refresh icon — swap THIS card */}
-      <form action={refreshAction} className="absolute left-3 top-3 z-10 sm:left-4 sm:top-4">
+      <SongActionForm action={refreshAction} event="ranking_skip"
+        listKey={listKey} className="absolute left-3 top-3 z-10 sm:left-4 sm:top-4">
         <input type="hidden" name="sessionId" value={sessionId} />
         {!isTarget && (
           <input type="hidden" name="opponentSongId" value={opponentSongId} />
@@ -323,7 +331,7 @@ function ChoiceCard({
         >
           ↻
         </button>
-      </form>
+      </SongActionForm>
 
       {/* Top-right corner cluster: play + save. Keys must be unique among
           siblings — sharing key={song.id} between two different components
@@ -344,7 +352,7 @@ function ChoiceCard({
         />
       </div>
 
-      <form action={submitChoiceForm} className="flex min-w-0 w-full">
+      <SongActionForm action={submitChoiceForm} event="ranking_choice" listKey={listKey} className="flex min-w-0 w-full">
         <input type="hidden" name="sessionId" value={sessionId} />
         <input type="hidden" name="opponentSongId" value={opponentSongId} />
         <input
@@ -372,7 +380,7 @@ function ChoiceCard({
             )}
           </div>
         </button>
-      </form>
+      </SongActionForm>
       {!!friends?.length && (
         <div className="absolute bottom-1 left-1/2 max-w-[90%] -translate-x-1/2 sm:bottom-3">
           <FriendRankHint entries={friends} title={song.title} scope={listLabel} />

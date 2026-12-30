@@ -1,5 +1,6 @@
 "use client";
 
+import { track, trackPlacement } from "@/lib/analytics";
 import { createContext, useContext, useState, useTransition } from "react";
 import { rankSharedSong } from "@/lib/ranking/actions";
 import type { SharedSongAnswer, SharedSongRequest } from "@/lib/ranking/shared";
@@ -51,6 +52,19 @@ export function SharedSongControls({
           if (!window.confirm(message)) return;
           result = await rankSharedSong({ ...input, replaceSessionId: result.sessionId });
         }
+        const detail = { kind: "songs", source: "shared" } as const;
+        if (result.kind === "compare" || result.kind === "ranked") {
+          if (input.answer || (input.reorder && match && "reorder" in match)) {
+            const undo = input.answer?.choice === "back" || (input.reorder && match &&
+              "reorder" in match && input.reorder.choices.length < match.reorder.choices.length);
+            track(undo ? "ranking_undo" : "ranking_choice", detail);
+          }
+          if (result.kind === "ranked" && "count" in result && result.count) {
+            trackPlacement("songs", result.count, listKey, "shared");
+          }
+        } else {
+          track("ranking_error", detail);
+        }
         if (result.kind === "compare") {
           setMatch(result);
           return;
@@ -59,6 +73,7 @@ export function SharedSongControls({
         if (result.kind === "account-changed") setError({ id: songId, message: "Account changed. Refresh." });
         else if (result.kind !== "ranked") setError({ id: songId, message: "List changed. Refresh." });
       } catch {
+        track("ranking_error", { kind: "songs", source: "shared" });
         setError({ id: songId, message: "Try again." });
       }
     });
@@ -97,6 +112,7 @@ export function SharedSongControls({
           error={error?.message}
           onChoose={choose}
           onClose={() => {
+            track("ranking_abandoned", { kind: "songs", source: "shared" });
             setMatch(null);
             setError(null);
           }}
@@ -107,7 +123,7 @@ export function SharedSongControls({
 }
 
 export function SharedSongRank({ rank, songId, title, primaryArtist }: {
-  rank?: number; songId: number; title: string; primaryArtist: string;
+  rank?: number | null; songId: number; title: string; primaryArtist: string;
 }) {
   const controls = useContext(SongControls);
   if (!controls) return null;
@@ -123,7 +139,7 @@ export function SharedSongRank({ rank, songId, title, primaryArtist }: {
         <ViewerRank
           ref={focus}
           title={title}
-          rank={rank}
+          rank={rank ?? undefined}
           disabled={controls.pendingSong !== null}
           status={controls.solo ? "Rank another song first to compare." : undefined}
           onClick={() => controls.rank(songId, { reorder: { choices: [] } })}

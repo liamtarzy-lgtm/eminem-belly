@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { track, trackPlacement } from "@/lib/analytics";
 import { pickSong, type SearchResult } from "@/lib/ranking/actions";
 import { BrowseSongs, type BrowseArtist } from "./BrowseSongs";
 import { SongResults } from "./SongResults";
@@ -47,7 +48,7 @@ export function SearchAddSong({ artist, accountId, appleMusic }: {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const local = matchingSongs(catalog?.sessionId === artist?.sessionId ? catalog : undefined, query);
-  const remote = useSongSearch(open && !local.exact ? query : "", artist?.sessionId);
+  const remote = useSongSearch(open && !local.exact ? query : "", artist?.sessionId, local.songs.length > 0);
   const songs = mergeHits(local.songs, remote.songs);
 
   // Close on outside click
@@ -93,10 +94,16 @@ export function SearchAddSong({ artist, accountId, appleMusic }: {
     // the loading pill stays up) until the new comparison is on screen.
     startTransition(async () => {
       try {
-        const result = await pickSong(artist.key, song.songId, song.deezerId, song.rank !== null);
-        if (result?.error) setError(result.error);
-        else router.refresh();
+        const result = await pickSong(artist.key, song.songId, song.deezerId, song.rank !== null || !!song.ranked);
+        if (result.error) {
+          track("ranking_error", { kind: "songs", source: "search", reason: "save" });
+          setError(result.error);
+        } else {
+          if (result.count) trackPlacement("songs", result.count, artist.key, "search");
+          router.refresh();
+        }
       } catch {
+        track("ranking_error", { kind: "songs", source: "search", reason: "save" });
         setError("Couldn’t start the comparison. Try again.");
       }
     });
@@ -160,7 +167,7 @@ export function SearchAddSong({ artist, accountId, appleMusic }: {
         >
           <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-(--accent-soft) border-t-transparent" />
           <span className="truncate">
-            {pendingSong.rank !== null ? "Re-ranking" : "Adding"}{" "}
+            {pendingSong.rank !== null || pendingSong.ranked ? "Re-ranking" : "Adding"}{" "}
             <span className="font-semibold">{pendingSong.title}</span>…
           </span>
         </div>

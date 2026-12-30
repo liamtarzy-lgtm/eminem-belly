@@ -28,7 +28,7 @@ export function TitleTiers({
           >
             <div className="relative w-full">
               <Poster item={item} />
-              <TrailerButton kind={kind} item={item} className="right-1 bottom-1" />
+              <TrailerButton kind={kind} item={item} source={viewerAction ? "shared" : "list"} className="right-1 bottom-1" />
             </div>
             <div className="mt-1 line-clamp-2 wrap-anywhere">{item.title}</div>
             {(item.author || item.year) && <div className="mt-0.5 line-clamp-2 text-(--muted)">{item.author || item.year}</div>}

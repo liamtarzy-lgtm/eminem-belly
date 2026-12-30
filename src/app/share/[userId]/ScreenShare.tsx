@@ -14,12 +14,13 @@ import { getViewer } from "@/lib/session";
 import { SITE_NAME } from "@/lib/site";
 import { getVisibility } from "@/lib/friends/visibility";
 import { profileIdentity } from "@/lib/friends/requests";
+import { MIN_TIER_ITEMS } from "../../_components/TierGrid";
 import { SharedTitleList } from "../../_components/screen/SharedTitleList";
 import { FriendRequest } from "./FriendRequest";
 
 type Props = {
   params: Promise<{ userId: string; kind: string; signature?: string }>;
-  searchParams: Promise<{ request?: string | string[]; view?: string }>;
+  searchParams: Promise<{ request?: string | string[]; view?: string; via?: string }>;
 };
 
 // The clean URL requires a public list. An old signed link can also
@@ -90,6 +91,8 @@ export default async function ScreenSharePage({ params, searchParams }: Props) {
         senderId={userId}
         name={name}
         listKey={kind}
+        view={tiers && items.length >= MIN_TIER_ITEMS ? "tiers" : "list"}
+        sharedLink={options.via === "share"}
         requestRef={requestRef}
         publicHref={publicHref}
         requestHref={tiers && requestRef ? `${listHref}&view=tiers` : listHref}

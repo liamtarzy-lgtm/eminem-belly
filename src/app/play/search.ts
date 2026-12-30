@@ -1,5 +1,8 @@
+import { playAnalytics } from "./analytics";
+
 // Static, CSP-hashed picker script. Remote names are always inserted as text.
 export const searchScript = String.raw`
+${playAnalytics}
 const field = document.getElementById("search");
 const clear = document.getElementById("clear");
 const statusLine = document.getElementById("status");
@@ -67,9 +70,11 @@ function search() {
       const {artists} = await response.json();
       if (controller !== request) return;
       show([...artists, ...local]);
+      if (!results.childElementCount) measure("search_failed", {reason:"empty"});
       statusLine.textContent = results.childElementCount ? "" : "No artists found. Try a different spelling.";
     } catch {
       if (controller !== request) return;
+      measure("search_failed", {reason:"error"});
       statusLine.textContent = "Couldn’t search right now.";
       retry.hidden = false;
     } finally {

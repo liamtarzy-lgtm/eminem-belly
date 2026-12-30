@@ -182,7 +182,7 @@ function Replay({ accountId, setBusy, reload, onRanked }: SectionProps & { onRan
     setPlaced(ids => [...ids, id]);
     setLast({ key: result.listKey, label: result.scope });
     onRanked();
-  });
+  }, "import");
   useEffect(() => {
     let active = true;
     getReplay().then(data => { if (active) setReplay(data); }, () => { if (active) setFailed(true); });

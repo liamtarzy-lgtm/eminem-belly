@@ -1,4 +1,6 @@
-import { GoogleAnalytics } from "@next/third-parties/google";
+import { Suspense } from "react";
+import { Analytics } from "./_components/Analytics";
+import { analyticsEnabled } from "@/lib/analytics/events";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
@@ -84,6 +86,12 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        {analyticsEnabled() && (
+          <>
+            <Suspense fallback={null}><Analytics /></Suspense>
+            <iframe hidden title="Analytics" src="/api/analytics/frame" referrerPolicy="no-referrer" />
+          </>
+        )}
         <header className="sticky top-0 z-20 border-b border-(--border) bg-(--background)/95 backdrop-blur">
           <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
             <Link
@@ -100,11 +108,6 @@ export default function RootLayout({
         <main className="flex flex-1 flex-col">{children}</main>
         <NowPlaying />
       </body>
-      {/* GA4 — only loads when NEXT_PUBLIC_GA_ID is set (production). It's
-          inlined at build time, so changing it needs a redeploy. */}
-      {process.env.NEXT_PUBLIC_GA_ID && (
-        <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} />
-      )}
     </html>
   );
 }

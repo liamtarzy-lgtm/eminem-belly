@@ -15,7 +15,7 @@ export async function deepenFanType(artistId: number) {
   try {
     if (!Number.isSafeInteger(artistId) || artistId <= 0 || hasEditorialStyles(artistId)) return null;
     const viewer = await getViewer();
-    if (!viewer) return null;
+    if (!viewer || viewer.isGuest) return null;
     const list = await getCurrentList();
     if (list.kind !== "artist" || list.artist.deezerArtistId !== artistId) return null;
     const ranked = withDisplayRanks(await getRanking(viewer.userId, list.key));

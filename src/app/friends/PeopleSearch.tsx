@@ -1,5 +1,6 @@
 "use client";
 
+import { Impression } from "@/app/_components/Impression";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { profilePath } from "@/lib/friends/links";
@@ -90,6 +91,7 @@ function Results({
   if (results === "error" || results === "signed-out") {
     return (
       <p role="alert" className="text-sm text-(--accent-soft)">
+        {results === "error" && <Impression name="search_failed" source="friends" />}
         {results === "signed-out" ? (
           "Your account changed. Refresh to continue."
         ) : (
@@ -113,6 +115,7 @@ function Results({
   if (!results?.length) {
     return (
       <p role="status" className="text-sm text-neutral-400">
+        {results && <Impression name="search_failed" source="friends" />}
         {results ? "No matches. Try a different name." : "Searching…"}
       </p>
     );

@@ -163,13 +163,13 @@ export async function acceptInvite(
   senderId: string,
   listKey: string,
   viewerId: string,
-): Promise<InviteStatus> {
+): Promise<InviteStatus | "accepted"> {
   if (!validTicket(ticket) || !viewerId || viewerId.startsWith("guest_")) return "invalid";
   if (viewerId === senderId) return getInviteStatus(ticket, senderId, listKey, viewerId);
 
   // In a single libSQL transaction, only the first redemption updates a row.
   // SQLite's changes() ties the insert to that update, even across racing requests.
-  const [claim] = await db.batch([
+  const [claim, friendship] = await db.batch([
     db.update(invites)
       .set({ usedAt: sql`unixepoch()` })
       .where(
@@ -195,7 +195,7 @@ export async function acceptInvite(
     `),
   ]);
 
-  if (claim.rowsAffected) return "friends";
+  if (claim.rowsAffected) return friendship.rowsAffected ? "accepted" : "friends";
   const status = await getInviteStatus(ticket, senderId, listKey, viewerId);
   return status === "available" || status === "unclaimed" ? "invalid" : status;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "@/lib/analytics";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -81,7 +82,10 @@ export function MatchupNotice({ reply }: { reply: NonNullable<UnreadMatchups["la
       <Link
         href={href}
         prefetch={false}
-        onClick={() => setDismissed(true)}
+        onClick={() => {
+          track("matchup_notice_opened", { source: "matchup" });
+          setDismissed(true);
+        }}
         className="min-w-0 flex-1 p-4 wrap-anywhere hover:text-(--accent-soft)"
       >
         <strong>{reply.name}</strong> answered the matchup you sent them.

@@ -1,5 +1,20 @@
 import { openMusicPath } from "@/lib/friends/links";
-import { isScreenKind, screenGenre, screenListView, screenPath } from "./types";
+import type { Viewer } from "@/lib/session";
+import { isScreenKind, screenGenre, screenListView, screenPath, type ScreenKind } from "./types";
+
+// Only the two personal views require an account. Rebuild the return path
+// from valid filters so a sign-in can't redirect to an arbitrary URL.
+export function screenDestination(
+  kind: ScreenKind, params: { genre?: string; view?: string }, viewer: Viewer | null,
+) {
+  const genre = kind === "books" ? null : screenGenre(params.genre);
+  const view = screenListView(params.view);
+  const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
+  return {
+    genre, view, accountId,
+    signInNext: view && !accountId ? screenPath(kind, genre, view) : null,
+  };
+}
 
 export function rankingNavigation(
   pathname: string, genre: string | null, view: string | null, listKey: string | null = null,

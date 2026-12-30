@@ -1,14 +1,18 @@
 "use client";
 
+import { track } from "@/lib/analytics";
+import type { MatchupKind } from "@/lib/matchups/types";
 import { useId, useRef } from "react";
 import type { FriendRanks } from "@/lib/friends/affinity";
 
 export function FriendRankHint({
   entries,
+  kind = "songs",
   title,
   scope,
 }: {
   entries?: FriendRanks[string];
+  kind?: MatchupKind;
   title: string;
   scope: string;
 }) {
@@ -22,7 +26,10 @@ export function FriendRankHint({
       <button
         type="button"
         aria-haspopup="dialog"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          dialog.current?.showModal();
+          track("friend_rank_opened", { kind });
+        }}
         aria-label={`Friends’ rankings for ${title}: #${first.rank} by ${first.name}${entries.length > 1 ? ` and ${entries.length - 1} more` : ""}`}
         className="inline-flex min-h-8 max-w-full cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-xs text-neutral-400 hover:bg-(--surface-2) hover:text-foreground"
       >

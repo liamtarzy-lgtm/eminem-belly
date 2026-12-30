@@ -11,7 +11,7 @@ export function restoreFocus(el: HTMLElement | null) {
 }
 
 export function ViewerRank({ rank, title, ref, disabled, onClick, status }: {
-  rank: number;
+  rank?: number;
   title: string;
   ref?: Ref<HTMLButtonElement>;
   disabled: boolean;
@@ -30,7 +30,7 @@ export function ViewerRank({ rank, title, ref, disabled, onClick, status }: {
       <button
         ref={ref}
         type="button"
-        aria-label={`Re-rank ${title}, currently #${rank}`}
+        aria-label={rank ? `Re-rank ${title}, currently #${rank}` : `Re-rank ${title}`}
         title={`Re-rank ${title}`}
         aria-haspopup={status ? undefined : "dialog"}
         className="mt-1 inline-flex min-h-8 min-w-16 cursor-pointer items-center justify-center gap-1 rounded-full border border-(--border) bg-white/5 px-1 text-xs leading-tight font-semibold whitespace-nowrap text-neutral-200 tabular-nums hover:border-(--accent-soft) hover:text-(--accent-soft) disabled:opacity-60"
@@ -38,7 +38,7 @@ export function ViewerRank({ rank, title, ref, disabled, onClick, status }: {
         onClick={status ? () => setShowStatus(true) : onClick}
         onBlur={() => setShowStatus(false)}
       >
-        <span>You #{rank}</span>
+        <span>{rank ? `You #${rank}` : "Re-rank"}</span>
         <span aria-hidden className="text-(--accent-soft)">↻</span>
       </button>
       {showStatus && status && (

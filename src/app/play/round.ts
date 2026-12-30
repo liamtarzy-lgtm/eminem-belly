@@ -1,3 +1,5 @@
+import { playAnalytics } from "./analytics";
+
 // Replay a handful of votes on every tap. Undo just removes the latest vote,
 // including after a tie or multiple comparisons for the same song.
 export const placementScript = `
@@ -24,6 +26,7 @@ function place(votes) {
 
 // Artist and song data stay in the HTML. No user input is inserted into JS.
 export const roundScript = String.raw`
+${playAnalytics}
 ${placementScript}
 const byId = id => document.getElementById(id);
 const songs = [...document.querySelectorAll("template")].map(t => t.content);
@@ -31,6 +34,8 @@ const rankingLabel = songs.length === 5 ? "top five" : "ranking";
 const title = index => songs[index].querySelector("strong").textContent;
 const votes = [];
 let shareText;
+let started = false;
+let completed = false;
 
 function render() {
   const { groups, next, opponent } = place(votes);
@@ -60,6 +65,11 @@ function render() {
   }
 
   const ranking = byId("ranking");
+  if (!completed) {
+    completed = true;
+    measure("round_completed");
+    if (songs.length === 5) measure("ranking_milestone", {milestone: 5});
+  }
   ranking.replaceChildren();
   const lines = ["My " + byId("name").textContent + " " + rankingLabel + " on SongRanker"];
   for (const group of groups) {
@@ -78,26 +88,48 @@ function render() {
 }
 
 for (const choice of ["challenger", "opponent", "tie"]) {
-  byId(choice).onclick = () => { votes.push(choice); render(); };
+  byId(choice).onclick = () => {
+    if (!started) {
+      started = true;
+      measure("round_started");
+    }
+    measure("ranking_choice");
+    votes.push(choice);
+    render();
+  };
 }
-byId("undo").onclick = () => { votes.pop(); render(); };
-byId("replay").onclick = () => { votes.length = 0; render(); };
+byId("undo").onclick = () => { measure("ranking_undo"); votes.pop(); render(); };
+byId("replay").onclick = () => {
+  measure("round_replayed");
+  started = completed = false;
+  votes.length = 0;
+  render();
+};
+window.addEventListener("pagehide", event => {
+  if (!event.persisted && started && !completed) measure("ranking_abandoned", {reason:"exit"});
+});
 byId("share").onclick = async () => {
-  const url = document.querySelector("link[rel=canonical]").href;
+  measure("share_opened");
+  const canonical = document.querySelector("link[rel=canonical]").href;
+  const url = canonical + (canonical.includes("?") ? "&" : "?") + "via=challenge";
   const text = shareText;
   if (navigator.share) {
     try {
       await navigator.share({ text, url });
+      measure("share_completed", {method:"share"});
       return;
     } catch (error) {
       if (error.name === "AbortError") return;
+      measure("share_failed", {method:"share"});
     }
   }
   const full = text + "\n" + url;
   try {
     await navigator.clipboard.writeText(full);
+    measure("share_completed", {method:"copy"});
     byId("notice").textContent = "Ranking and challenge link copied.";
   } catch {
+    measure("share_failed", {method:"copy"});
     const field = byId("manual");
     field.value = full;
     field.hidden = false;

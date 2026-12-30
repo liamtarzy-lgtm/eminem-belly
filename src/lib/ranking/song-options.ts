@@ -12,6 +12,7 @@ export function withRanks(songs: SongOption[], ranks: SongRanks) {
     return {
       ...song, deezerId: alias ?? song.deezerId,
       songId: ranked?.songId ?? song.songId, rank: ranked?.rank ?? null,
+      ...(ranked && ranked.rank === null ? { ranked: true } : {}),
     };
   });
 }

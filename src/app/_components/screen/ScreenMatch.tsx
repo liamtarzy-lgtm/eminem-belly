@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import type { FriendRanks } from "@/lib/friends/affinity";
 import { GoodreadsRating } from "./Goodreads";
 import { screenLabel, screenTitleLabel, type ScreenChoice, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
@@ -11,6 +12,7 @@ import { ScreenPreview } from "./ScreenPreview";
 
 type Props = {
   kind: ScreenKind;
+  source: "rank" | "list" | "shared";
   accountId: string | null;
   remaining?: number;
   target: ScreenTitle;
@@ -25,6 +27,7 @@ type Props = {
 
 export function ScreenMatch({
   kind,
+  source,
   accountId,
   remaining,
   target,
@@ -46,6 +49,15 @@ export function ScreenMatch({
     ["kind", kind], ["id", targetId], ["id", opponentId],
   ]).toString();
   const ranks = accountId && hints?.query === query ? hints.ranks : undefined;
+
+  useEffect(() => {
+    if (pending) return;
+    function onExit(event: PageTransitionEvent) {
+      if (!event.persisted) track("ranking_abandoned", { kind, source, reason: "exit" });
+    }
+    window.addEventListener("pagehide", onExit);
+    return () => window.removeEventListener("pagehide", onExit);
+  }, [kind, source, pending]);
 
   useEffect(() => {
     if (!accountId) return;
@@ -108,7 +120,7 @@ export function ScreenMatch({
       <h2 id="match-title" className="my-3 text-center text-xl font-bold tracking-tight sm:text-3xl">
         Which do you like more?
       </h2>
-      {preview && <ScreenPreview key={preview.id} kind={kind} item={preview} />}
+      {preview && <ScreenPreview key={preview.id} kind={kind} item={preview} source={source} />}
       <div className="relative grid grid-cols-2 gap-3 sm:gap-4">
         {[target, opponent].map((item) => {
           const active = preview?.id === item.id;
@@ -137,6 +149,7 @@ export function ScreenMatch({
               {ranks?.[targetId]?.length || ranks?.[opponentId]?.length ? (
                 <div className="flex h-8 w-full justify-center">
                   <FriendRankHint
+                    kind={kind}
                     title={name}
                     scope={`All ${screenLabel(kind)}`}
                     entries={ranks[item.rankingId ?? item.id]}

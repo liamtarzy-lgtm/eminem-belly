@@ -68,9 +68,11 @@ test("re-ranking on a shared song list commits only a completed comparison", asy
   const confirm = await reorderSong(userId, listKey, songId, { version, choices: ["tie"] });
   assert.deepEqual(confirm, { kind: "confirm", sessionId: session.id });
   assert.deepEqual(await mine(), before);
-  assert.equal((await reorderSong(userId, listKey, songId, {
+  const moved = await reorderSong(userId, listKey, songId, {
     version, choices: ["tie"],
-  }, session.id)).kind, "ranked");
+  }, session.id);
+  assert.equal(moved.kind, "ranked");
+  assert.equal(moved.count, undefined, "a reorder must not count as a new placement");
   assert.deepEqual(await mine(), [[1, 1], [2, 2], [3, 2], [5, 2], [4, 5]]);
   assert.equal((await db.select().from(insertionSessions).where(eq(insertionSessions.id, session.id)).get())?.status, "abandoned");
   assert.equal((await reorderSong(userId, listKey, songId, {
@@ -97,7 +99,7 @@ test("a first browse pick replaces an unasked pair and requires no comparison", 
   });
   const draft = { choices: [] };
   assert.equal((await reorderSong(userId, listKey, 3, draft)).kind, "unavailable");
-  assert.equal((await placePickedSong(userId, listKey, 3, draft)).kind, "ranked");
+  assert.deepEqual(await placePickedSong(userId, listKey, 3, draft), { kind: "ranked", count: 1 });
   assert.equal(await getActiveSession(userId, listKey), undefined);
   assert.equal((await placePickedSong(userId, listKey, 3, draft)).kind, "solo");
   assert.equal((await reorderSong(userId, listKey, 3, draft)).kind, "unavailable");
@@ -130,6 +132,7 @@ test("artist browsing borrows a starter opponent and saves just the two compared
       version: pick.reorder.version, choices: [choice],
     }, undefined, true);
     assert.equal(result.kind, "ranked");
+    assert.equal(result.count, 2, "count placements, including both members of a tie");
     assert.deepEqual(withDisplayRanks(await getRanking(userId, listKey))
       .map(row => [row.song.id, row.displayRank]), expected);
     assert.equal(await getActiveSession(userId, listKey), undefined);

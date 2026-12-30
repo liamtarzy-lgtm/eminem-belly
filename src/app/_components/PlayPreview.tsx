@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 
 // Module-level singleton: only one preview plays at a time. We also store
 // metadata so a sibling NowPlaying indicator can label the current track.
@@ -55,11 +56,11 @@ export function PlayPreview({
   className = "",
 }: Props) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [, force] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    return subscribePlaying(() => force((n) => n + 1));
+    return subscribePlaying(() => setPlaying(!!current && current.audio === audioRef.current));
   }, []);
 
   // Defensive: if the singleton points to an audio element that's no longer
@@ -99,7 +100,6 @@ export function PlayPreview({
 
   if (!hasPreview) return null;
 
-  const playing = current?.audio === audioRef.current && audioRef.current !== null;
   const dim = size === "sm" ? "h-7 w-7 text-xs" : "h-10 w-10 text-base sm:h-12 sm:w-12";
 
   const toggle = (e: React.MouseEvent | React.PointerEvent) => {
@@ -123,11 +123,13 @@ export function PlayPreview({
     audio
       .play()
       .then(() => {
+        track("preview_played", { kind: "songs" });
         current = { audio, meta: { songId: songId ?? -(deezerId ?? 0), title, artist } };
         setLoading(false);
         notifyAll();
       })
-      .catch(() => {
+      .catch((error) => {
+        if (error?.name !== "AbortError") track("preview_failed", { kind: "songs" });
         current = null;
         setLoading(false);
         notifyAll();

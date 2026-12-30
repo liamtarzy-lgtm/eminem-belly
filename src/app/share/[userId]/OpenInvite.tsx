@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/analytics";
+import { isScreenKind } from "@/lib/screen/types";
 import { useEffect, useRef, useState } from "react";
 import { openInviteAction } from "@/lib/friends/actions";
 
@@ -26,7 +28,12 @@ export function OpenInvite({
       if (started.current || document.visibilityState !== "visible" || window !== window.top) return;
       started.current = true;
       openInviteAction(accountId, senderId, listKey, requestRef)
-        .then((ok) => { if (!ok) setFailed(true); })
+        .then((ok) => {
+          if (!ok) setFailed(true);
+          else track("friend_invite_opened", {
+            kind: isScreenKind(listKey) ? listKey : "songs", source: accountId ? "signed_in" : "guest",
+          });
+        })
         .catch(() => setFailed(true));
     }
     open();

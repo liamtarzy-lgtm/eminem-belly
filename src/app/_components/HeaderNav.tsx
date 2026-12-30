@@ -92,7 +92,7 @@ function Navigation({ incoming, unread, genre = null, view = null, listKey = nul
 export function HeaderSignIn() {
   const pathname = usePathname();
   const params = useSearchParams();
-  const keepPage = isScreenKind(pathname.slice(1)) || pathname.startsWith("/share/") ||
+  const keepPage = pathname === "/list" || isScreenKind(pathname.slice(1)) || pathname.startsWith("/share/") ||
     pathname.startsWith("/p/") || pathname.startsWith("/u/") || pathname.startsWith("/matchup/");
   const destination = pathname + (params.size ? `?${params}` : "");
   return (

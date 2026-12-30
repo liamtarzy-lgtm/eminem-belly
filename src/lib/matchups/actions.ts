@@ -21,10 +21,10 @@ export async function answerMatchup(
 ) {
   const viewerId = await sameAccount(accountId);
   if (!viewerId) return { error: "Your account changed. Refresh the page before answering." } as const;
-  const answer = await recordMatchupAnswer(token, viewerId, choice);
-  if (!answer) return { error: "This matchup is no longer available." } as const;
+  const result = await recordMatchupAnswer(token, viewerId, choice);
+  if (!result) return { error: "This matchup is no longer available." } as const;
   revalidatePath(`/matchup/${token}`);
-  return { answer } as const;
+  return { ...result, error: undefined } as const;
 }
 
 export async function markMatchupsRead(accountId: string, ids: number[]) {

@@ -13,7 +13,7 @@ test("browsing one artist's songs keeps personal ranks separate", async (t) => {
     await generateSQLiteDrizzleJson({}),
     await generateSQLiteDrizzleJson(schema),
   ));
-  await db.insert(schema.users).values([{ id: "viewer" }, { id: "other" }]);
+  await db.insert(schema.users).values([{ id: "viewer" }, { id: "other" }, { id: "guest_trial" }]);
   await db.insert(schema.artists).values([
     { id: 1, deezerArtistId: 13, name: "Eminem" },
     { id: 2, deezerArtistId: 42, name: "Dominic Fike" },
@@ -31,6 +31,8 @@ test("browsing one artist's songs keeps personal ranks separate", async (t) => {
     { userId: "viewer", listKey: "a:1", songId: 3, position: 3 },
     { userId: "other", listKey: "a:1", songId: 5, position: 1 },
     { userId: "viewer", listKey: "a:2", songId: 26, position: 1 },
+    { userId: "guest_trial", listKey: "a:1", songId: 5, position: 1 },
+    { userId: "guest_trial", listKey: "a:1", songId: 2, position: 2 },
   ]);
   const curated = await getListInfo("a:1");
   const live = await getListInfo("a:2");
@@ -52,6 +54,14 @@ test("browsing one artist's songs keeps personal ranks separate", async (t) => {
   });
   assert.deepEqual(await getSongRanks("viewer", live), { d300: { songId: 26, rank: 1 } });
   assert.deepEqual(await getSongRanks("other", live), {});
+  const guest = await getSongRanks("guest_trial", curated);
+  assert.deepEqual(Object.keys(guest), ["s2", "s5"], "catalog order must not reveal a guest ranking");
+  assert.deepEqual(guest.s2, { songId: 2, rank: null });
+  const { withRanks } = await import("@/lib/ranking/song-options");
+  const guestSongs = withRanks(options, guest);
+  assert.equal(guestSongs.find(s => s.songId === 2)?.ranked, true);
+  assert.equal(guestSongs.find(s => s.songId === 1)?.ranked, undefined);
+  assert.ok(guestSongs.every(s => s.rank === null));
   assert.equal(fetch.mock.callCount(), 0);
 
   const matches = await getSongOptions(live, "3 Nights");

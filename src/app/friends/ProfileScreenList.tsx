@@ -1,3 +1,4 @@
+import { Impression } from "@/app/_components/Impression";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -8,6 +9,7 @@ import { getVisibility } from "@/lib/friends/visibility";
 import { getScreenRanking } from "@/lib/screen/data";
 import { screenLabel, type ScreenKind } from "@/lib/screen/types";
 import type { Viewer } from "@/lib/session";
+import { MIN_TIER_ITEMS } from "../_components/TierGrid";
 import { SharedTitleList } from "../_components/screen/SharedTitleList";
 
 // The route checks friendship or a live profile share before rendering.
@@ -29,6 +31,12 @@ export async function ProfileScreenList({ userId, viewer, kind, tiers, back }: {
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6">
+      {items.length > 0 && (
+        <Impression
+          name={back.startsWith("/friends/") ? "friend_list_viewed" : "shared_list_viewed"}
+          source="profile" view={tiers && items.length >= MIN_TIER_ITEMS ? "tiers" : "list"} kind={kind} onceKey={userId}
+        />
+      )}
       <Link href={back} prefetch={false} className="w-fit text-sm font-medium text-(--accent-soft) hover:underline">
         ← Back to profile
       </Link>

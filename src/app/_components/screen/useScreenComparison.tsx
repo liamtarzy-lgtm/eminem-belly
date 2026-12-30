@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { track, trackPlacement } from "@/lib/analytics";
 import { rankTitle } from "@/lib/screen/actions";
 import { placement } from "@/lib/screen/placement";
 import type { ScreenChoice, ScreenGenre, ScreenKind, ScreenTitle } from "@/lib/screen/types";
@@ -11,6 +12,7 @@ type List = {
   genre: ScreenGenre | null;
   accountId: string | null;
   ranking: ScreenTitle[];
+  source: "rank" | "list" | "shared";
 };
 
 type Pick = List & { target: ScreenTitle; choices: ScreenChoice[] };
@@ -37,17 +39,21 @@ export function useScreenComparison(
   }
   const active = draft ?? (run && firstMatch(run.next));
 
-  function choose(pick: Pick) {
-    const { kind, genre, accountId, ranking, target, choices } = pick;
+  function choose(pick: Pick, undo = false) {
+    const { kind, genre, accountId, ranking, target, choices, source } = pick;
     const step = placement(ranking, genre, target.id, choices);
     if (step.opponent) {
+      // Intermediate decisions are local. The last pick only counts once saved.
+      if (undo) track("ranking_undo", { kind, source });
+      else if (choices.length) track("ranking_choice", { kind, source });
       setActive({ ...pick, opponent: step.opponent, total: step.comparisons });
       return;
     }
 
     start(async () => {
+      let result: Result;
       try {
-        const result = await rankTitle({
+        result = await rankTitle({
           kind,
           accountId,
           id: target.id,
@@ -56,12 +62,20 @@ export function useScreenComparison(
           expectedIds: ranking.map((title) => title.id),
           expectedTies: ranking.map((title) => title.tieGroup ?? null),
         });
-        onResult(target, result);
       } catch {
-        onResult(target, { error: "Couldn’t save this pick. Please try again." });
-      } finally {
-        setActive(null);
+        result = { error: "Couldn’t save this pick. Please try again." };
       }
+      if ("error" in result) {
+        track("ranking_error", { kind, source, reason: "save" });
+      } else {
+        if (choices.length) track("ranking_choice", { kind, source, reason: result.tied ? "tie" : undefined });
+        // A re-rank can change positions but never advances a size milestone.
+        if (!ranking.some(item => item.id === target.id)) {
+          trackPlacement(kind, ranking.length + 1, kind, source);
+        }
+      }
+      onResult(target, result);
+      setActive(null);
     });
   }
 
@@ -71,6 +85,7 @@ export function useScreenComparison(
     match: active && (
       <ScreenMatch
         kind={active.kind}
+        source={active.source}
         accountId={active.accountId}
         remaining={run?.remaining}
         target={active.target}
@@ -79,8 +94,12 @@ export function useScreenComparison(
         total={active.total}
         pending={pending}
         onChoose={(answer) => choose({ ...active, choices: [...active.choices, answer] })}
-        onBack={() => choose({ ...active, choices: active.choices.slice(0, -1) })}
-        onCancel={() => { setActive(null); run?.pause(); }}
+        onBack={() => choose({ ...active, choices: active.choices.slice(0, -1) }, true)}
+        onCancel={() => {
+          track("ranking_abandoned", { kind: active.kind, source: active.source, reason: run ? "pause" : "cancel" });
+          setActive(null);
+          run?.pause();
+        }}
       />
     ),
   };

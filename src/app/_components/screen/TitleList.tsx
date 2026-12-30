@@ -65,7 +65,7 @@ export function TitleList({
             </span>
             <div className="relative shrink-0">
               <Poster item={item} size="row" />
-              <TrailerButton kind={kind} item={item} className="inset-0 m-auto" />
+              <TrailerButton kind={kind} item={item} source={viewerAction ? "shared" : "list"} className="inset-0 m-auto" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold wrap-anywhere sm:text-base">{item.title}</p>

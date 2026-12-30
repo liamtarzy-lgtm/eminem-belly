@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "@/lib/analytics";
 import { useState, useTransition } from "react";
 import { respondToRequestAction, sendFriendRequestAction } from "@/lib/friends/request-actions";
 import type { PersonResult, RequestDecision, RequestTarget } from "@/lib/friends/requests";
@@ -36,6 +37,11 @@ export function RequestButtons({
         } else if (!result || result === "invalid") {
           setError("This request is unavailable. Refresh to check.");
         } else {
+          if (result === "sent") {
+            track("friend_request_sent", { source: target && "token" in target ? "search" : "shared" });
+          } else if (result === "success" && operation === "accept") {
+            track("friend_accepted", { source: "request" });
+          }
           // Server-rendered lists update through revalidation. Only live search
           // needs to fetch fresh results after a change.
           await refreshResultsAction?.();

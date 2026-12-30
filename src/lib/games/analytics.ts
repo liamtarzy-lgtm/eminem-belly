@@ -1,19 +1,12 @@
-// Lightweight analytics-style hooks. Replace with a real analytics SDK
-// later (PostHog, Mixpanel, etc.); these console.logs are placeholders so
-// the call sites are already wired.
+import { track } from "@/lib/analytics";
 
-type EventName =
-  | "game_started"
-  | "question_answered"
-  | "game_completed"
-  | "hint_used"
-  | "replay_used";
+type EventName = "game_started" | "question_answered" | "game_completed" | "hint_used" | "replay_used";
 
 export function trackEvent(
   event: EventName,
   props: Record<string, string | number | boolean | undefined> = {},
 ) {
-  if (typeof window === "undefined") return;
-  // eslint-disable-next-line no-console
-  console.log(`[games] ${event}`, props);
+  // Deliberately discard round data, question IDs, guesses and answers.
+  const source = props.gameId === "guess-the-song" ? "guess_the_song" : "finish_the_bar";
+  track(event, { kind: "songs", source });
 }

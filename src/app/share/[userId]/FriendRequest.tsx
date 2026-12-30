@@ -1,3 +1,5 @@
+import { ListOpen } from "./ListOpen";
+import { isScreenKind } from "@/lib/screen/types";
 import Link from "next/link";
 import { getInviteStatus } from "@/lib/friends/data";
 import { readInvite } from "@/lib/friends/invitation";
@@ -14,6 +16,8 @@ export async function FriendRequest({
   senderId,
   name,
   listKey,
+  view,
+  sharedLink,
   requestRef,
   publicHref,
   requestHref,
@@ -21,6 +25,8 @@ export async function FriendRequest({
   senderId: string;
   name: string;
   listKey: string;
+  view: "list" | "tiers";
+  sharedLink: boolean;
   requestRef: string | null;
   publicHref: string;
   requestHref: string;
@@ -56,10 +62,22 @@ export async function FriendRequest({
     />
   );
 
+  // Keep the impression mounted when reserving an invite refreshes its banner.
+  const withView = (prompt: React.ReactNode) => (
+    <>
+      <ListOpen
+        key={senderId + "/" + listKey + "/" + view} friends={friends}
+        kind={isScreenKind(listKey) ? listKey : "songs"}
+        source={requestRef ? "invite" : sharedLink ? "public" : "shared"} view={view}
+      />
+      {prompt}
+    </>
+  );
+
   // A new link sent to an existing friend is consumed silently. Never
   // prompt them to connect again, even if the original invite expired.
   if (friends) {
-    return (
+    return withView(
       <div className="mb-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
         {opening}
         <span className="inline-flex items-center gap-1.5 font-medium">
@@ -71,12 +89,12 @@ export async function FriendRequest({
       </div>
     );
   }
-  if (opening) return opening;
+  if (opening) return withView(opening);
 
   // Until sign-in we can't tell whether the viewer is already a friend.
   // Only describe a pending invitation after checking their account.
   if (!accountId || !relationship) {
-    return (
+    return withView(
       <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-(--border) bg-(--surface) p-4 text-sm">
         <div className="min-w-40 flex-1 wrap-anywhere">
           <h2 className="font-semibold">List by {name}</h2>
@@ -99,7 +117,7 @@ export async function FriendRequest({
   if (invite !== "available" || !requestRef) {
     const incoming = relationship?.status === "incoming";
     const outgoing = relationship?.status === "outgoing";
-    return (
+    return withView(
       <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-(--border) bg-(--surface) p-4">
         <div className="min-w-40 flex-1 text-sm wrap-anywhere">
           <h2 className="font-semibold">
@@ -126,7 +144,7 @@ export async function FriendRequest({
     );
   }
 
-  return (
+  return withView(
     <section className="mb-6 rounded-2xl border border-(--border) bg-(--surface) p-4 sm:p-5">
       <div className="flex items-center gap-3">
         <span className="rounded-full bg-(--accent)/15 p-2.5 text-(--accent-soft)">

@@ -6,7 +6,7 @@ import {
   getActiveSession,
   getAlbumRankings,
   getRanking,
-  type RankedSong,
+  getRankingCount,
   getSavedSongIds,
   getSavedSongs,
   getStats,
@@ -18,6 +18,7 @@ import { AlbumList } from "../_components/AlbumList";
 import { ListTabs } from "../_components/ListTabs";
 import { StatStrip } from "../_components/StatStrip";
 import { FanType } from "../_components/FanType";
+import { TasteCard } from "../_components/taste/TasteCard";
 import { SavedList } from "../_components/SavedList";
 import { ExportToMusic } from "../_components/ExportToMusic";
 import { PlaylistButton } from "../_components/PlaylistButton";
@@ -29,6 +30,7 @@ import { getVisibility } from "@/lib/friends/visibility";
 import { FriendsWhoRanked } from "../_components/FriendsWhoRanked";
 import { getCurrentList, hasMusicList, type ListInfo } from "@/lib/lists";
 import { SignInButton } from "../_components/SignInButton";
+import { Impression } from "../_components/Impression";
 
 export const metadata: Metadata = {
   title: "Your ranking",
@@ -55,10 +57,16 @@ export default async function ListPage({
   const view: View = requested === "albums" && !hasAlbums ? "songs" : requested;
 
   const viewer = await getViewer();
-  if (!viewer || !(await hasMusicList(viewer.userId))) redirect("/");
+  if (!viewer || !(await hasMusicList(viewer.userId))) {
+    if (!viewer || viewer.isGuest) {
+      const from = view === "songs" ? "/list" : `/list?view=${view}`;
+      redirect(`/sign-in?from=${encodeURIComponent(from)}`);
+    }
+    redirect("/");
+  }
   const userId = viewer.userId;
   if (viewer.isGuest) {
-    return <SaveGate ranking={await getRanking(userId, list.key)} list={list} />;
+    return <SaveGate count={await getRankingCount(userId, list.key)} list={list} view={view} />;
   }
   const [ranking, albumRankings, activeSession, stats, savedIds, savedSongs, queued, visibility] =
     await Promise.all([
@@ -76,6 +84,7 @@ export default async function ListPage({
 
   return (
     <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-6 sm:py-8 flex flex-col gap-6">
+      <Impression name="list_viewed" kind="songs" view={view} onceKey={list.key} />
       <Link
         href="/"
         className="flex items-center justify-between rounded-lg bg-(--accent) px-4 py-3 text-sm font-semibold text-white hover:bg-(--accent-soft) transition"
@@ -110,6 +119,9 @@ export default async function ListPage({
         {view !== "saved" && <FanType list={list} ranking={ranking} />}
       </header>
 
+      {view !== "saved" && (
+        <TasteCard kind="songs" count={ranking.length} key={songListVersion(userId, list.key, ranking)} />
+      )}
       <StatStrip stats={stats} />
 
       <ListTabs active={view} showAlbums={hasAlbums} />
@@ -206,12 +218,11 @@ export default async function ListPage({
 }
 
 // Guests can rank freely; keeping and viewing the list takes an account.
-function SaveGate({ ranking, list }: { ranking: RankedSong[]; list: ListInfo }) {
-  const count = ranking.length;
+function SaveGate({ count, list, view }: { count: number; list: ListInfo; view: View }) {
   const label = list.kind === "all" ? "all-artist" : list.label;
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 px-6 py-12 text-center">
-      <FanType list={list} ranking={ranking} />
+      <Impression name="list_gate_viewed" kind="songs" view={view} onceKey={list.key} />
       <div aria-hidden className="flex w-full flex-col gap-1.5 blur-[5px]">
         {[1, 2, 3, 4, 5].map((n) => (
           <div key={n} className="flex items-center gap-3 rounded-xl bg-(--surface) p-2.5">
@@ -234,7 +245,7 @@ function SaveGate({ ranking, list }: { ranking: RankedSong[]; list: ListInfo }) 
             : "Rank a few songs, then sign in to save your list and see it in full."}
         </p>
       </div>
-      <SignInButton next="/list" label="Continue with Google to see it" primary />
+      <SignInButton next={view === "songs" ? "/list" : `/list?view=${view}`} label="Continue with Google to see it" primary />
       <Link href="/" className="text-sm text-(--muted) hover:text-foreground">
         ← keep ranking
       </Link>

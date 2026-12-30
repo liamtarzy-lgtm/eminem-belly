@@ -98,7 +98,7 @@ test("friend invitations", async (t) => {
     const repeat = await visit();
     assert.equal(repeat.headers.get("location"), first.headers.get("location"));
     assert.equal(repeat.headers.get("set-cookie"), null);
-    assert.equal(await acceptInvite(ticket, "alice", "all", "bob"), "friends");
+    assert.equal(await acceptInvite(ticket, "alice", "all", "bob"), "accepted");
     assert.equal((await visit()).headers.get("set-cookie"), null);
   });
 
@@ -118,7 +118,7 @@ test("friend invitations", async (t) => {
     assert.equal(await acceptInvite(ticket, "alice", "all", "cam"), "used");
     assert.equal(await acceptInvite(forwarded, "alice", "all", "bob"), "used");
     assert.deepEqual(await getFriends("alice"), []);
-    assert.equal(await acceptInvite(ticket, "alice", "all", "bob"), "friends");
+    assert.equal(await acceptInvite(ticket, "alice", "all", "bob"), "accepted");
   });
 
   await t.test("existing friends silently consume a fresh invite without creating a new friendship", async () => {
@@ -152,7 +152,7 @@ test("friend invitations", async (t) => {
       assert.equal(await acceptInvite(ticket, "cam", other, "bob"), "invalid");
       assert.equal(await acceptInvite(ticket, "cam", kind, guest), "invalid");
       assert.equal(await areFriends("cam", "bob"), false);
-      assert.equal(await acceptInvite(ticket, "cam", kind, "bob"), "friends");
+      assert.equal(await acceptInvite(ticket, "cam", kind, "bob"), "accepted");
       assert.equal(await areFriends("bob", "cam"), true);
       assert.equal(await acceptInvite(ticket, "cam", kind, "alice"), "used");
       const next = browser(await createInvite("cam", kind));
@@ -232,7 +232,7 @@ test("friend invitations", async (t) => {
     await db.insert(schema.savedSongs).values({ userId: "alice", songId: 2 });
     const ticket = browser(await createInvite("alice", "a:2"));
     assert.equal(await openInvite(ticket, "alice", "a:2", "bob"), "available");
-    assert.equal(await acceptInvite(ticket, "alice", "a:2", "bob"), "friends");
+    assert.equal(await acceptInvite(ticket, "alice", "a:2", "bob"), "accepted");
     assert.equal(await acceptInvite(ticket, "alice", "a:2", "bob"), "friends");
     assert.ok(await areFriends("alice", "bob"));
     assert.ok(await areFriends("bob", "alice"));
@@ -269,7 +269,7 @@ test("friend invitations", async (t) => {
     assert.equal(await revokeInvite("alice", pending.id), true);
     assert.equal(await findInvite(first.token), null);
     assert.equal(await acceptInvite(first, "alice", "all", "bob"), "invalid");
-    assert.equal(await acceptInvite(second, "alice", "all", "bob"), "friends");
+    assert.equal(await acceptInvite(second, "alice", "all", "bob"), "accepted");
   });
 
   await t.test("expired links disappear and cannot be accepted", async () => {
@@ -297,7 +297,7 @@ test("friend invitations", async (t) => {
       acceptInvite(ticket, "alice", "all", "bob"),
       acceptInvite(other, "alice", "all", "cam"),
     ]);
-    assert.deepEqual(results.sort(), ["friends", "used"]);
+    assert.deepEqual(results.sort(), ["accepted", "used"]);
     assert.equal((await getFriends("alice")).length, 1);
   });
 
@@ -319,7 +319,7 @@ test("friend invitations", async (t) => {
   await t.test("a new recipient stays in Friends before ranking their first song", async () => {
     const ticket = browser(await createInvite("alice", "all"));
     await openInvite(ticket, "alice", "all", "cam");
-    assert.equal(await acceptInvite(ticket, "alice", "all", "cam"), "friends");
+    assert.equal(await acceptInvite(ticket, "alice", "all", "cam"), "accepted");
     const [cam] = await getFriends("alice");
     assert.equal(cam.id, "cam");
     assert.deepEqual(cam.lists, []);

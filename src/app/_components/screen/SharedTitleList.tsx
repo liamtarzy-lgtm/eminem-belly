@@ -28,10 +28,10 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const { pending, pick, match } = useScreenComparison(
-    { kind, genre: null, accountId, ranking },
+    { kind, genre: null, accountId, ranking, source: "shared" },
     (item, result) => {
       if ("error" in result) setError(result.error);
-      else setNote(`${screenTitleLabel(item)} ranked #${result.rank} on your list.`);
+      else setNote(`${screenTitleLabel(item)} ranked${accountId ? ` #${result.rank}` : ""} on your list.`);
     },
   );
 
@@ -59,7 +59,9 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
     const seriesRank = kind === "shows" ? ranks.get(baseScreenId(item.id))?.rank : undefined;
     const count = seasons.get(item.id);
     if (rank === undefined && (seriesRank || count)) {
-      const label = seriesRank ? `Series #${seriesRank}` : `${count} season${count === 1 ? "" : "s"}`;
+      const label = seriesRank
+        ? accountId ? `Series #${seriesRank}` : "Series ranked"
+        : `${count} season${count === 1 ? "" : "s"}`;
       return (
         <Link
           href={screenPath("shows", null, "list")}
@@ -86,7 +88,7 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
         {rank !== undefined ? (
           <ViewerRank
             ref={focus}
-            rank={rank}
+            rank={accountId ? rank : undefined}
             title={screenTitleLabel(item)}
             disabled={pending}
             onClick={choose}

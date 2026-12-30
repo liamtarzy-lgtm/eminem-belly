@@ -1,5 +1,6 @@
 import { signIn } from "@/auth";
 import { signInReturnPath } from "@/lib/site";
+import { pagePath } from "@/lib/analytics/events";
 
 /**
  * "Continue with Google". After sign-in the visitor passes through /claim,
@@ -18,10 +19,11 @@ export function SignInButton({
   const safeNext = signInReturnPath(next);
   return (
     <form
+      data-google-login={pagePath(safeNext?.split("?")[0] ?? "/")}
       action={async () => {
         "use server";
         await signIn("google", {
-          redirectTo: safeNext ? `/claim?next=${encodeURIComponent(safeNext)}` : "/claim",
+          redirectTo: safeNext ? `/claim?login=1&next=${encodeURIComponent(safeNext)}` : "/claim?login=1",
         });
       }}
       className="w-full"

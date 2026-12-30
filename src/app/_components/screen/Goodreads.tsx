@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useRef, useState, useTransition } from "react";
+import { track, trackPlacement } from "@/lib/analytics";
 import { changeBookMerge, importGoodreads, previewGoodreadsProfile } from "@/lib/books/actions";
 import { parseGoodreads } from "@/lib/books/goodreads";
 import { duplicateBooks } from "@/lib/books/duplicates";
@@ -73,13 +74,16 @@ export function GoodreadsImport({ accountId, visibility, ranking, onImported }: 
       try {
         const result = await importGoodreads(accountId, preview.books);
         if ("error" in result) {
+          track("ranking_error", { kind: "books", source: "import", reason: "save" });
           setError(result.error);
           return;
         }
+        if (result.added) trackPlacement("books", ranking.length + result.added, "books", "import", ranking.length);
         dialog.current?.close();
         onImported(result.added ? `Added ${result.added} from Goodreads` : "Goodreads ratings updated");
         router.push("/books?view=list");
       } catch {
+        track("ranking_error", { kind: "books", source: "import", reason: "save" });
         setError("Couldn’t save those ratings. Please try again.");
       }
     });
@@ -208,6 +212,7 @@ export function GoodreadsImport({ accountId, visibility, ranking, onImported }: 
             : visibility === "private" ? "Only you can see your book list."
               : visibility === "unlisted" ? "Friends and anyone with the link can see your book list."
                 : "Your list is private until you sign in. New lists are public by default after sign-in."}{" "}
+          {!accountId && "You’ll need Google sign-in to view the full list. "}
           Your stars stay private. Reviews and notes aren’t saved.
         </p>
         {error && <p className="mt-3 text-(--accent-soft)" role="alert">{error}</p>}
@@ -243,12 +248,15 @@ export function BookDuplicates({ ranking, accountId }: {
       try {
         const result = await changeBookMerge(accountId, request);
         if (!result) {
+          track("ranking_error", { kind: "books", source: "list", reason: "save" });
           setUndo(null);
           setError("Your list changed. Check the latest ranking before merging.");
         } else {
+          if (request.action === "undo") track("ranking_undo", { kind: "books", source: "list" });
           setUndo(result === true ? null : result);
         }
       } catch {
+        track("ranking_error", { kind: "books", source: "list", reason: "save" });
         setError("Couldn’t update the list. Refresh and try again.");
       }
     });

@@ -66,7 +66,7 @@ test("friend search and requests", async (t) => {
 
     assert.equal(await sendFriendRequest(cam, { token }), "invalid");
     assert.equal(await sendFriendRequest(alice, { token: "bad" }), "invalid");
-    assert.equal(await sendFriendRequest(alice, { token }), "outgoing");
+    assert.equal(await sendFriendRequest(alice, { token }), "sent");
     assert.equal(await sendFriendRequest(alice, { token }), "outgoing");
     assert.equal(await hasIncomingRequests(alice), false);
     assert.equal(await hasIncomingRequests(bob), true);
@@ -106,7 +106,7 @@ test("friend search and requests", async (t) => {
 
   await t.test("private profiles disappear from search and reject stale or direct requests", async () => {
     const [{ token }] = await searchPeople(alice, "Bob");
-    assert.equal(await sendFriendRequest(cam, { userId: bob }), "outgoing");
+    assert.equal(await sendFriendRequest(cam, { userId: bob }), "sent");
     await db.insert(schema.rankingVisibility).values({
       userId: bob, scope: "profile", audience: "private",
     });
@@ -139,8 +139,8 @@ test("friend search and requests", async (t) => {
       sendFriendRequest(bob, { userId: alice }),
       sendFriendRequest(alice, { userId: bob }),
     ]);
-    assert.deepEqual([...results].sort(), ["incoming", "outgoing"]);
-    const [sender, recipient] = results[0] === "outgoing" ? [bob, alice] : [alice, bob];
+    assert.deepEqual([...results].sort(), ["incoming", "sent"]);
+    const [sender, recipient] = results[0] === "sent" ? [bob, alice] : [alice, bob];
     const { incoming } = await getFriendRequests(recipient);
     assert.equal(incoming.length, 1);
     const { id } = incoming[0];
@@ -190,7 +190,7 @@ test("friend search and requests", async (t) => {
     assert.equal(await openInvite(ticket, alice, "all", bob), "available");
     assert.equal(await acceptInvite(ticket, alice, "all", cam), "used");
     assert.equal((await getFriendRequests(alice)).incoming.length, 1);
-    assert.equal(await acceptInvite(ticket, alice, "all", bob), "friends");
+    assert.equal(await acceptInvite(ticket, alice, "all", bob), "accepted");
     assert.deepEqual(await getFriendRequests(alice), empty);
     assert.equal((await getFriendRequests(bob)).outgoing.length, 1);
     assert.equal((await getFriendRequests(cam)).incoming.length, 1);
@@ -209,6 +209,6 @@ test("friend search and requests", async (t) => {
     assert.equal(await removeFriend(bob, alice), true);
     assert.equal(await acceptInvite(bobTicket, alice, "all", bob), "used");
     assert.equal(await areFriends(alice, bob), false);
-    assert.equal(await acceptInvite(camTicket, alice, "all", cam), "friends");
+    assert.equal(await acceptInvite(camTicket, alice, "all", cam), "accepted");
   });
 });

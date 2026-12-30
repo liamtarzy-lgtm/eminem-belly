@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { track } from "@/lib/analytics";
+import { Impression } from "@/app/_components/Impression";
+import { rememberPick, takePick } from "./pendingPick";
 import { PlayPreview } from "@/app/_components/PlayPreview";
 import { SocialIcon } from "@/app/_components/SocialIcon";
 import { SongImage } from "@/app/_components/SongImage";
@@ -15,10 +18,11 @@ type Props = {
   kind: MatchupKind;
   items: [MatchupItem, MatchupItem];
   answer?: MatchupChoice | null;
-  respond?: { token: string; accountId: string };
+  respond?: { token: string; accountId: string | null };
+  children?: ReactNode;
 };
 
-export function MatchupCards({ kind, items, answer, respond }: Props) {
+export function MatchupCards({ kind, items, answer, respond, children }: Props) {
   const [pick, setPick] = useState<MatchupChoice | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -29,14 +33,50 @@ export function MatchupCards({ kind, items, answer, respond }: Props) {
     year: kind === "shows" || kind === "movies" ? Number(item.subtitle) || null : null,
   }));
 
+  const accountId = respond?.accountId;
+  const token = respond?.token;
+  useEffect(() => {
+    if (!token) return;
+    // An OAuth return continues the original guest visit. Count it as a
+    // restored selection instead of a second recipient opening the link.
+    const open = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", open);
+      const draft = accountId && takePick(token);
+      if (draft) {
+        setPick(current => current ?? draft);
+        track("matchup_pick_restored", { kind });
+      } else {
+        track("matchup_opened", { kind, source: accountId ? "signed_in" : "guest" });
+      }
+    };
+    const frame = requestAnimationFrame(() => {
+      document.addEventListener("visibilitychange", open);
+      open();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", open);
+    };
+  }, [accountId, token, kind]);
+
+  function choose(choice: MatchupChoice) {
+    if (!pick) track("matchup_picked", { kind, source: accountId ? "signed_in" : "guest" });
+    setPick(choice);
+  }
+
   function send() {
-    if (!respond || !pick || pending) return;
+    if (!accountId || !token || !pick || pending) return;
     setError("");
     startTransition(async () => {
       try {
-        const result = await answerMatchup(respond.accountId, respond.token, pick);
-        if (result.error) setError(result.error);
+        const result = await answerMatchup(accountId, token, pick);
+        if (result.error) {
+          track("matchup_answer_failed", { kind, reason: "save" });
+          setError(result.error);
+        } else if (result.created) track("matchup_answered", { kind });
       } catch {
+        track("matchup_answer_failed", { kind, reason: "request" });
         setError("Couldn’t send your answer. Check your connection and try again.");
       }
     });
@@ -75,7 +115,7 @@ export function MatchupCards({ kind, items, answer, respond }: Props) {
                   aria-label={`Choose ${item.title}${item.subtitle ? ` (${item.subtitle})` : ""}`}
                   aria-pressed={chosen}
                   disabled={pending}
-                  onClick={() => setPick(side)}
+                  onClick={() => choose(side)}
                   className={`${style} cursor-pointer transition hover:border-(--accent-soft) focus-visible:outline-(--accent-soft) disabled:opacity-60`}
                 >
                   {card}
@@ -101,20 +141,32 @@ export function MatchupCards({ kind, items, answer, respond }: Props) {
             type="button"
             aria-pressed={pick === "tie"}
             disabled={pending}
-            onClick={() => setPick("tie")}
+            onClick={() => choose("tie")}
             className="flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-(--border) bg-(--surface) px-5 text-sm font-medium hover:border-(--accent-soft) aria-pressed:border-(--accent-soft) aria-pressed:bg-(--accent)/15 aria-pressed:text-(--accent-soft)"
           >
             {pick === "tie" ? <SocialIcon name="check" size={16} /> : <span aria-hidden>⚖</span>}
             Call it a tie
           </button>
-          <button
-            type="button"
-            disabled={pending || !pick}
-            onClick={send}
-            className="flex min-h-12 w-full max-w-xs cursor-pointer items-center justify-center gap-2 rounded-xl bg-(--accent) font-semibold text-white hover:bg-(--accent)/85 disabled:cursor-default disabled:bg-(--surface-2) disabled:text-neutral-400"
-          >
-            {pending ? "Sending…" : "Send answer"} <SocialIcon name="arrow" />
-          </button>
+          {accountId ? (
+            <button
+              type="button"
+              disabled={pending || !pick}
+              onClick={send}
+              className="flex min-h-12 w-full max-w-xs cursor-pointer items-center justify-center gap-2 rounded-xl bg-(--accent) font-semibold text-white hover:bg-(--accent)/85 disabled:cursor-default disabled:bg-(--surface-2) disabled:text-neutral-400"
+            >
+              {pending ? "Sending…" : "Send answer"} <SocialIcon name="arrow" />
+            </button>
+          ) : pick ? (
+            <div className="w-full max-w-xs" onSubmitCapture={() => rememberPick(respond.token, pick)}>
+              <Impression name="matchup_sign_in_prompt" kind={kind} source="guest" />
+              <p role="status" className="mb-3 text-sm text-neutral-300">
+                Review your pick after signing in, then tap Send answer.
+              </p>
+              {children}
+            </div>
+          ) : (
+            <p className="text-sm text-neutral-300">Pick first, then sign in to send your answer.</p>
+          )}
           {error && <p role="alert" className="text-sm text-(--accent-soft)">{error}</p>}
         </div>
       )}

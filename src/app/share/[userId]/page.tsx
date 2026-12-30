@@ -21,7 +21,7 @@ import { PlaylistButton } from "../../_components/PlaylistButton";
 export const dynamic = "force-dynamic";
 
 type View = "list" | "tiers";
-type SharedSongs = (ReturnType<typeof withDisplayRanks>[number] & { viewerRank?: number })[];
+type SharedSongs = (ReturnType<typeof withDisplayRanks>[number] & { viewerRank?: number | null })[];
 
 const TIERS = [
   { letter: "S", minPct: 0.0, maxPct: 0.1, label: "Untouchable", color: "#facc15" },
@@ -94,7 +94,7 @@ export default async function SharePage({
   searchParams,
 }: {
   params: Promise<{ userId: string }>;
-  searchParams: Promise<{ view?: string; list?: string; all?: string; request?: string }>;
+  searchParams: Promise<{ view?: string; list?: string; all?: string; request?: string; via?: string }>;
 }) {
   const { userId } = await params;
   const sp = await searchParams;
@@ -147,6 +147,8 @@ export default async function SharePage({
         senderId={userId}
         name={user.name}
         listKey={list.key}
+        view={view}
+        sharedLink={sp.via === "share"}
         requestRef={requestRef}
         publicHref={href(listParam)}
         requestHref={href(q)}

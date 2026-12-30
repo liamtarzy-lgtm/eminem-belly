@@ -36,7 +36,8 @@ export function SongResults({ songs, onPick, disabled, artistName }: {
       <button
         type="button"
         disabled={disabled}
-        aria-label={song.rank !== null ? `Re-rank ${song.title}, currently #${song.rank}` : `Rank ${song.title}`}
+        aria-label={song.rank !== null ? `Re-rank ${song.title}, currently #${song.rank}` :
+          song.ranked ? `Re-rank ${song.title}` : `Rank ${song.title}`}
         onClick={() => onPick(song)}
         className="flex min-w-0 flex-1 items-center gap-3 cursor-pointer text-left disabled:opacity-50"
       >
@@ -50,10 +51,10 @@ export function SongResults({ songs, onPick, disabled, artistName }: {
             )}
           </div>
         </div>
-        {song.rank !== null ? (
+        {song.rank !== null || song.ranked ? (
           <span className="flex shrink-0 flex-col items-end leading-tight">
             <span className="text-xs font-semibold tabular-nums text-foreground">
-              ranked #{song.rank}
+              {song.rank !== null ? `ranked #${song.rank}` : "ranked"}
             </span>
             <span className="text-[11px] text-(--accent-soft)">re-rank ↺</span>
           </span>

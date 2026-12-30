@@ -32,6 +32,10 @@ export function getOwnScreenRanking(userId: string, kind: ScreenKind) {
   return readRanking(userId, kind, true);
 }
 
+export function screenRankingCount(userId: string, kind: ScreenKind) {
+  return db.$count(ranks, and(eq(ranks.userId, userId), eq(ranks.kind, kind)));
+}
+
 async function readRanking(userId: string, kind: ScreenKind, own: boolean): Promise<ScreenTitle[]> {
   return db
     .select({

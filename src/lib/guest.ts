@@ -1,6 +1,8 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { claimActivity } from "@/lib/analytics/activity";
+import { analyticsEnabled } from "@/lib/analytics/events";
 import { bookMatchKey } from "@/lib/books/identity";
 import { clearSingleTies } from "@/lib/screen/data";
 
@@ -119,6 +121,9 @@ export async function claimGuest(guestId: string, userId: string): Promise<numbe
       .run();
   }
   const { duplicates, ratings, prune } = await guestTitles(guestId, userId);
+  if (analyticsEnabled()) {
+    await claimActivity(db.$client, guestId, userId).catch(() => {});
+  }
   const mine = sql`
     SELECT kind, title_id FROM ${screenRankings} WHERE user_id = ${userId}
     UNION ALL

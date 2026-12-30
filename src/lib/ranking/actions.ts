@@ -55,7 +55,7 @@ function safeRevalidate(...paths: string[]) {
 export type Song = typeof schema.songs.$inferSelect;
 
 export type Step =
-  | { kind: "done"; finalPosition: number; targetSongId: number }
+  | { kind: "done"; finalPosition: number; targetSongId: number; count?: number }
   | {
       kind: "compare";
       sessionId: number;
@@ -145,8 +145,8 @@ async function placeAndComplete(
   sessionPatch: Partial<typeof insertionSessions.$inferInsert>,
 ) {
   const listKey = listKeyOf(session);
-  // One atomic batch = one round trip.
-  await db.batch([
+  // Return the committed list depth in the existing write round trip.
+  const [, , , , , [depth]] = await db.batch([
     ...shiftUpFrom(userId, listKey, finalPosition),
     db.insert(rankings).values({
       userId,
@@ -160,8 +160,11 @@ async function placeAndComplete(
       .update(insertionSessions)
       .set({ ...sessionPatch, status: "completed", completedAt: new Date() })
       .where(eq(insertionSessions.id, session.id)),
+    db.select({ count: sql<number>`count(*)` }).from(rankings)
+      .where(and(eq(rankings.userId, userId), eq(rankings.listKey, listKey))),
   ]);
   safeRevalidate("/", "/list");
+  return depth.count;
 }
 
 // First question of an empty list: both songs get placed at once.
@@ -248,7 +251,7 @@ async function startInsertionIn(
         dequeueSongs(userId, listKey, [target.id]),
       ]);
       safeRevalidate("/", "/list");
-      return { kind: "done", finalPosition: 1, targetSongId: target.id };
+      return { kind: "done", finalPosition: 1, targetSongId: target.id, count: 1 };
     }
     const [, inserted] = await db.batch([
       abandonActiveSessionsQuery(userId, listKey),
@@ -360,6 +363,7 @@ export async function compareQueuedSong(
   const list = await ownSongList(accountId, listKey);
   if (!list) return changedSongList;
   let next = await nextQueuedSong(accountId, list.key);
+  let count: number | undefined;
   if (answer && (next?.id !== answer.queueId || !answer.draft?.version)) return changedSongList;
   while (next) {
     if (findSameSong(await getListSongs(accountId, list.key), next.song)) {
@@ -374,17 +378,18 @@ export async function compareQueuedSong(
     if (result.kind === "compare") {
       const cards = await matchCards(accountId, list, next.song, result.opponent);
       return {
-        kind: "compare", ...cards, remaining: next.remaining, queueId: next.id,
+        kind: "compare", ...cards, remaining: next.remaining, queueId: next.id, count,
         progress: result.progress, reorder: result.reorder,
       } as const;
     }
     if (result.kind === "confirm") return result;
     if (result.kind !== "ranked") return changedSongList;
+    count = result.count;
     safeRevalidate("/", "/list");
     answer = undefined;
     next = await nextQueuedSong(accountId, list.key);
   }
-  return { kind: "finished" } as const;
+  return { kind: "finished", count } as const;
 }
 
 async function copyInList(userId: string, listKey: ListKey, song: Song) {
@@ -430,7 +435,7 @@ export async function rankPickedSong(input: {
   // the underlying home matchup only when the browser closes.
   const ranks = await getSongRanks(userId, list, true);
   return {
-    kind: "ranked", listKey: list.key, scope: list.label, rank: ranks[`s${placed.id}`]?.rank,
+    kind: "ranked", listKey: list.key, scope: list.label, rank: ranks[`s${placed.id}`]?.rank, count: result.count,
     ranks: browsing ? ranks : undefined,
   } as const;
 }
@@ -476,7 +481,7 @@ export async function rankSharedSong(input: SharedSongRequest) {
   if (!step) return { kind: "unavailable" } as const;
   if (step.kind === "done") {
     refresh();
-    return { kind: "ranked" } as const;
+    return { kind: "ranked", count: step.count } as const;
   }
   const { progress, target, opponent } = step;
   const cards = await matchCards(viewer && !viewer.isGuest ? viewer.userId : null, pick.list, target, opponent);
@@ -511,7 +516,7 @@ export async function submitChoice(
       ? [session.targetSongId, session.pairSongId]
       : [session.pairSongId, session.targetSongId];
     await placePairAndComplete(userId, session, w, l, false);
-    return { kind: "done", finalPosition: targetWon ? 1 : 2, targetSongId: session.targetSongId };
+    return { kind: "done", finalPosition: targetWon ? 1 : 2, targetSongId: session.targetSongId, count: 2 };
   }
 
   const [target, opponentRow] = await Promise.all([
@@ -549,8 +554,8 @@ export async function submitChoice(
 
   if (!next) {
     await comparisonInsert.run();
-    await placeAndComplete(userId, session, newLow, sessionPatch);
-    return { kind: "done", finalPosition: newLow, targetSongId: session.targetSongId };
+    const count = await placeAndComplete(userId, session, newLow, sessionPatch);
+    return { kind: "done", finalPosition: newLow, targetSongId: session.targetSongId, count };
   }
 
   await db.batch([
@@ -592,8 +597,8 @@ export async function skipOpponent(
     const pair = list.key === listKey ? await nextCandidate(userId, list, [target, ...skippedSongs]) : null;
     if (!pair) {
       // Nothing else to compare against — the target becomes #1 on its own.
-      await placeAndComplete(userId, session, 1, { skippedOpponentIds: newSkipped, pairSongId: null });
-      return { kind: "done", finalPosition: 1, targetSongId: target.id };
+      const count = await placeAndComplete(userId, session, 1, { skippedOpponentIds: newSkipped, pairSongId: null });
+      return { kind: "done", finalPosition: 1, targetSongId: target.id, count };
     }
     await db
       .update(insertionSessions)
@@ -615,8 +620,8 @@ export async function skipOpponent(
     session.targetSongId,
   ]);
   if (!next) {
-    await placeAndComplete(userId, session, session.low, { skippedOpponentIds: newSkipped });
-    return { kind: "done", finalPosition: session.low, targetSongId: session.targetSongId };
+    const count = await placeAndComplete(userId, session, session.low, { skippedOpponentIds: newSkipped });
+    return { kind: "done", finalPosition: session.low, targetSongId: session.targetSongId, count };
   }
 
   await db
@@ -645,7 +650,7 @@ export async function tooToughChoice(
 
   if (session.pairSongId) {
     await placePairAndComplete(userId, session, session.targetSongId, session.pairSongId, true);
-    return { kind: "done", finalPosition: 1, targetSongId: session.targetSongId };
+    return { kind: "done", finalPosition: 1, targetSongId: session.targetSongId, count: 2 };
   }
 
   const opponentRow = await getRankingForSong(userId, listKey, opponentSongId);
@@ -663,7 +668,7 @@ export async function tooToughChoice(
     })
     .run();
 
-  await placeAndComplete(userId, session, finalPosition, {
+  const count = await placeAndComplete(userId, session, finalPosition, {
     questionsAsked: session.questionsAsked + 1,
   });
 
@@ -675,7 +680,7 @@ export async function tooToughChoice(
     db.update(rankings).set({ tiedWithSongId: session.targetSongId }).where(inList(opponentSongId)),
   ]);
 
-  return { kind: "done", finalPosition, targetSongId: session.targetSongId };
+  return { kind: "done", finalPosition, targetSongId: session.targetSongId, count };
 }
 
 // ─── Saved songs ───────────────────────────────────────────────────────
@@ -702,14 +707,17 @@ export async function removeSavedForm(formData: FormData): Promise<void> {
   await toggleSaved(songId);
 }
 
-export async function cancelSession(sessionId: number): Promise<void> {
+export async function cancelSession(sessionId: number) {
   const userId = await getCurrentUserId();
-  await db
+  const changed = await db
     .update(insertionSessions)
     .set({ status: "abandoned", completedAt: new Date() })
-    .where(and(eq(insertionSessions.id, sessionId), eq(insertionSessions.userId, userId)))
-    .run();
+    .where(and(eq(insertionSessions.id, sessionId), eq(insertionSessions.userId, userId),
+      eq(insertionSessions.status, "active")))
+    .returning({ questionsAsked: insertionSessions.questionsAsked })
+    .get();
   safeRevalidate("/", "/list");
+  return { ok: !!changed, abandoned: !!changed?.questionsAsked };
 }
 
 export async function removeSongFromRanking(songId: number): Promise<void> {
@@ -843,11 +851,6 @@ async function undoLastIn(userId: string, listKey: ListKey, activeSessionId?: nu
   return { ok: true };
 }
 
-export async function undoLastForm(): Promise<void> {
-  await undoLastAction();
-  safeRevalidate("/", "/list");
-}
-
 export async function hasUndoTarget(listKey: ListKey): Promise<boolean> {
   const userId = await getCurrentUserId();
   const last = await db
@@ -875,8 +878,9 @@ export type SearchResult = {
   artUrl: string | null;
   isFeature: boolean;
   hasPreview: boolean;
-  /** the user's current display rank in this list, or null if unranked */
+  /** Positions are only shown to signed-in accounts. */
   rank: number | null;
+  ranked?: boolean;
 };
 
 export async function searchSongs(query: string): Promise<SearchResult[]> {
@@ -897,14 +901,15 @@ export async function pickSong(
 ) {
   const list = await getCurrentList();
   if (list.key !== listKey) return { error: "Your list changed. Refresh and try again." };
+  let step: Step;
   if (songId && Number.isSafeInteger(songId) && songId > 0) {
-    if (rerank) await startRecompare(songId);
-    else await startInsertion(songId);
+    step = rerank ? await startRecompare(songId) : await startInsertion(songId);
   } else if (deezerId && Number.isSafeInteger(deezerId) && deezerId > 0) {
-    await startInsertionFromDeezer(deezerId);
+    step = await startInsertionFromDeezer(deezerId);
   } else {
     return { error: "That song is unavailable." };
   }
+  return { count: step.kind === "done" && !rerank ? step.count : undefined };
 }
 
 // ── Artists & lists ─────────────────────────────────────────────────────
@@ -1061,29 +1066,29 @@ async function getSessionStep(session: Session): Promise<CompareStep | null> {
 
 // ── Form wrappers ──────────────────────────────────────────────────────
 
-export async function abandonAndNext(formData: FormData): Promise<void> {
-  const sessionId = Number(formData.get("sessionId"));
-  if (sessionId) await cancelSession(sessionId);
-  safeRevalidate("/");
+export async function abandonAndNext(formData: FormData) {
+  return cancelSession(Number(formData.get("sessionId")));
 }
 
-export async function tooToughForm(formData: FormData): Promise<void> {
-  await tooToughChoice(Number(formData.get("sessionId")), Number(formData.get("opponentSongId")));
+function finishComparison(step: Step) {
   safeRevalidate("/", "/list");
+  return { ok: true, count: step.kind === "done" ? step.count : undefined };
 }
 
-export async function submitChoiceForm(formData: FormData): Promise<void> {
-  await submitChoice(
+export async function tooToughForm(formData: FormData) {
+  return finishComparison(await tooToughChoice(Number(formData.get("sessionId")), Number(formData.get("opponentSongId"))));
+}
+
+export async function submitChoiceForm(formData: FormData) {
+  return finishComparison(await submitChoice(
     Number(formData.get("sessionId")),
     Number(formData.get("opponentSongId")),
     formData.get("targetWon") === "true",
-  );
-  safeRevalidate("/", "/list");
+  ));
 }
 
-export async function skipOpponentForm(formData: FormData): Promise<void> {
-  await skipOpponent(Number(formData.get("sessionId")), Number(formData.get("opponentSongId")));
-  safeRevalidate("/", "/list");
+export async function skipOpponentForm(formData: FormData) {
+  return finishComparison(await skipOpponent(Number(formData.get("sessionId")), Number(formData.get("opponentSongId"))));
 }
 
 export async function cancelSessionForm(formData: FormData): Promise<void> {

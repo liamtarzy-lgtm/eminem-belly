@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { track, trackPlacement } from "@/lib/analytics";
 import { rankPickedSong, type SearchResult } from "@/lib/ranking/actions";
 import type { SongDestination } from "@/lib/ranking/pick";
 import type { SongReorder } from "@/lib/ranking/reorder";
@@ -14,6 +15,7 @@ type Comparison = Choice & { match: Extract<Result, { kind: "compare" }> };
 export function useSongPicker(
   accountId: string | null,
   onRanked: (result: Extract<Result, { kind: "ranked" }>) => void,
+  source: "list" | "search" | "shared" | "import" = "search",
 ) {
   const [pending, start] = useTransition();
   const [choosing, setChoosing] = useState<PickedTrack | null>(null);
@@ -45,6 +47,16 @@ export function useSongPicker(
           if (!window.confirm("Saving this rank will end your unfinished comparison on this list. Continue?")) return;
           result = await rankPickedSong({ ...input, replaceSessionId: result.sessionId });
         }
+        if (result.kind === "compare" || result.kind === "ranked") {
+          if (comparison) {
+            const back = draft.choices.length < comparison.match.reorder.choices.length;
+            track(back ? "ranking_undo" : "ranking_choice", {
+              kind: "songs", source, reason: !back && draft.choices.at(-1) === "tie" ? "tie" : undefined,
+            });
+          }
+        } else if (result.kind !== "solo") {
+          track("ranking_error", { kind: "songs", source, reason: "save" });
+        }
         setChoosing(null);
         if (result.kind === "compare") {
           setComparison({ song: { ...song, songId: result.target.id }, destination, match: result });
@@ -52,7 +64,10 @@ export function useSongPicker(
         }
         setComparison(null);
         if (result.kind === "ranked") {
-          const saved = `${song.title} · #${result.rank} in ${result.scope}`;
+          if (result.count) trackPlacement("songs", result.count, result.listKey, source);
+          const saved = result.rank
+            ? `${song.title} · #${result.rank} in ${result.scope}`
+            : `${song.title} · Ranked in ${result.scope}`;
           // Browse updates the visible row in place. Keep pagination clear.
           if (destination.kind === "browse") setAnnouncement(saved);
           else setMessage(saved);
@@ -65,6 +80,7 @@ export function useSongPicker(
           setMessage("Couldn’t match this song to the list. Please try again.");
         }
       } catch {
+        track("ranking_error", { kind: "songs", source, reason: "save" });
         setMessage("Couldn’t save this pick. Please try again.");
       }
     });
@@ -100,7 +116,11 @@ export function useSongPicker(
         showScope
         pending={pending}
         error={message}
-        onClose={() => { setComparison(null); setMessage(""); }}
+        onClose={() => {
+          track("ranking_abandoned", { kind: "songs", source, reason: "cancel" });
+          setComparison(null);
+          setMessage("");
+        }}
         onChoose={(choice) => {
           const { version, choices } = comparison.match.reorder;
           advance(comparison, {

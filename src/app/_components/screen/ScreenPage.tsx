@@ -7,9 +7,12 @@ import { getVisibility } from "@/lib/friends/visibility";
 import { publicListPath } from "@/lib/friends/links";
 import { bookPicks } from "@/lib/books/catalog";
 import { initialPicks } from "@/lib/screen/catalog";
-import { getOwnScreenRanking, readScreenQueue } from "@/lib/screen/data";
-import { screenGenre, screenLabel, screenListView, type ScreenKind } from "@/lib/screen/types";
+import { getOwnScreenRanking, readScreenQueue, screenRankingCount } from "@/lib/screen/data";
+import { screenDestination } from "@/lib/screen/navigation";
+import { screenLabel, screenNoun, screenPath, type ScreenKind } from "@/lib/screen/types";
 import { FriendsWhoRanked } from "../FriendsWhoRanked";
+import { Impression } from "../Impression";
+import { SignInButton } from "../SignInButton";
 import { MIN_TIER_ITEMS } from "../TierGrid";
 import { ScreenRanker } from "./ScreenRanker";
 
@@ -63,8 +66,8 @@ function RankingGuide({ kind }: { kind: ScreenKind }) {
           </p>
         )}
         <p>
-          Once you’ve ranked {MIN_TIER_ITEMS} titles, open <strong>View list</strong> and
-          select <strong>Tiers</strong> to see them grouped by rank. Sign in to share your list.
+          Rank as a guest, then sign in with Google to view and share your list.
+          Once you’ve ranked {MIN_TIER_ITEMS} titles, select <strong>Tiers</strong> to see them grouped by rank.
         </p>
         <nav aria-label="More rankings" className="flex flex-wrap gap-x-4 gap-y-1 font-medium text-(--accent-soft) [&_a:hover]:underline">
           <Link href={movies ? "/shows" : "/movies"}>{movies ? "Rank TV shows" : "Rank movies"}</Link>
@@ -79,9 +82,33 @@ function RankingGuide({ kind }: { kind: ScreenKind }) {
 
 export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kind: ScreenKind }) {
   const [viewer, params] = await Promise.all([getViewer(), searchParams]);
-  const genre = kind === "books" ? null : screenGenre(params.genre);
-  const view = screenListView(params.view);
-  const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
+  const { genre, view, accountId, signInNext } = screenDestination(kind, params, viewer);
+  // Gate both personal views before loading list data. Guest comparisons and
+  // viewing a friend's shared list remain available without signing in.
+  if (signInNext && view) {
+    const count = viewer ? await screenRankingCount(viewer.userId, kind) : 0;
+    const noun = screenNoun(kind);
+    const label = view === "tiers" ? "tier list" : "ranking";
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 px-6 py-12 text-center">
+        <Impression name="list_gate_viewed" kind={kind} view={view} />
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            {count ? `Your ${noun} ${label} is waiting` : `Your ${noun} ${label}`}
+          </h1>
+          <p className="mt-2 text-(--muted)">
+            {count
+              ? `You’ve ranked ${count} ${count === 1 ? noun : screenLabel(kind)}. Sign in to save your picks, see your ${label} and share it with friends.`
+              : "Rank as a guest or sign in to see your saved picks."}
+          </p>
+        </div>
+        <SignInButton next={signInNext} primary />
+        <Link href={screenPath(kind, genre)} className="text-sm text-(--muted) hover:text-foreground">
+          ← {count ? "Keep ranking" : `Rank ${screenLabel(kind)}`}
+        </Link>
+      </div>
+    );
+  }
   const [ranking, queue, picks, visibility] = await Promise.all([
     viewer ? getOwnScreenRanking(viewer.userId, kind) : [],
     viewer
@@ -106,6 +133,7 @@ export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kin
       remaining={queue.remaining}
       picks={picks}
     >
+      {view && <Impression name="list_viewed" kind={kind} view={view} />}
       {kind !== "books" && !accountId && !view && !genre && ranking.length === 0 && <RankingGuide kind={kind} />}
       <FriendsWhoRanked list={kind} label={screenLabel(kind)} />
     </ScreenRanker>

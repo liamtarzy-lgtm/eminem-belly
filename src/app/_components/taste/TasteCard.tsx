@@ -1,0 +1,196 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
+import type { Kind } from "@/lib/analytics/events";
+import { getMusicCard } from "@/lib/ranking/music-card-action";
+import { getScreenTaste } from "@/lib/screen/taste-action";
+import { SITE_URL } from "@/lib/site";
+import { SocialIcon } from "../SocialIcon";
+import { category, drawCard, palettes, prepare } from "./art";
+
+type Prepared = Awaited<ReturnType<typeof prepare>>;
+type Preview = { file: File; url: string; canShare: boolean; canCopy: boolean; color: number };
+
+function makePreview(file: File, color: number): Preview {
+  const canCopy = !!navigator.clipboard?.write && typeof ClipboardItem !== "undefined";
+  let canShare = false;
+  try { canShare = !!navigator.share && !!navigator.canShare?.({ files: [file] }); } catch {}
+  return { file, url: URL.createObjectURL(file), color, canShare, canCopy };
+}
+
+const nouns = { books: "books", movies: "movies", shows: "TV shows", songs: "songs" };
+
+export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const revision = useRef(0);
+  const [pending, setPending] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [message, setMessage] = useState("");
+  const [prepared, setPrepared] = useState<Prepared>();
+  const [preview, setPreview] = useState<Preview>();
+  const options = palettes(kind);
+  const name = kind === "shows" ? "TV" : category[kind].toLowerCase();
+  const fields = { kind, source: "taste_card" } as const;
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+
+  async function create(color: number, existing?: Prepared) {
+    const request = ++revision.current;
+    setPending(true);
+    setMessage("");
+    setFailed(false);
+    if (!existing) track("taste_card_requested", fields);
+    try {
+      let ready = existing;
+      if (!ready) {
+        const data = kind === "songs" ? await getMusicCard() : await getScreenTaste(kind);
+        if (!data) throw new Error("No eligible list");
+        ready = await prepare(data);
+      }
+      const file = await drawCard(kind, ready, color);
+      if (request !== revision.current || !dialog.current?.open) return;
+      setPrepared(ready);
+      setPreview(makePreview(file, color));
+      if (!existing) track("taste_card_viewed", { ...fields, analysis: ready.data.assisted ? "assisted" : "catalog" });
+    } catch {
+      if (request !== revision.current) return;
+      track("taste_card_failed", fields);
+      if (existing) setMessage("Couldn’t change the color. Your original card is ready.");
+      else setFailed(true);
+    } finally {
+      if (request === revision.current) setPending(false);
+    }
+  }
+
+  function open() {
+    dialog.current?.showModal();
+    setMessage("");
+    if (!preview) void create(0);
+    else track("taste_card_viewed", { ...fields, analysis: prepared?.data.assisted ? "assisted" : "catalog" });
+  }
+
+  async function send(method: "share" | "copy") {
+    if (!preview || sharing || pending) return;
+    setSharing(true);
+    setMessage("");
+    track("share_opened", { ...fields, method });
+    try {
+      if (method === "copy") {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": preview.file })]);
+        setMessage("Card copied. Paste it into a message.");
+      } else {
+        // Share a flattened image and a generic invitation. Never include
+        // profile details, private list URLs or the sign-in link.
+        const url = SITE_URL + (kind === "songs" ? "/" : "/" + kind) + "?via=card";
+        await navigator.share({ files: [preview.file], text: "What’s your type? " + url });
+      }
+      track("share_completed", { ...fields, method });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
+      track("share_failed", { ...fields, method });
+      setMessage("Try saving the image and sending it from your photos.");
+    } finally {
+      setSharing(false);
+    }
+  }
+
+  if (!count) return null;
+  if (count < 5) {
+    return <p className="my-3 text-center text-xs text-neutral-400">
+      Rank {5 - count} more to unlock your {name} card.
+    </p>;
+  }
+
+  const { paper, ink, sticker } = options[0];
+  const data = prepared?.data;
+  const disabled = pending || sharing;
+  const button = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-2 text-sm font-bold disabled:opacity-50";
+  return (
+    <div className="my-4 text-left">
+      <button type="button" aria-haspopup="dialog" onClick={open}
+        className="flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-2xl px-3.5 py-3 text-left transition hover:brightness-110"
+        style={{ color: ink, backgroundColor: paper }}>
+        <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52" className="shrink-0">
+          <rect x="5" y="9" width="30" height="36" rx="4" transform="rotate(-14 20 27)" fill={sticker} stroke={ink} strokeWidth="2" />
+          <g transform="rotate(10 31 25)">
+            <rect x="15" y="4" width="31" height="40" rx="4" fill={ink} />
+            <path fill={paper} d="m31 8 3 10 9 3-9 3-3 10-3-10-9-3 9-3Z" />
+            <rect x="21" y="36" width="19" height="2" fill={paper} />
+          </g>
+        </svg>
+        <span className="flex-1">
+          <span className="block text-[11px] font-bold tracking-widest uppercase">Your {name} type</span>
+          <span className="block text-base leading-tight font-extrabold tracking-tight sm:text-lg">
+            {data?.type ?? "Make my taste card"}
+          </span>
+        </span>
+        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full" style={{ backgroundColor: ink, color: paper }}>
+          <SocialIcon name="arrow" size={19} />
+        </span>
+      </button>
+      {kind !== "songs" && <p className="mt-1.5 text-center text-xs text-neutral-400">
+        AI may tag catalog titles from your favorites. Your name and ranking order stay out of the request.
+      </p>}
+      <dialog ref={dialog} data-song-dialog aria-labelledby={heading}
+        className="fixed inset-0 m-auto max-h-[96dvh] w-[min(94vw,460px)] max-w-none overflow-y-auto rounded-3xl border border-(--border) bg-(--surface) p-4 text-white shadow-2xl backdrop:bg-black/80"
+        onClick={e => { if (e.target === e.currentTarget) dialog.current?.close(); }}
+        onClose={() => { revision.current++; setPending(false); }}>
+        <div>
+          <header className="mb-3 flex items-center justify-between">
+            <h2 id={heading} className="text-lg font-bold tracking-tight">Your {name} card</h2>
+            <button type="button" aria-label="Close card" className="grid size-9 place-items-center rounded-full bg-(--surface-2)" onClick={() => dialog.current?.close()}>
+              <SocialIcon name="close" />
+            </button>
+          </header>
+          {data && preview ? (
+            <>
+              {/* The preview and native share use the very same PNG. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={preview.url} alt={data.type + ". " + data.description + " Featured picks include " + data.picks.map(p => p.title).join(", ") + "."}
+                width={1080} height={1350} className="mx-auto w-full max-w-[min(100%,47dvh)] rounded-xl" />
+              <div role="group" aria-label="Card color" className="my-3 flex justify-center gap-1.5">
+                {options.map((option, i) => (
+                  <button type="button" key={option.name} aria-pressed={preview.color === i}
+                    disabled={disabled} onClick={() => void create(i, prepared)}
+                    className="flex min-h-10 items-center gap-1.5 rounded-full border border-transparent px-2 text-xs font-semibold text-neutral-300 aria-pressed:border-white/60 aria-pressed:text-white sm:px-3">
+                    <span className="size-4 rounded-full border border-white/30" style={{ background: "linear-gradient(130deg," + option.paper + " 50%," + option.flare + " 50%)" }} />
+                    {option.name}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                {(preview.canShare || preview.canCopy) && <button type="button" disabled={disabled} className={button + " bg-white text-black"}
+                  onClick={() => void send(preview.canShare ? "share" : "copy")}>
+                  <SocialIcon name={preview.canShare ? "share" : "copy"} />
+                  {preview.canShare ? "Share card" : "Copy image"}
+                </button>}
+                <a className={button + " border border-white/25 bg-(--surface-2)"} href={preview.url} download={preview.file.name}
+                  onClick={() => track("taste_card_saved", fields)}>
+                  Save image
+                </a>
+              </div>
+              <p role="status" className="mt-3 text-center text-xs text-neutral-400">
+                {message || ((data.assisted ? "AI helped tag favorites. " : "") + "Only the card is shared. Your list settings stay the same.")}
+              </p>
+            </>
+          ) : failed ? (
+            <div className="space-y-4 py-12 text-center">
+              <p role="alert">Couldn’t make this card. Check that you’re signed in and have five picks.</p>
+              <button type="button" className={button + " bg-white px-5 text-black"} onClick={() => void create(0)}>Try again</button>
+            </div>
+          ) : (
+            <div role="status" className="grid aspect-[4/5] place-items-center rounded-2xl text-center font-bold" style={{ background: paper, color: ink }}>
+              <div>
+                <span className="mb-4 block text-6xl motion-safe:animate-pulse" aria-hidden="true">✦</span>
+                Finding your type across {count} {nouns[kind]}…
+              </div>
+            </div>
+          )}
+        </div>
+      </dialog>
+    </div>
+  );
+}

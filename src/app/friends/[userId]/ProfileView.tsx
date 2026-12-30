@@ -1,3 +1,4 @@
+import { Impression } from "@/app/_components/Impression";
 import Image from "next/image";
 import Link from "next/link";
 import { profileListPath, publicListPath, publicProfilePath } from "@/lib/friends/links";
@@ -35,6 +36,13 @@ export function ProfileView({ profile, viewerId, token, action, publicView = fal
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 pt-5 pb-12 sm:px-6 sm:pt-8">
+      {!own && (
+        <Impression
+          name={token || publicView ? "shared_profile_viewed" : "friend_profile_viewed"}
+          source={publicView ? "public" : token ? "shared" : "friends"}
+          onceKey={id}
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {token || publicView ? (
           <span className="text-sm font-semibold text-neutral-400">Ranking profile</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "@/lib/analytics";
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { createInviteAction } from "@/lib/friends/actions";
@@ -32,12 +33,20 @@ export function ShareLinkButton({
   const [busy, setBusy] = useState<Kind | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const screen = isScreenKind(listKey);
+  const media = screen ? listKey : "songs";
   const publicPath = screen ? sharePath : rankingPath(userId, isDefault ? undefined : listKey);
 
   async function send(kind: Kind, method: "copy" | "share") {
     const inviting = kind === "invite";
     if (!inviting && !publicPath) return;
-    let url = inviting ? inviteUrl : window.location.origin + publicPath;
+    // Distinguish copied public links from search and in-app list navigation.
+    // A constant marker keeps the link reusable and anonymous.
+    let url = inviteUrl;
+    if (!inviting && publicPath) {
+      const shared = new URL(publicPath, window.location.origin);
+      shared.searchParams.set("via", "share");
+      url = shared.href;
+    }
     setBusy(kind);
     setFeedback(null);
     try {
@@ -46,6 +55,7 @@ export function ShareLinkButton({
       if (!url) {
         const path = await createInviteAction(userId, listKey);
         if (!path) {
+          track("share_failed", { kind: media, source: kind, method });
           setFeedback({ kind, message: "Your account changed. Refresh the page and try again." });
           return;
         }
@@ -70,9 +80,11 @@ export function ShareLinkButton({
           done: true,
         });
       }
+      track("share_completed", { kind: media, source: kind, method });
       if (inviting) setInviteUrl("");
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
+      track("share_failed", { kind: media, source: kind, method });
       // Some mobile browsers require a fresh tap after the network round trip.
       const message =
         method === "share" ? "Tap Share again or copy this link." : "Select and copy the link below.";
@@ -155,6 +167,7 @@ export function ShareLinkButton({
           setInviteUrl("");
           setFeedback(null);
           dialog.current?.showModal();
+          track("share_opened", { kind: media, source: fromFriends ? "friends" : "list" });
         }}
         className="flex shrink-0 items-center gap-2 rounded-full border border-(--border) bg-(--surface) px-3 py-2 text-sm font-semibold hover:border-(--accent-soft)"
       >

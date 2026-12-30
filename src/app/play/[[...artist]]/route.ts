@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { analyticsEnabled } from "@/lib/analytics/events";
 import artists from "../../../../mobile/artists.json";
 import { SITE_NAME, SITE_OG_IMAGE, SITE_URL } from "@/lib/site";
 import { playPage, type PlayArtist as Artist } from "../catalog";
@@ -117,7 +118,7 @@ export async function GET(request: Request, context: { params: Promise<{ artist?
   <meta property="og:image" content="${artist ? artistImage(artist, "big") : SITE_OG_IMAGE.url}">
   <style>${commonStyles}${artist ? roundStyles : pickerStyles}</style>
 </head>
-<body>
+<body${analyticsEnabled() ? " data-measure" : ""}>
   <main class="${artist ? "round" : "picker"}">
     <header>
       <a class="logo" href="/">Song<span>Ranker</span></a>
@@ -126,6 +127,7 @@ export async function GET(request: Request, context: { params: Promise<{ artist?
     ${page.status !== 200 ? `<p class="error">${page.message} ${page.retry ? `<a href="${page.retry}">${page.status === 503 ? "Try again" : "Play current songs"}</a>` : ""}</p>` : ""}
     ${artist ? round(artist) : chooser()}
   </main>
+  ${analyticsEnabled() ? '<iframe hidden title="Analytics" src="/api/analytics/frame" referrerpolicy="no-referrer"></iframe>' : ""}
 </body>
 </html>`;
 
@@ -135,7 +137,7 @@ export async function GET(request: Request, context: { params: Promise<{ artist?
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": page.status === 200 ? "public, max-age=60, s-maxage=3600" : "no-store",
       "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy": `default-src 'none'; connect-src 'self'; img-src 'self' https://api.deezer.com https://*.dzcdn.net; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`,
+      "Content-Security-Policy": `default-src 'none'; connect-src 'self'; frame-src 'self'; img-src 'self' https://api.deezer.com https://*.dzcdn.net; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`,
     },
   });
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { track } from "@/lib/analytics";
 import { changeSeason, removeTitle, rerankAllTitles } from "@/lib/screen/actions";
 import type { TitlePage } from "@/lib/screen/paging";
 import { anthologyFor } from "@/lib/screen/seasons";
@@ -22,6 +23,7 @@ import { RerankAll } from "../RerankAll";
 import { BookDuplicates, GoodreadsImport } from "./Goodreads";
 import { RankingTabs } from "../ListTabs";
 import { ShareLinkButton } from "../ShareLinkButton";
+import { TasteCard } from "../taste/TasteCard";
 import { VisibilityControl } from "../VisibilityControl";
 import type { Visibility } from "@/lib/friends/visibility";
 import { useScreenComparison } from "./useScreenComparison";
@@ -58,7 +60,7 @@ export function ScreenRanker({
   const books = kind === "books";
   const [running, setRunning] = useState(false);
   const comparison = useScreenComparison(
-    { kind, genre, accountId, ranking },
+    { kind, genre, accountId, ranking, source: view ? "list" : "rank" },
     (item, result) => {
       if ("error" in result) {
         setRunning(false);
@@ -66,8 +68,10 @@ export function ScreenRanker({
       } else if (running && remaining === 1) {
         setRunning(false);
         setNote(`Finished reranking ${ranking.length + 1} ${label}`);
-      } else {
+      } else if (accountId) {
         setNote(`${result.tied ? "Tied at " : ""}#${result.rank} · ${screenTitleLabel(item)}`);
+      } else {
+        setNote(`${result.tied ? "Tied" : "Ranked"} · ${screenTitleLabel(item)}`);
       }
     },
     running && remaining
@@ -94,9 +98,12 @@ export function ScreenRanker({
           expectedIds: ranking.map((row) => row.id),
           expectedTies: ranking.map((row) => row.tieGroup ?? null),
         });
-        if ("error" in result) setError(result.error);
-        else setNote(`#${result.rank} · ${item.title}`);
+        if ("error" in result) {
+          track("ranking_error", { kind, source: list ? "list" : "rank", reason: "save" });
+          setError(result.error);
+        } else setNote(accountId ? `#${result.rank} · ${item.title}` : `Ranked · ${item.title}`);
       } catch {
+        track("ranking_error", { kind, source: list ? "list" : "rank", reason: "save" });
         setError("Couldn’t update this show. Please try again.");
       }
     });
@@ -122,8 +129,12 @@ export function ScreenRanker({
       setNote("");
       try {
         const result = await removeTitle({ kind, id: item.id, accountId });
-        if (result?.error) setError(result.error);
+        if (result?.error) {
+          track("ranking_error", { kind, source: "list", reason: "save" });
+          setError(result.error);
+        }
       } catch {
+        track("ranking_error", { kind, source: "list", reason: "save" });
         setError("Couldn’t remove this title. Please try again.");
       }
     });
@@ -165,8 +176,13 @@ export function ScreenRanker({
           </div>
         </div>
         <p className="mt-2 text-sm text-neutral-400 sm:text-base">
-          {books && !ranking.length
-            ? "Pick a favorite or import your Goodreads ratings to start your list."
+          {!list && !ranking.length
+            ? (books ? "Pick a favorite or import your Goodreads ratings." : "Pick a favorite to start.") +
+              (accountId ? " Rank five to make a taste card." : " Rank five, then sign in to see your list and make a taste card.")
+            : !list && ranking.length >= 5 && !remaining
+              ? <Link href={listUrl} className="font-semibold text-(--accent-soft) hover:underline">
+                  {accountId ? "Make your taste card" : "Sign in to see your list and make a taste card"} →
+                </Link>
             : list
               ? books
                 ? "Compare books head to head to break ties or change a rank."
@@ -211,32 +227,22 @@ export function ScreenRanker({
       )}
       {view ? (
         <section className="mt-5">
-          {ranking.length > 0 && (!accountId || sharePath) && (
+          {accountId && !remaining && (
+            <TasteCard kind={kind} count={ranking.length}
+              key={JSON.stringify([accountId, kind, ranking.map(item => [item.id, item.tieGroup])])} />
+          )}
+          {ranking.length > 0 && accountId && sharePath && (
             <div className="mb-4 flex items-center justify-between gap-3 text-sm">
-              {accountId && sharePath ? (
-                <>
-                  <p className="text-neutral-400">{visibility?.audience === "public"
-                    ? "This list is public and can appear in search."
-                    : "Friends and anyone with the link can see this list."}</p>
-                  <ShareLinkButton
-                    key={sharePath}
-                    userId={accountId}
-                    listKey={kind}
-                    label={screenNoun(kind)}
-                    sharePath={view === "tiers" ? `${sharePath}?view=tiers` : sharePath}
-                  />
-                </>
-              ) : (
-                <p className="text-neutral-400">
-                  <Link
-                    href={`/sign-in?from=${encodeURIComponent(view === "tiers" ? tiersUrl : listUrl)}`}
-                    className="font-semibold text-(--accent-soft) hover:underline"
-                  >
-                    Sign in
-                  </Link>{" "}
-                  to share this list or send a friend invite.
-                </p>
-              )}
+              <p className="text-neutral-400">{visibility?.audience === "public"
+                ? "This list is public and can appear in search."
+                : "Friends and anyone with the link can see this list."}</p>
+              <ShareLinkButton
+                key={sharePath}
+                userId={accountId}
+                listKey={kind}
+                label={screenNoun(kind)}
+                sharePath={view === "tiers" ? `${sharePath}?view=tiers` : sharePath}
+              />
             </div>
           )}
           {ranking.length > 1 && !remaining && !pending && (
@@ -251,12 +257,17 @@ export function ScreenRanker({
                   hasRatings={books && ranking.some((book) => book.goodreadsRating)}
                   count={ranking.length}
                   onConfirm={async () => {
-                    const result = await rerankAllTitles({
-                      kind, accountId,
-                      expectedIds: ranking.map((row) => row.id),
-                      expectedTies: ranking.map((row) => row.tieGroup ?? null),
-                    });
-                    if (result?.error) throw new Error(result.error);
+                    try {
+                      const result = await rerankAllTitles({
+                        kind, accountId,
+                        expectedIds: ranking.map((row) => row.id),
+                        expectedTies: ranking.map((row) => row.tieGroup ?? null),
+                      });
+                      if (result?.error) throw new Error(result.error);
+                    } catch (error) {
+                      track("ranking_error", { kind, source: "list", reason: "save" });
+                      throw error;
+                    }
                     setNote("");
                     setError("");
                     setEditing("");
@@ -344,6 +355,7 @@ export function ScreenRanker({
           kind={kind}
           genre={genre}
           picks={picks}
+          showRanks={!!accountId}
           ranking={ranking}
           queue={queue}
           onPick={(item) =>
@@ -359,6 +371,7 @@ export function ScreenRanker({
           ranking={ranking}
           queue={queue}
           edit={list}
+          showRanks={!!accountId}
           onPick={pickSeason}
           onCancel={() => setSeasonPicker(null)}
         />

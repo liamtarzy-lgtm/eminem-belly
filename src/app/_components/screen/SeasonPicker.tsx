@@ -11,6 +11,7 @@ export function SeasonPicker({
   ranking,
   queue,
   edit,
+  showRanks,
   onPick,
   onCancel,
 }: {
@@ -18,6 +19,7 @@ export function SeasonPicker({
   ranking: ScreenTitle[];
   queue: ScreenTitle[];
   edit: boolean;
+  showRanks: boolean;
   onPick: (selection: ScreenTitle, replaceId?: string) => void;
   onCancel: () => void;
 }) {
@@ -58,7 +60,7 @@ export function SeasonPicker({
             </h2>
             <p className="mt-1 text-sm text-neutral-400">
               {current
-                ? `Keep your #${current.rank} spot${current.tied ? " and tie" : ""}.`
+                ? showRanks ? `Keep your #${current.rank} spot${current.tied ? " and tie" : ""}.` : "Keep your current spot."
                 : existing.length
                   ? "Rank another season."
                   : "Rank the whole series or a single season."}
@@ -93,7 +95,7 @@ export function SeasonPicker({
                 <span className="flex-1 font-medium">{label}</span>
                 <span className="shrink-0 text-xs text-neutral-400 tabular-nums">
                   {ranked ? (
-                    `#${ranked.rank} · Ranked`
+                    showRanks ? `#${ranked.rank} · Ranked` : "Ranked"
                   ) : waiting.has(option.id) ? (
                     "Awaiting rank"
                   ) : active ? (

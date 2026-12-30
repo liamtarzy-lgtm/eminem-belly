@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
-import { searchArtistsAction, selectArtist } from "@/lib/ranking/actions";
+import { selectArtist } from "@/lib/ranking/actions";
+import { useArtistSearch } from "./useArtistSearch";
 
 type ArtistHit = { id: number; name: string; picture: string | null; fans: number };
 
@@ -17,24 +18,9 @@ function fmtFans(n: number) {
 export function ArtistSearch() {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<ArtistHit[]>([]);
-  const [searching, setSearching] = useState(false);
+  const { hits, searching } = useArtistSearch(query);
   const [picked, setPicked] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) return;
-    const id = setTimeout(async () => {
-      setSearching(true);
-      try {
-        setHits(await searchArtistsAction(q));
-      } finally {
-        setSearching(false);
-      }
-    }, 250);
-    return () => clearTimeout(id);
-  }, [query]);
 
   const pick = (a: ArtistHit) => {
     setPicked(a.name);
@@ -58,10 +44,7 @@ export function ArtistSearch() {
     <div className="relative">
       <input
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          if (!e.target.value.trim()) setHits([]);
-        }}
+        onChange={(e) => setQuery(e.target.value)}
         placeholder="Search any artist…"
         aria-label="Search for an artist to rank"
         className="w-full rounded-xl border border-(--border) bg-(--surface) px-4 py-3.5 text-base outline-none focus:border-(--accent) placeholder:text-(--muted)"
