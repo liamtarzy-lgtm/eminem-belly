@@ -80,7 +80,8 @@ async function liveQueue(
   const taken = [...ranked, ...exclude];
   const ids = new Set(taken.map((s) => s.deezerTrackId));
   const recordings = new Set(taken.map(recordingKey));
-  const isNew = (t: CatalogTrack) => !ids.has(t.deezerId) && !recordings.has(recordingKey(t));
+  const isNew = (t: CatalogTrack) => !t.manualOnly && !ids.has(t.deezerId) &&
+    !t.otherLeadIds?.some(id => ids.has(id)) && !recordings.has(recordingKey(t));
   const fromTop = top.filter(isNew);
   // Preloading a few covers must never build the whole discography.
   if (fromTop.length || coversOnly) return fromTop;

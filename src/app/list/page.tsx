@@ -164,7 +164,7 @@ export default async function ListPage({
               </span>
             )}
           </div>
-          <RankingList items={ranking} savedIds={savedIds} />
+          <RankingList items={ranking} savedIds={savedIds} list={list} />
         </section>
       )}
 

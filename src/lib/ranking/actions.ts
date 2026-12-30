@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { withRanks } from "./song-options";
 import { getFriendRanks, type FriendRanks } from "@/lib/friends/affinity";
 import { getCurrentUserId, getOrCreateViewerId, getViewer, requireAccountId } from "@/lib/session";
 import {
@@ -886,10 +887,7 @@ export async function searchSongs(query: string): Promise<SearchResult[]> {
     getSongOptions(list, query),
     getSongRanks(userId, list),
   ]);
-  return songs.map((song) => {
-    const ranked = ranks[song.key];
-    return { ...song, songId: ranked?.songId ?? song.songId, rank: ranked?.rank ?? null };
-  });
+  return withRanks(songs, ranks);
 }
 
 // Switching artists in another tab changes the list cookie. A cached result

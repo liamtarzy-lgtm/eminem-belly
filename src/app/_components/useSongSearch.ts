@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { alternateTitleKey } from "@/lib/artist-catalog";
 import { searchSongs, type SearchResult } from "@/lib/ranking/actions";
 import type { SongOption, SongRanks } from "@/lib/ranking/catalog";
+export { withRanks } from "@/lib/ranking/song-options";
 
 export type Catalog = { songs: SongOption[]; ranks: SongRanks; sessionId: number | null };
 
@@ -12,18 +14,12 @@ export function normalize(value: string) {
 
 export function filterSongs(songs: SongOption[], filter: string) {
   if (!filter) return songs;
+  const alternate = alternateTitleKey(filter);
   return songs.filter((song) =>
     [song.title, song.album, song.primaryArtist].some((value) =>
       value && normalize(value).includes(filter),
-    ),
+    ) || (alternate && alternateTitleKey(song.title) === alternate),
   );
-}
-
-export function withRanks(songs: SongOption[], ranks: SongRanks): SearchResult[] {
-  return songs.map((song) => {
-    const ranked = ranks[song.key];
-    return { ...song, songId: ranked?.songId ?? song.songId, rank: ranked?.rank ?? null };
-  });
 }
 
 type Result = { query: string; sessionId?: number | null; songs?: SearchResult[] | null };

@@ -1,6 +1,7 @@
 import "server-only";
 import { asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { isLeadCredit } from "@/lib/artist-catalog";
 import { getFullCatalog, searchAllTracks, searchArtistTracks } from "@/lib/deezer";
 import type { ListInfo } from "@/lib/lists";
 import { getRanking, searchCatalog, withDisplayRanks } from "./queries";
@@ -41,11 +42,12 @@ export async function getSongOptions(list: ListInfo, query?: string) {
     key: `d${song.deezerId}`,
     songId: null,
     deezerId: song.deezerId,
+    ...(song.otherLeadIds?.length ? { otherLeadIds: song.otherLeadIds } : {}),
     title: song.title,
     primaryArtist: song.primaryArtist,
     album: song.album,
     artUrl: song.artUrl,
-    isFeature: list.kind === "artist" && song.primaryArtist !== list.artist.name,
+    isFeature: list.kind === "artist" && !isLeadCredit(list.artist.deezerArtistId, song.primaryArtistId),
     hasPreview: true,
   }));
 }

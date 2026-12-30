@@ -35,7 +35,7 @@ export async function getGameDataFor(
 
   if (list.kind === "artist") {
     const top = await getTopTracks(list.artist.deezerArtistId).catch(() => []);
-    const entries = top.map((t) => ({
+    const entries = top.filter(t => !t.manualOnly).map((t) => ({
       id: t.deezerId,
       title: t.title.replace(/\s*[([](feat\.?|ft\.?|with)[^)\]]*[)\]]/i, "").trim(),
       album: t.album,

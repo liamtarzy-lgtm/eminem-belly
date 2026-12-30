@@ -1,4 +1,6 @@
 import { rankToScore } from "@/lib/score";
+import { isBandCredit } from "@/lib/artist-catalog";
+import type { ListInfo } from "@/lib/lists";
 import { recompareForm } from "@/lib/ranking/actions";
 import { withDisplayRanks, type RankedSong } from "@/lib/ranking/queries";
 import { SongImage } from "./SongImage";
@@ -9,9 +11,11 @@ import { SaveButton } from "./SaveButton";
 export function RankingList({
   items,
   savedIds,
+  list,
 }: {
   items: RankedSong[];
   savedIds: Set<number>;
+  list: ListInfo;
 }) {
   if (items.length === 0) {
     return (
@@ -27,7 +31,7 @@ export function RankingList({
   const withRanks = withDisplayRanks(items);
   return (
     <ol className="flex flex-col gap-1.5">
-      {withRanks.map(({ position, displayRank, song, tiedWithSongId }, idx) => {
+      {withRanks.map(({ displayRank, song }, idx) => {
         const score = rankToScore(displayRank, total);
         const isTiedWithPrev =
           idx > 0 && withRanks[idx - 1].displayRank === displayRank;
@@ -35,6 +39,12 @@ export function RankingList({
           idx < withRanks.length - 1 &&
           withRanks[idx + 1].displayRank === displayRank;
         const isInTie = isTiedWithPrev || isTiedWithNext;
+        // eminemRole describes the curated Eminem catalog only. On live
+        // lists, show a feature badge relative to the selected artist.
+        const feature = list.kind === "artist" && (list.curated && song.catalogArtistId
+          ? song.eminemRole === "feature"
+          : song.primaryArtist.toLowerCase() !== list.label.toLowerCase() &&
+            !isBandCredit(list.artist.deezerArtistId, song.primaryArtist));
         return (
           <li
             key={song.id}
@@ -67,7 +77,7 @@ export function RankingList({
               </div>
               <div className="truncate text-xs text-(--muted)">
                 {song.primaryArtist}
-                {song.eminemRole === "feature" && (
+                {feature && (
                   <span className="ml-2 inline-block rounded bg-(--surface-2) px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-(--accent-soft)">
                     feat.
                   </span>

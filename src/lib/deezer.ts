@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { slugify } from "@/lib/site";
+import { alternateTitleKey, catalogArtistIds, isLeadCredit } from "@/lib/artist-catalog";
 
 // Live artist catalogs from Deezer (no API key; ~50 requests / 5s per IP).
 // Raw responses go through Next's fetch cache and computed catalogs through
@@ -14,6 +15,11 @@ export type CatalogTrack = {
   deezerId: number;
   title: string;
   primaryArtist: string;
+  primaryArtistId: number;
+  /** An exact-title duet/rework stays available in search and browse. */
+  manualOnly?: boolean;
+  /** Equivalent releases under a linked solo or band billing. */
+  otherLeadIds?: number[];
   featuredArtists: string[];
   album: string | null;
   artUrl: string | null;
@@ -226,6 +232,13 @@ async function fetchAlbums(artistId: number): Promise<RawAlbum[] | null> {
   return albums;
 }
 
+async function catalogAlbums(artistId: number) {
+  const pages = await Promise.all(catalogArtistIds(artistId).map(fetchAlbums));
+  if (!pages[0]) return null;
+  const albums = pages.flatMap(page => page ?? []);
+  return [...new Map(albums.map(album => [album.id, album])).values()];
+}
+
 function fetchAlbumTracks(albumId: number) {
   return dz<{ data: RawTrack[] }>(`/album/${albumId}/tracks?limit=100`);
 }
@@ -250,9 +263,9 @@ function titleCredits(title: string, artistName: string): boolean {
 // Joint singles often have a plain title and just one primary artist.
 // Use the actual credit IDs, including co-leads, when Deezer supplies them.
 function creditedTo(track: RawTrack, artistId: number, artistName: string) {
-  return track.artist.id === artistId ||
+  return isLeadCredit(artistId, track.artist.id) ||
     track.contributors?.some((artist) => artist.id === artistId) ||
-    titleCredits(track.title, artistName);
+    (!!artistName && titleCredits(track.title, artistName));
 }
 
 function featuredFromTitle(title: string): string[] {
@@ -275,6 +288,7 @@ function toCatalog(
     deezerId: t.id,
     title: t.title,
     primaryArtist: t.artist.name,
+    primaryArtistId: t.artist.id,
     featuredArtists: contributors.length ? contributors : featuredFromTitle(t.title),
     album: album?.title ?? t.album?.title ?? null,
     artUrl: album?.art ?? t.album?.cover_xl ?? t.album?.cover_big ?? null,
@@ -367,25 +381,68 @@ export async function fetchArtistSample(artistId: number, allowEmpty = false): P
 }
 
 export async function buildArtistPreview(artistId: number, limit = 25): Promise<CatalogTrack[]> {
-  return dedupe(await fetchArtistSample(artistId)).slice(0, limit);
+  const pages = await Promise.all(catalogArtistIds(artistId).map(id =>
+    id === artistId ? fetchArtistSample(id) : fetchArtistSample(id).catch(() => []),
+  ));
+  return dedupe(pages.flat(), true, artistId).slice(0, limit);
 }
 
-export const getArtistPreview = unstable_cache(buildArtistPreview, ["artist-preview-v1"], {
+export const getArtistPreview = unstable_cache(buildArtistPreview, ["artist-preview-v2"], {
   revalidate: DAY,
 });
 
-/** Fast path: the artist's ~100 most popular tracks (includes some features). */
+// Contributor IDs also appear on samples, even as "Main". Prefer a lead
+// recording when the same multi-word title (or its long reordered form)
+// turns up under another act. Preserve unrelated duets and guest verses.
+// Compare BEFORE excluding already ranked songs. Otherwise a rework would
+// surface as soon as someone ranked the original.
+function preferLeads(artistId: number, tracks: CatalogTrack[], reference: CatalogTrack[] = []) {
+  const titles = new Set<string>();
+  const variants = new Set<string>();
+  for (const track of [...tracks, ...reference]) {
+    if (!isLeadCredit(artistId, track.primaryArtistId)) continue;
+    const title = songKey(track.title);
+    if (title.includes(" ")) titles.add(title);
+    const variant = alternateTitleKey(track.title);
+    if (variant) variants.add(variant);
+  }
+  const main: CatalogTrack[] = [];
+  const alternates: CatalogTrack[] = [];
+  for (const track of tracks) {
+    if (!isLeadCredit(artistId, track.primaryArtistId)) {
+      // A second performance of the exact same title may be a real duet.
+      // Keep that choice under its own billing, after the original.
+      if (titles.has(songKey(track.title))) {
+        alternates.push({ ...track, manualOnly: true });
+        continue;
+      }
+      if (variants.has(alternateTitleKey(track.title))) continue;
+    }
+    main.push(track);
+  }
+  return [...main, ...alternates];
+}
+
+/** Fast path: the artist's most popular tracks, including verified features. */
 export async function buildTopTracks(artistId: number): Promise<CatalogTrack[]> {
   {
-    const res = await dz<{ data: RawTrack[] }>(`/artist/${artistId}/top?limit=100`);
+    const pages = await Promise.all(catalogArtistIds(artistId).map(id =>
+      dz<{ data: RawTrack[] }>(`/artist/${id}/top?limit=100`),
+    ));
     // Throwing (instead of returning []) keeps a failed lookup out of the
     // cache, so the next request retries.
-    if (!res) throw new CatalogUnavailableError(`top tracks for ${artistId}`);
+    if (!pages.every((page, i) => Array.isArray(page?.data) && (!i || page.data.length))) {
+      throw new CatalogUnavailableError(`top tracks for ${artistId}`);
+    }
+    const raw = pages.flatMap((page, index) => (page?.data ?? []).filter(t =>
+      t.artist?.id && t.title && (index === 0 || isLeadCredit(artistId, t.artist.id)),
+    ));
+    const artistName = raw.find(t => t.artist.id === artistId)?.artist.name ?? "";
     // Deezer's top list often credits a hit to a compilation. Look through
     // the studio albums (a handful of calls, shared with the full build via
     // the fetch cache) to credit each song to its original album.
     const originals: OriginalAlbums = new Map();
-    const studio = ((await fetchAlbums(artistId)) ?? [])
+    const studio = ((await catalogAlbums(artistId)) ?? [])
       .filter((a) => a.record_type === "album" && !isRepackage(a))
       .sort((a, b) => (a.release_date ?? "9999").localeCompare(b.release_date ?? "9999"))
       .filter(
@@ -397,16 +454,25 @@ export async function buildTopTracks(artistId: number): Promise<CatalogTrack[]> 
       const tracks = await fetchAlbumTracks(a.id);
       for (const t of tracks?.data ?? []) noteAlbum(originals, t, albumMeta(a));
     });
-    return dedupe(
-      (res?.data ?? [])
-        .filter((t) => !isVariant(t.title))
-        .map((t) => withOriginalAlbum(toCatalog(t), originals)),
-    );
+    const tracks = raw.filter(t => !isVariant(t.title) && creditedTo(t, artistId, artistName))
+      .map(t => withOriginalAlbum(toCatalog(t), originals));
+    return preferLeads(artistId, dedupe(tracks, true, artistId));
   }
 }
-export const getTopTracks = unstable_cache(buildTopTracks, ["deezer-top-v2"], {
+const cachedTopTracks = unstable_cache(buildTopTracks, ["deezer-top-v3"], {
   revalidate: DAY,
 });
+
+export async function getTopTracks(artistId: number) {
+  try {
+    return await cachedTopTracks(artistId);
+  } catch (error) {
+    // A band outage mustn't make the solo catalog unusable or turn a
+    // sample into the recommended version. Don't cache this partial set.
+    if (catalogArtistIds(artistId).length === 1) throw error;
+    return dedupe(await fetchArtistSample(artistId));
+  }
+}
 
 /**
  * Full catalog: every album/EP/single tracklist + top tracks + features
@@ -418,7 +484,7 @@ export async function buildFullCatalog(
   artistName: string,
 ): Promise<CatalogTrack[]> {
   {
-    const albums = await fetchAlbums(artistId);
+    const albums = await catalogAlbums(artistId);
     if (!albums) throw new CatalogUnavailableError(`albums for ${artistId}`);
     let failedAlbums = 0;
     const originals: OriginalAlbums = new Map();
@@ -448,7 +514,7 @@ export async function buildFullCatalog(
     }
 
     const [top, ...searchPages] = await Promise.all([
-      getTopTracks(artistId),
+      cachedTopTracks(artistId),
       ...[0, 100, 200].map((i) =>
         dz<{ data: RawTrack[] }>(
           `/search?q=${encodeURIComponent(artistName)}&limit=100&index=${i}`,
@@ -464,31 +530,37 @@ export async function buildFullCatalog(
 
     // One entry per song (the most popular recording), credited to the
     // album that recording first appeared on.
-    return dedupe(
-      [...known, ...collaborations].filter((t) => !isVariant(t.title))
-        .map((t) => withOriginalAlbum(t, originals)),
-    );
+    const tracks = [...known, ...collaborations].filter(t => !isVariant(t.title))
+      .map(t => withOriginalAlbum(t, originals));
+    return preferLeads(artistId, dedupe(tracks, true, artistId));
   }
 }
 const cachedFullCatalog = unstable_cache(
   buildFullCatalog,
-  ["deezer-full-v3"],
+  ["deezer-full-v4"],
   { revalidate: DAY },
 );
 
 // One entry per song. Same-song duplicates (album vs single, "(Taylor's
 // Version)" vs original, clean vs explicit) collapse to the most popular
 // version. Album credits are settled before this (withOriginalAlbum).
-function dedupe(tracks: CatalogTrack[], byPopularity = true): CatalogTrack[] {
+function dedupe(tracks: CatalogTrack[], byPopularity = true, artistId?: number): CatalogTrack[] {
   const byKey = new Map<string, CatalogTrack>();
+  const linked = artistId !== undefined && catalogArtistIds(artistId).length > 1;
   for (const t of tracks) {
     if (t.durationMs !== null && t.durationMs < 60_000) continue; // skits/intros
     const title = songKey(t.title);
     if (!title) continue;
-    const key = `${title}|${songKey(t.primaryArtist)}`;
+    const lead = linked && isLeadCredit(artistId, t.primaryArtistId);
+    const key = `${title}|${lead ? "#lead" : songKey(t.primaryArtist)}`;
     const prev = byKey.get(key);
     if (!prev) {
       byKey.set(key, t);
+    } else if (lead) {
+      const best = t.popularity > prev.popularity ? t : prev;
+      const ids = new Set([prev.deezerId, t.deezerId, ...(prev.otherLeadIds ?? []), ...(t.otherLeadIds ?? [])]);
+      ids.delete(best.deezerId);
+      byKey.set(key, { ...best, otherLeadIds: [...ids] });
     } else if (t.popularity > prev.popularity) {
       byKey.set(key, t);
     }
@@ -531,9 +603,11 @@ export async function searchArtistTracks(
   const key = songKey(q);
   if (!key) return [];
   const words = key.split(" ");
+  const alternate = alternateTitleKey(q);
   function matches(title: string, primary: string) {
     const text = `${songKey(title)} ${songKey(primary)}`;
-    return words.every((word) => text.includes(word));
+    return words.every((word) => text.includes(word)) ||
+      (!!alternate && alternateTitleKey(title) === alternate);
   }
   const exact = (track: CatalogTrack) => songKey(track.title) === key;
   // The normal matchup queue already has the artist's top tracks, including
@@ -541,7 +615,10 @@ export async function searchArtistTracks(
   const top = useTopTracks ? await getTopTracks(artistId).catch(() => []) : [];
   const known = top.filter((t) => matches(t.title, t.primaryArtist));
   const bestFirst = (a: CatalogTrack, b: CatalogTrack) => Number(exact(b)) - Number(exact(a));
-  if (known.some(exact)) return known.sort(bestFirst).slice(0, 20);
+  if (known.some(t => isLeadCredit(artistId, t.primaryArtistId) &&
+    (exact(t) || (alternate && alternateTitleKey(t.title) === alternate)))) {
+    return known.sort(bestFirst).slice(0, 20);
+  }
 
   const res = await dz<{ data: RawTrack[] }>(
     `/search?q=${encodeURIComponent(`${q} ${artistName}`)}&limit=50`,
@@ -556,7 +633,7 @@ export async function searchArtistTracks(
     candidates.sort((a, b) => Number(songKey(b.title) === key) - Number(songKey(a.title) === key));
     hits.push(...await checkCredits(artistId, artistName, candidates, hits, 4));
   }
-  return dedupe(hits, false).sort(bestFirst).slice(0, 20);
+  return preferLeads(artistId, dedupe(hits, false, artistId), top).sort(bestFirst).slice(0, 20);
 }
 
 /** Global track search (the All list). */

@@ -58,6 +58,7 @@ async function preview(artist: Awaited<ReturnType<typeof resolveArtist>>) {
     .select({
       id: schema.songs.id,
       title: schema.songs.title,
+      primaryArtist: schema.songs.primaryArtist,
       album: schema.songs.album,
       artUrl: schema.songs.artUrl,
     })
@@ -102,7 +103,7 @@ export default async function RankArtistPage({
       item: {
         "@type": "MusicRecording",
         name: t.title,
-        byArtist: { "@type": "MusicGroup", name: artist.name },
+        byArtist: { "@type": "MusicGroup", name: t.primaryArtist },
         ...(t.album ? { inAlbum: { "@type": "MusicAlbum", name: t.album } } : {}),
       },
     })),

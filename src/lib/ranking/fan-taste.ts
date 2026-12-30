@@ -1,5 +1,6 @@
 import "server-only";
 import { songKey } from "@/lib/deezer";
+import { isBandCredit } from "@/lib/artist-catalog";
 import { fanStyles, fanTraits } from "./fan-styles";
 import { displayTitle, recordingInfo } from "./fan-records";
 
@@ -27,7 +28,7 @@ export function analyzeSongs(artist: Artist, rows: Picked[]) {
   const artistName = artist.name.trim().toLowerCase();
   return rows.map(({ song, displayRank }) => {
     const primary = song.primaryArtist.trim().toLowerCase();
-    const group = id === 13 && ["bad meets evil", "d12"].includes(primary);
+    const group = isBandCredit(id, primary) || (id === 13 && ["bad meets evil", "d12"].includes(primary));
     const feature = !group && primary !== artistName && Boolean(
       song.featuredArtists?.some(name => name.toLowerCase() === artistName) ||
       (id === 13 && song.eminemRole === "feature" && song.catalogArtistId)
