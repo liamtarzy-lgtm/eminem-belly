@@ -26,7 +26,7 @@ function rank(order = tracks) {
   }));
 }
 
-function gateway(t: TestContext, response: unknown) {
+function gateway(t: TestContext, response: unknown, status = 200) {
   const old = { ...process.env };
   process.env.AI_GATEWAY_API_KEY = "test-only";
   process.env.FAN_ANALYSIS_DAILY_LIMIT = "20";
@@ -49,10 +49,31 @@ function gateway(t: TestContext, response: unknown) {
     if (url.startsWith("https://api.deezer.com/")) return Response.json({ data: [] });
     assert.equal(url, "https://ai-gateway.vercel.sh/v1/chat/completions");
     requests.push(String(options.body));
+    if (status !== 200) return Response.json(response, { status });
     return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(response) } }] });
   });
   return { db, requests };
 }
+
+test("an account rejection pauses all cold artists but still serves warm catalogs", async t => {
+  const { db, requests } = gateway(t, { error: { message: "No credits" } }, 403);
+  const { fanCatalogVersion } = await import("@/lib/ranking/fan-catalog");
+  const { requestCatalog } = await import("@/lib/ranking/fan-service");
+  const { ensureFanCache, claimFanCache, saveFanCache } = await import("@/lib/ranking/fan-cache");
+  await ensureFanCache(db);
+  const token = await claimFanCache(db, 123, fanCatalogVersion, 20);
+  assert.ok(token);
+  await saveFanCache(db, 123, fanCatalogVersion, token, JSON.stringify(good));
+  await assert.rejects(requestCatalog(db, artist, tracks), { code: "gateway 403 credits" });
+  assert.equal(await requestCatalog(db, { ...artist, deezerArtistId: 777 }, tracks), null);
+  assert.deepEqual(await requestCatalog(db, { ...artist, deezerArtistId: 123 }, tracks), good);
+  assert.equal(requests.length, 1);
+  assert.equal((await db.execute("SELECT attempts FROM fan_daily_usage")).rows[0].attempts, 2);
+  const { rows } = await db.execute("SELECT retry_at - unixepoch() AS seconds FROM fan_artist_cache WHERE artist_id = 0");
+  assert.ok(Number(rows[0].seconds) > 3595 && Number(rows[0].seconds) <= 3600);
+  await db.execute("UPDATE fan_artist_cache SET retry_at = unixepoch() - 1 WHERE payload IS NULL");
+  assert.ok(await claimFanCache(db, artist.deezerArtistId, fanCatalogVersion, 20));
+});
 
 test("a cold artist is classified once across users, order changes and later visits", async t => {
   const { db, requests } = gateway(t, { groups });
@@ -159,6 +180,18 @@ test("a varied top gets a musical comparison without claiming a dominant sound",
   assert.equal(result?.type, fanType(artist, rows, tracks)?.type);
   assert.equal(result?.assisted, true);
   assert.match(result!.note!.text, /Track 1.*punchy horn breaks.*Track 9.*fingerpicked ballads/);
+});
+
+test("a record can sweep the first three while the wider favorites are mixed", async () => {
+  const { fanType } = await import("@/lib/ranking/fan-type");
+  const rows = rank();
+  rows.forEach((p, i) => { p.song.album = i < 3 || (i >= 7 && i <= 10) ? "Day" : "Disc " + i; });
+  const result = fanType(artist, rows, []);
+  assert.equal(result?.type, "Album loyalist");
+  assert.match(result!.description, /top 3 all come from Day/);
+  assert.equal(fanType(artist, rows, [], good)?.type, "Brass bandleader");
+  rows[3].displayRank = 3;
+  assert.notEqual(fanType(artist, rows, [])?.type, "Album loyalist");
 });
 
 test("catalog sampling preserves distinct non-Latin song names for classification", async t => {

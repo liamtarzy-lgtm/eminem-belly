@@ -91,7 +91,21 @@ function eraInsight(rows: SongPick[], top: SongPick[]): Insight | null {
 function recordInsight(rows: SongPick[], top: SongPick[]): Insight | null {
   const [record] = patterns(rows, top, p => p.album ? [p.album] : []);
   if (!record || record.favorites.length < Math.max(2, top.length * 0.3) ||
-      record.favorites.length / top.length < record.lowerShare + 0.15) return null;
+      record.favorites.length / top.length < record.lowerShare + 0.15) {
+    // The wider top third can hide a sweep at the very top. Include the
+    // whole tie at third place, and check that there were real alternatives.
+    const first = top.filter(p => p.displayRank <= 3);
+    const album = first[0]?.album;
+    if (!album || first.length < 3 || first.some(p => p.album !== album)) return null;
+    const known = rows.filter(p => p.album);
+    const fromAlbum = known.filter(p => p.album === album).length;
+    if (fromAlbum * 2 > known.length) return null;
+    return {
+      lens: "album", type: "Album loyalist",
+      description: `Your top ${first.length} all come from ${album}. You put every one of them ahead of ${known.length - fromAlbum} songs from other records.`,
+      examples: first.slice(0, 3).map(p => example(p)),
+    };
+  }
   const first = record.favorites[0];
   const year = first.year && record.favorites.every(p => p.year === first.year) ? first.year : null;
   const origin = year ? `${record.label} (${year})` : record.label;

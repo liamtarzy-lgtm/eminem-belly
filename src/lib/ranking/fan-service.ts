@@ -65,8 +65,10 @@ export async function requestCatalog(client: Client, artist: Artist, sample: Cat
     }
   } catch (error) {
     // Never log the provider body, request headers or a user's songs.
-    console.warn("Fan catalog analysis unavailable");
-    await failFanCache(client, id, version, token);
+    const code = error instanceof FanAnalysisError ? error.code : "response";
+    console.warn("Fan catalog analysis unavailable", code);
+    const unavailable = code === "identity" || /^gateway (401|402|403|429)\b/.test(code);
+    await failFanCache(client, id, version, token, unavailable);
     if (error instanceof FanAnalysisError) throw error;
     throw new FanAnalysisError(error instanceof SyntaxError ? "response" : "connection");
   }

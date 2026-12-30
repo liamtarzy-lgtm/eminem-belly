@@ -77,12 +77,13 @@ test("expired leases are reclaimable and stale calls cannot save or cancel a rep
   assert.equal(await saveFanCache(a, 42, 1, first, payload), false);
   const second = await claimFanCache(b, 42, 1, 3);
   assert.ok(second && second !== first);
-  await failFanCache(a, 42, 1, first);
+  await failFanCache(a, 42, 1, first, true);
+  assert.ok(await claimFanCache(b, 43, 1, 3));
   assert.equal(await saveFanCache(a, 42, 1, first, payload), false);
   assert.equal(await saveFanCache(b, 42, 1, second, payload), true);
   assert.equal(await saveFanCache(b, 42, 1, second, "{}"), false);
   assert.equal(await readFanCache(a, 42, 1), payload);
-  assert.equal(await attempts(a), 2);
+  assert.equal(await attempts(a), 3);
 });
 
 test("a failed call enforces a full day of cooldown without charging blocked requests", async t => {

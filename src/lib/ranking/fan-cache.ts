@@ -38,6 +38,8 @@ export async function readFanCache(client: Client, artistId: number, version: nu
 export async function claimFanCache(
   client: Client, artistId: number, version: number, dailyLimit: number,
 ): Promise<string | null> {
+  // Deezer artist IDs are positive. Row zero holds the shared gateway pause.
+  if (!Number.isSafeInteger(artistId) || artistId <= 0) return null;
   if (!Number.isSafeInteger(dailyLimit) || dailyLimit <= 0) return null;
   const token = randomUUID();
   // Pin both statements to the same UTC day, even across midnight.
@@ -47,10 +49,12 @@ export async function claimFanCache(
       sql: `INSERT INTO fan_artist_cache (artist_id, version, lease_token, retry_at)
             SELECT ?, ?, ?, unixepoch() + 120
             WHERE COALESCE((SELECT attempts FROM fan_daily_usage WHERE day = ?), 0) < ?
+              AND NOT EXISTS (SELECT 1 FROM fan_artist_cache
+                              WHERE artist_id = 0 AND version = ? AND retry_at > unixepoch())
             ON CONFLICT (artist_id, version) DO UPDATE
             SET lease_token = excluded.lease_token, retry_at = excluded.retry_at
             WHERE payload IS NULL AND retry_at <= unixepoch()`,
-      args: [artistId, version, token, day, dailyLimit],
+      args: [artistId, version, token, day, dailyLimit, version],
     },
     {
       sql: `INSERT INTO fan_daily_usage (day, attempts)
@@ -76,10 +80,22 @@ export async function saveFanCache(
 
 export async function failFanCache(
   client: Client, artistId: number, version: number, token: string,
+  gatewayUnavailable = false,
 ): Promise<void> {
-  await client.execute({
-    sql: `UPDATE fan_artist_cache SET lease_token = NULL, retry_at = unixepoch() + 86400
-          WHERE artist_id = ? AND version = ? AND lease_token = ? AND retry_at > unixepoch()`,
-    args: [artistId, version, token],
-  });
+  const args = [artistId, version, token];
+  const active = "artist_id = ? AND version = ? AND lease_token = ? AND retry_at > unixepoch()";
+  // A rejected account affects every artist. Pause new attempts together
+  // and allow recovery on demand after an hour. Never block cache reads.
+  const pause = {
+    sql: `INSERT INTO fan_artist_cache (artist_id, version, retry_at)
+          SELECT 0, version, unixepoch() + 3600 FROM fan_artist_cache WHERE ${active}
+          ON CONFLICT (artist_id, version) DO UPDATE SET retry_at = excluded.retry_at`,
+    args,
+  };
+  const release = {
+    sql: `UPDATE fan_artist_cache SET lease_token = NULL, retry_at = unixepoch() + ?
+          WHERE ${active}`,
+    args: [gatewayUnavailable ? 3600 : 86400, ...args],
+  };
+  await client.batch(gatewayUnavailable ? [pause, release] : [release], "write");
 }

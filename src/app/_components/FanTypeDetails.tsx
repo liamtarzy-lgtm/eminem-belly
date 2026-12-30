@@ -99,7 +99,7 @@ export function FanTypeDetails({ artist, total, result: initial, requestId }: {
                 <summary className="cursor-pointer text-neutral-300">How this works</summary>
                 <p className="mt-1">SongRanker compares the songs near the top of your list with the rest.
                   AI can tag public songs by sound and style. Your rankings stay in SongRanker.</p>
-                {issue && <p className="mt-1">Extra song tags are unavailable for now ({issue}).</p>}
+                {issue && <p className="mt-1">Extra song tags are unavailable for now.</p>}
               </details>
             )}
           </div>
