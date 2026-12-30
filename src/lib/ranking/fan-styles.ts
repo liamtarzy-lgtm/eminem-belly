@@ -193,6 +193,10 @@ const styles: Record<number, Style[]> = {
   ],
 };
 
+export function hasEditorialStyles(artistId: number) {
+  return !!styles[artistId]?.length;
+}
+
 export function fanStyles(artistId: number) {
   const tags = new Map<string, Style>();
   for (const style of styles[artistId] ?? []) {

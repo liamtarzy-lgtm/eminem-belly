@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useId, useRef, type CSSProperties } from "react";
+import { useId, useRef, useState, type CSSProperties } from "react";
+import { deepenFanType } from "@/lib/ranking/fan-action";
 import type { FanType } from "@/lib/ranking/fan-type";
 import { SocialIcon } from "./SocialIcon";
 import styles from "./FanTypeDetails.module.css";
@@ -23,8 +24,19 @@ function Record({ art }: { art: string | null }) {
   );
 }
 
-export function FanTypeDetails({ artist, total, result }: { artist: string; total: number; result: FanType }) {
+export function FanTypeDetails({ artist, total, result: initial, requestId }: {
+  artist: string; total: number; result: FanType; requestId?: number;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [updated, setUpdated] = useState<FanType | null>();
+  const [pending, setPending] = useState(false);
+  const result = updated ?? initial;
+  function openDetails() {
+    dialog.current?.showModal();
+    if (!requestId || pending || updated) return;
+    setPending(true);
+    deepenFanType(requestId).then(setUpdated, () => setUpdated(null)).finally(() => setPending(false));
+  }
   const heading = useId();
   const [ink, shade] = palettes[result.accent];
   const colors = { "--ink": ink, "--shade": shade } as CSSProperties;
@@ -32,7 +44,7 @@ export function FanTypeDetails({ artist, total, result }: { artist: string; tota
   const name = artist.replace(/^The /i, "");
   return (
     <div className="mt-3 w-full" style={colors}>
-      <button type="button" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()} className={styles.trigger}>
+      <button type="button" aria-haspopup="dialog" onClick={openDetails} className={styles.trigger}>
         <span className={styles.icon}><Record art={art} /></span>
         <span className="min-w-0 flex-1 text-left">
           <span className={styles.eyebrow}>Your fan type</span>
@@ -46,7 +58,7 @@ export function FanTypeDetails({ artist, total, result }: { artist: string; tota
           <div className={styles.hero}>
             <Record art={art} />
             <p className={styles.eyebrow}>Your {name} fan type</p>
-            <h2 id={heading}>{result.type}</h2>
+            <h2 id={heading} aria-live="polite">{result.type}</h2>
             <button type="button" aria-label="Close fan type" className={styles.close} onClick={() => dialog.current?.close()}>
               <SocialIcon name="close" size={16} />
             </button>
@@ -73,7 +85,10 @@ export function FanTypeDetails({ artist, total, result }: { artist: string; tota
                 <p className="mt-1.5 text-sm leading-relaxed text-neutral-200">{result.note.text}</p>
               </div>
             )}
-            <p className="mt-4 text-xs text-neutral-400">Based on {total} ranked songs, weighted toward your favorites.</p>
+            <p className="mt-4 text-xs leading-relaxed text-neutral-400" role="status">
+              {pending ? "Looking for musical patterns across this artist’s songs…" :
+                <>Based on {total} ranked songs, weighted toward your favorites.{result.assisted && " AI helped tag the songs."}</>}
+            </p>
           </div>
         </div>
       </dialog>

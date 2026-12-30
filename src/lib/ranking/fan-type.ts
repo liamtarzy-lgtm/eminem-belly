@@ -1,5 +1,6 @@
 import "server-only";
 import { songKey, type CatalogTrack } from "@/lib/deezer";
+import { catalogInsight, type FanCatalog } from "./fan-catalog";
 import {
   analyzeSongs, example, patterns, soundInsight,
   type Artist, type Insight, type Pick as SongPick, type Picked,
@@ -7,6 +8,7 @@ import {
 
 type Track = Pick<CatalogTrack, "deezerId" | "title" | "primaryArtist" | "popularity">;
 export type FanType = Insight & {
+  assisted?: true;
   popularity?: string;
   note?: { heading: string; text: string };
   // The small label on the sleeve reflects the evidence in this result.
@@ -155,13 +157,14 @@ function spread(rows: SongPick[], top: SongPick[]): Insight {
   };
 }
 
-export function fanType(artist: Artist, ranked: Picked[], sample: Track[]): FanType | null {
+export function fanType(artist: Artist, ranked: Picked[], sample: Track[], catalog?: FanCatalog | null): FanType | null {
   if (ranked.length < fanTarget(sample.length)) return null;
   const rows = analyzeSongs(artist, ranked);
   const cutoff = Math.min(10, Math.max(2, Math.ceil(rows.length / 3)));
   const top = rows.filter(p => p.displayRank <= cutoff);
   const split = top.length < rows.length;
-  const sound = split && soundInsight(rows, top);
+  const learned = split && catalog && catalogInsight(catalog, rows, top);
+  const sound = learned && "type" in learned ? learned : split && soundInsight(rows, top);
   const record = split && recordInsight(rows, top);
   const era = split && eraInsight(rows, top);
   const popularity = split ? popularityContext(rows, top, sample) : null;
@@ -174,9 +177,11 @@ export function fanType(artist: Artist, ranked: Picked[], sample: Track[]): FanT
   const heading = { album: "Your standout record", popularity: "Your picks vs. Deezer", era: "Your era", sound: "Guest spots", range: "Song length" };
   return {
     ...lead,
+    ...(learned && { assisted: true as const }),
     accent: artist.deezerArtistId === 1 ? "gold" : artist.deezerArtistId === 13864157 ? "violet"
       : ({ sound: "coral", album: "gold", era: "gold", popularity: "violet", range: "blue" } as const)[lead.lens],
-    ...(second && { note: { heading: heading[second.lens], text: second.description } }),
+    ...(learned && "heading" in learned ? { note: learned } :
+      second && { note: { heading: heading[second.lens], text: second.description } }),
     ...(popularity && lead !== popularity && { popularity: popularity.description }),
   };
 }

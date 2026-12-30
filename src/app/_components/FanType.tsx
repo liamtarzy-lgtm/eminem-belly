@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { getArtistPreview, type CatalogTrack } from "@/lib/deezer";
+import { db } from "@/db";
+import { cachedCatalog, sampleFor } from "@/lib/ranking/fan-service";
+import { hasEditorialStyles } from "@/lib/ranking/fan-styles";
+import { fanConfig } from "@/lib/ranking/fan-model";
 import type { ListInfo } from "@/lib/lists";
 import { fanTarget, fanType } from "@/lib/ranking/fan-type";
 import { withDisplayRanks, type RankedSong } from "@/lib/ranking/queries";
@@ -49,18 +52,14 @@ async function FanResult({ list, ranking, count }: Props) {
       </Link>
     );
   }
-  const result = fanType(list.artist, withDisplayRanks(ranking), sample);
-  return result && <FanTypeDetails artist={list.label} total={ranked} result={result} />;
-}
-
-async function sampleFor(artistId: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      getArtistPreview(artistId, 100).catch(() => []),
-      new Promise<CatalogTrack[]>((resolve) => { timer = setTimeout(() => resolve([]), 1500); }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  const id = list.artist.deezerArtistId;
+  const eligible = ranked >= 4 && !hasEditorialStyles(id);
+  const catalog = eligible ? await cachedCatalog(db.$client, id) : null;
+  const rows = withDisplayRanks(ranking);
+  const result = fanType(list.artist, rows, sample, catalog);
+  const requestId = eligible && !catalog && fanConfig() ? id : undefined;
+  // Reset a pending detail view after a reorder, tie or artist change.
+  const revision = rows.map(row => row.song.id + "." + row.displayRank).join(",");
+  return result && <FanTypeDetails key={id + "/" + revision} artist={list.label}
+    total={ranked} result={result} requestId={requestId} />;
 }

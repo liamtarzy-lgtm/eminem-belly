@@ -126,7 +126,7 @@ export function songKey(title: string): string {
     .replace(/\s*[([][^)\]]*[)\]]/g, " ")
     .replace(/\s+-\s+.*$/, "")
     .replace(/[‘’'`´]/g, "")
-    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N} ]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -186,7 +186,7 @@ function versionKey(title: string, artist: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s*[([](?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]/g, " ")
     .replace(/\b(explicit|clean|album version)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
   return `${t}|${songKey(artist)}`;
 }

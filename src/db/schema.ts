@@ -441,6 +441,20 @@ export const insertionSessions = sqliteTable(
   ],
 );
 
+// Public song traits are shared across listeners. No user or ranking keys.
+export const fanArtistCache = sqliteTable("fan_artist_cache", {
+  artistId: integer("artist_id").notNull(),
+  version: integer("version").notNull(),
+  payload: text("payload"),
+  leaseToken: text("lease_token"),
+  retryAt: integer("retry_at").notNull().default(0),
+}, t => [primaryKey({ columns: [t.artistId, t.version] })]);
+
+export const fanDailyUsage = sqliteTable("fan_daily_usage", {
+  day: text("day").primaryKey(),
+  attempts: integer("attempts").notNull().default(0),
+});
+
 export type User = typeof users.$inferSelect;
 export type Account = typeof accounts.$inferSelect;
 export type Song = typeof songs.$inferSelect;
