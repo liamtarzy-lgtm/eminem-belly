@@ -109,10 +109,17 @@ test("reject untrusted model claims, malformed references and duplicate evidence
   assert.equal(parseFanCatalog({ ...good, groups: [groups[0], groups[0]] }), null);
   const { db, requests } = gateway(t, { groups: [{ ...groups[0], songs: [1000] }] });
   const { requestCatalog, cachedCatalog } = await import("@/lib/ranking/fan-service");
-  assert.equal(await requestCatalog(db, artist, tracks), null);
+  await assert.rejects(requestCatalog(db, artist, tracks), { code: "format" });
   assert.equal(await requestCatalog(db, artist, tracks), null);
   assert.equal(await cachedCatalog(db, artist.deezerArtistId), null);
   assert.equal(requests.length, 1);
+});
+
+test("one unsupported description cannot spoil the usable tags in an artist batch", async t => {
+  const { db } = gateway(t, { groups: [groups[0], { ...groups[0], songs: [10] }, groups[1]] });
+  const { requestCatalog } = await import("@/lib/ranking/fan-service");
+  const catalog = await requestCatalog(db, artist, tracks);
+  assert.deepEqual(catalog?.groups, groups);
 });
 
 test("a bounded artist request never serializes user, ranking or private song fields", () => {

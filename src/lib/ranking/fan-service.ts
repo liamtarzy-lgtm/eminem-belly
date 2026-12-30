@@ -5,7 +5,7 @@ import type { Artist } from "./fan-taste";
 import { hasEditorialStyles } from "./fan-styles";
 import { fanCatalogVersion as version, parseFanCatalog, type FanCatalog } from "./fan-catalog";
 import { claimFanCache, ensureFanCache, failFanCache, readFanCache, saveFanCache } from "./fan-cache";
-import { classifyCatalog, fanConfig, publicCatalog } from "./fan-model";
+import { classifyCatalog, FanAnalysisError, fanConfig, publicCatalog } from "./fan-model";
 
 export async function sampleFor(artistId: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -22,7 +22,7 @@ export async function sampleFor(artistId: number) {
 export async function cachedCatalog(client: Client, artistId: number): Promise<FanCatalog | null> {
   if (hasEditorialStyles(artistId)) return null;
   try {
-    const raw = await readFanCache(client, artistId, version);
+    const raw = await readFanCache(client, artistId, version, 1);
     return raw ? parseFanCatalog(JSON.parse(raw)) : null;
   } catch {
     // Existing deployments can serve their normal card before migration.
@@ -63,9 +63,12 @@ export async function requestCatalog(client: Client, artist: Artist, sample: Cat
         return catalog;
       }
     }
-  } catch {
+  } catch (error) {
     // Never log the provider body, request headers or a user's songs.
     console.warn("Fan catalog analysis unavailable");
+    await failFanCache(client, id, version, token);
+    if (error instanceof FanAnalysisError) throw error;
+    throw new FanAnalysisError(error instanceof SyntaxError ? "response" : "connection");
   }
   await failFanCache(client, id, version, token);
   return null;

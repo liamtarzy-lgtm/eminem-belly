@@ -1,7 +1,7 @@
 import "server-only";
 import { getVercelOidcToken } from "@vercel/oidc";
 import type { CatalogTrack } from "@/lib/deezer";
-import { maxTracks, parseFanCatalog } from "./fan-catalog";
+import { maxTracks, validateGroups } from "./fan-catalog";
 import type { Artist } from "./fan-taste";
 
 const models = new Set(["meta/muse-ember", "meta/muse-ember-1.1", "meta/muse-spark-open", "meta/muse-spark-1.3"]);
@@ -60,8 +60,14 @@ export function publicCatalog(artist: Artist, tracks: CatalogTrack[]) {
   return { index, content: JSON.stringify({ artist: artist.name.slice(0, 150), rows }) };
 }
 
+// Only return a safe status to the UI, never credentials or provider text.
+export class FanAnalysisError extends Error {
+  constructor(readonly code: string) { super("Fan analysis unavailable"); }
+}
+
 export async function classifyCatalog(model: string, input: ReturnType<typeof publicCatalog>) {
-  const token = process.env.AI_GATEWAY_API_KEY || await getVercelOidcToken();
+  const token = process.env.AI_GATEWAY_API_KEY || await getVercelOidcToken().catch(() => null);
+  if (!token) throw new FanAnalysisError("identity");
   const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
     method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(24000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -72,14 +78,24 @@ export async function classifyCatalog(model: string, input: ReturnType<typeof pu
   });
   if (!response.ok) {
     console.warn("Fan catalog gateway status", response.status);
-    return null;
+    const message = (await response.json().catch(() => null))?.error?.message;
+    const reason = typeof message !== "string" ? "" :
+      /credit|balance|billing/i.test(message) ? " credits" :
+      /reasoning/i.test(message) ? " reasoning" :
+      /schema|response_format/i.test(message) ? " format" :
+      /model/i.test(message) ? " model" : "";
+    throw new FanAnalysisError("gateway " + response.status + reason);
   }
   const data = await response.json();
   const choice = data?.choices?.[0];
   const raw = choice?.message?.content;
-  if (choice?.finish_reason !== "stop" || typeof raw !== "string" || raw.length > 30000) return null;
-  const result = parseFanCatalog({ model, tracks: input.index, groups: JSON.parse(raw)?.groups });
-  if (result) console.info("Fan catalog classification", {
+  if (choice?.finish_reason === "length") throw new FanAnalysisError("length");
+  if (choice?.finish_reason !== "stop" || typeof raw !== "string" || raw.length > 30000) {
+    throw new FanAnalysisError("incomplete");
+  }
+  const result = validateGroups(model, input.index, JSON.parse(raw)?.groups);
+  if (!result) throw new FanAnalysisError("format");
+  console.info("Fan catalog classification", {
     model, tracks: input.index.length, groups: result.groups.length,
     inputTokens: data.usage?.prompt_tokens, outputTokens: data.usage?.completion_tokens,
   });

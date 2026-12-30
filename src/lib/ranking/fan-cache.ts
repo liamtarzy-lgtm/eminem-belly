@@ -22,10 +22,11 @@ export async function ensureFanCache(client: Client): Promise<void> {
   ], "write");
 }
 
-export async function readFanCache(client: Client, artistId: number, version: number): Promise<string | null> {
+export async function readFanCache(client: Client, artistId: number, version: number, compatible = version): Promise<string | null> {
   const { rows } = await client.execute({
-    sql: "SELECT payload FROM fan_artist_cache WHERE artist_id = ? AND version = ?",
-    args: [artistId, version],
+    sql: `SELECT payload FROM fan_artist_cache WHERE artist_id = ? AND version IN (?, ?)
+          AND payload IS NOT NULL ORDER BY version DESC LIMIT 1`,
+    args: [artistId, version, compatible],
   });
   const payload = rows[0]?.payload;
   return typeof payload === "string" ? payload : null;

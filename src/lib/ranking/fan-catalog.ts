@@ -2,7 +2,9 @@ import "server-only";
 import { z } from "zod";
 import { example, type Insight, type Pick as SongPick } from "./fan-taste";
 
-export const fanCatalogVersion = 1;
+// Version 2 validates groups individually. Previously completed catalogs
+// use the same storage format and remain usable without another call.
+export const fanCatalogVersion = 2;
 export const maxTracks = 100;
 
 // Only a small amount of display copy is model-authored. Stats, actual
@@ -49,6 +51,19 @@ export function parseFanCatalog(input: unknown): FanCatalog | null {
     if (g.songs.length < 2) return null;
   }
   return parsed.data;
+}
+
+// One malformed or undersized group shouldn't waste the entire request.
+// Validate each group against the immutable batch before storing any of it.
+export function validateGroups(model: string, tracks: FanCatalog["tracks"], groups: unknown) {
+  if (!Array.isArray(groups) || groups.length > 12) return null;
+  let result = parseFanCatalog({ model, tracks, groups: [] });
+  if (!result) return null;
+  for (const candidate of groups) {
+    const next: FanCatalog | null = parseFanCatalog({ model, tracks, groups: [...result.groups, candidate] });
+    if (next) result = next;
+  }
+  return !groups.length || result.groups.length ? result : null;
 }
 
 // A fresh release can have a different ID. Match only an unambiguous title

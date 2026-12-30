@@ -30,12 +30,17 @@ export function FanTypeDetails({ artist, total, result: initial, requestId }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const [updated, setUpdated] = useState<FanType | null>();
   const [pending, setPending] = useState(false);
+  const [issue, setIssue] = useState("");
   const result = updated ?? initial;
   function openDetails() {
     dialog.current?.showModal();
     if (!requestId || pending || updated) return;
     setPending(true);
-    deepenFanType(requestId).then(setUpdated, () => setUpdated(null)).finally(() => setPending(false));
+    setIssue("");
+    deepenFanType(requestId).then(response => {
+      if (response && "unavailable" in response) setIssue(response.unavailable);
+      else setUpdated(response);
+    }, () => setIssue("connection")).finally(() => setPending(false));
   }
   const heading = useId();
   const [ink, shade] = palettes[result.accent];
@@ -89,6 +94,14 @@ export function FanTypeDetails({ artist, total, result: initial, requestId }: {
               {pending ? "Looking for musical patterns across this artist’s songs…" :
                 <>Based on {total} ranked songs, weighted toward your favorites.{result.assisted && " AI helped tag the songs."}</>}
             </p>
+            {(issue || result.assisted) && (
+              <details className="mt-2 text-xs leading-relaxed text-neutral-400">
+                <summary className="cursor-pointer text-neutral-300">How this works</summary>
+                <p className="mt-1">SongRanker compares the songs near the top of your list with the rest.
+                  AI can tag public songs by sound and style. Your rankings stay in SongRanker.</p>
+                {issue && <p className="mt-1">Extra song tags are unavailable for now ({issue}).</p>}
+              </details>
+            )}
           </div>
         </div>
       </dialog>
