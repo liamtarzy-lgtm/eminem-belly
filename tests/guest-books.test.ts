@@ -83,6 +83,14 @@ test("signing in with a guest library", async (t) => {
     assert.deepEqual(remaining.map(({ id }) => id).sort(), ["a", "b", "c", "cg", "d", "e", "f"]);
   });
 
+  await t.test("signed-out imports fill a short account title without appending the subtitle", async () => {
+    const book = { id: "manual", title: "Einstein", author: "Walter Isaacson", year: 2007, poster: null, genres: [] };
+    assert(await placeScreenTitle(account, kind, book, 0, []));
+    await saveGoodreads(guest, [{ title: "Einstein: His Life and Universe", author: book.author, year: null, isbn: null, rating: 5 }]);
+    await claimGuest(guest, account);
+    assert.deepEqual((await getOwnScreenRanking(account, kind)).map(b => [b.id, b.goodreadsRating]), [["manual", 5]]);
+  });
+
   await t.test("queued series and seasons take precedence and other waiting titles survive", async () => {
     const shows = ["tt5673782", "tt5673782:s1", "tt5673782:s2", "tt2802850", "tt2802850:s1"];
     await db.insert(screenTitles).values([

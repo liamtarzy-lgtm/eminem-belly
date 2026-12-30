@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { bookKey } from "@/lib/books/identity";
+import { bookMatchKey } from "@/lib/books/identity";
 import { clearSingleTies } from "@/lib/screen/data";
 
 const { rankings, comparisons, insertionSessions, userArtists, savedSongs, users } = schema;
@@ -27,6 +27,7 @@ async function guestTitles(guestId: string, userId: string) {
     WHERE item.kind = 'books' OR (item.kind = 'shows' AND item.user_id = ${guestId})
     ORDER BY item.user_id = ${guestId}, item.queued
   `);
+  const match = bookMatchKey(rows.filter(row => row.kind === "books"));
   const works = new Map<string, string>();
   const duplicates: string[] = [];
   const ratings = new Map<string, number>();
@@ -36,7 +37,7 @@ async function guestTitles(guestId: string, userId: string) {
       prune.push([row.kind, row.id]);
       continue;
     }
-    const key = bookKey(row);
+    const key = match(row);
     const previous = works.get(key);
     if (!previous) works.set(key, row.id);
     else if (row.owner === guestId) {

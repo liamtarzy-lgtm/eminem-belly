@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { appendTitlePage, type TitlePage } from "@/lib/screen/paging";
 import { inGenre, withScreenRanks } from "@/lib/screen/placement";
 import { anthologyFor, baseScreenId } from "@/lib/screen/seasons";
-import { bookKey } from "@/lib/books/identity";
+import { bookMatchKey } from "@/lib/books/identity";
 import { screenLabel, screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
 import { Poster } from "./Poster";
 import { TrailerButton } from "./ScreenPreview";
@@ -125,8 +125,9 @@ function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disab
   const ranks = new Map(
     withScreenRanks(ranking.filter((item) => inGenre(item, genre))).map((item) => [item.id, item]),
   );
-  const books = kind === "books" ? new Map(Array.from(ranks.values(), (item) => [bookKey(item), item])) : null;
-  const waiting = new Map(queue.map((item) => [books ? bookKey(item) : item.id, item]));
+  const matchWork = kind === "books" ? bookMatchKey([...ranking, ...queue, ...items]) : (item: ScreenTitle) => item.id;
+  const books = kind === "books" ? new Map(Array.from(ranks.values(), (item) => [matchWork(item), item])) : null;
+  const waiting = new Map(queue.map((item) => [matchWork(item), item]));
   const visible = items.slice(0, limit);
 
   return (
@@ -170,8 +171,8 @@ function TitleResults({ kind, genre, query, picks, ranking, queue, onPick, disab
       ) : (
         <ul className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-5 sm:gap-x-5 sm:gap-y-6">
           {visible.map((item) => {
-            const current = ranks.get(item.id) ?? books?.get(bookKey(item));
-            const queued = waiting.get(books ? bookKey(item) : item.id);
+            const current = ranks.get(item.id) ?? books?.get(matchWork(item));
+            const queued = waiting.get(matchWork(item));
             const ranked = !!current || placed.has(item.id);
             const anthology = kind === "shows" && anthologyFor(item.id);
             const name = screenTitleLabel(item);

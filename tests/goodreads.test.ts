@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { generateSQLiteDrizzleJson, generateSQLiteMigration } from "drizzle-kit/api";
 import { parseGoodreads, type RatedBook } from "@/lib/books/goodreads";
+import { duplicateBooks } from "@/lib/books/duplicates";
 import { starterBook } from "@/lib/books/catalog";
 import { withScreenRanks } from "@/lib/screen/placement";
 import { rankingNavigation } from "@/lib/screen/navigation";
@@ -102,6 +103,83 @@ test("library import and guided reranking", async (t) => {
     assert.deepEqual(await saveGoodreads("one", [rated("Another", 1), ...sample]), { added: 0, matched: 4 });
     assert.deepEqual((await list()).map(b => b.id), reordered.map(b => b.id));
     assert.equal((await list())[0].goodreadsRating, 1);
+  });
+
+  const manual = { id: "manual", title: "Einstein", author: "Walter Isaacson", year: 2007, genres: [], poster: null };
+  const biography = rated("Einstein: His Life and Universe", 5, "Walter Isaacson");
+
+  await t.test("matches subtitles to the manual pick in either direction without changing #1", async () => {
+    assert(await placeScreenTitle("one", "books", manual, 0, []));
+    assert.deepEqual(await saveGoodreads("one", [biography, rated("Another", 5)]), { added: 1, matched: 1 });
+    assert.deepEqual((await list()).map(b => [b.id, b.goodreadsRating, b.tieGroup])[0], ["manual", 5, null]);
+    assert.deepEqual(await saveGoodreads("one", [{ ...biography, author: "Isaacson, Walter", rating: 3 }]), { added: 0, matched: 1 });
+    assert.deepEqual((await list()).map(b => [b.title, b.goodreadsRating]), [["Einstein", 3], ["Another", 5]]);
+    await saveGoodreads("two", [biography]);
+    assert.deepEqual(await saveGoodreads("two", [rated("Einstein", 4, manual.author)]), { added: 0, matched: 1 });
+    assert.equal((await getOwnScreenRanking("two", "books"))[0].goodreadsRating, 4);
+    assert.ok((await getScreenRanking("one", "books")).every(b => !("goodreadsRating" in b)));
+  });
+
+  await t.test("keeps different authors, volumes and ambiguous subtitles distinct", async () => {
+    assert(await placeScreenTitle("one", "books", manual, 0, []));
+    const other = [biography, rated("Einstein: Another Work", 3, manual.author), rated("Einstein", 1, "Another Author")];
+    assert.deepEqual(await saveGoodreads("one", other), { added: 3, matched: 0 });
+    assert.equal((await list())[0].goodreadsRating, null);
+    assert.equal(duplicateBooks(await list()).length, 0);
+    const csv = await parseGoodreads("Title,Author,My Rating\nA Tale,Writer,5\nA Tale: Volume 2,Writer,4");
+    assert.equal(csv.books.length, 2);
+  });
+
+  await t.test("merges an old import into #1, preserves the other ties and can restore the original list", async () => {
+    process.env.AUTH_SECRET = "test-only-merge";
+    const { mergeBooks, undoBookMerge } = await import("@/lib/books/merge");
+    await saveGoodreads("one", [rated("A", 5), biography, rated("B", 5), rated("C", 3), rated("D", 3)]);
+    await saveGoodreads("two", [biography]);
+    const before = await list();
+    assert(await placeScreenTitle("one", "books", manual, 0, before.map(b => b.id), before.map(b => b.tieGroup ?? null)));
+    const original = await list();
+    const [pair] = duplicateBooks(original);
+    assert.equal(pair.keep.id, manual.id);
+    assert.equal(pair.imported.title, biography.title);
+    const merge = () => mergeBooks("one", manual.id, pair.imported.id, 5);
+    assert.equal(await mergeBooks("one", manual.id, pair.imported.id, 3), null);
+    assert.equal(await mergeBooks("one", manual.id, before[0].id, 5), null);
+    const undo = await merge();
+    assert(undo);
+    assert.equal(await merge(), null);
+    assert.deepEqual(withScreenRanks(await list()).map(b => [b.title, b.rank, b.goodreadsRating]), [
+      ["Einstein", 1, 5], ["A", 2, 5], ["B", 2, 5], ["C", 4, 3], ["D", 4, 3],
+    ]);
+    assert.equal(await undoBookMerge("two", undo), false);
+    assert.equal(await undoBookMerge("one", { ...undo, index: 0 }), false);
+    assert.equal(await undoBookMerge("one", undo), true);
+    assert.deepEqual(await list(), original);
+    assert.equal(await undoBookMerge("one", undo), false);
+    const again = await merge();
+    assert(again);
+    assert.deepEqual(await saveGoodreads("one", [{ ...biography, rating: 4 }]), { added: 0, matched: 1 });
+    assert.equal(await undoBookMerge("one", again), false);
+    assert.equal((await list())[0].goodreadsRating, 4);
+    assert.equal((await getOwnScreenRanking("two", "books"))[0].goodreadsRating, 5);
+  });
+
+  await t.test("a merge clears a single remaining tie and refuses a pending rerank", async () => {
+    const { mergeBooks, undoBookMerge } = await import("@/lib/books/merge");
+    await saveGoodreads("one", [biography, rated("B", 5)]);
+    const before = await list();
+    assert(await placeScreenTitle("one", "books", manual, 0, before.map(b => b.id), before.map(b => b.tieGroup ?? null)));
+    const original = await list();
+    const merge = () => mergeBooks("one", manual.id, before[0].id, 5);
+    const undo = await merge();
+    assert(undo);
+    assert.equal((await list())[1].tieGroup, null);
+    assert(await undoBookMerge("one", undo));
+    assert.deepEqual(await list(), original);
+    const queuedBook = starterBook(sample[1])!;
+    await db.insert(screenTitles).values({ ...queuedBook, kind: "books" });
+    await db.insert(schema.screenQueue).values({ userId: "one", kind: "books", titleId: queuedBook.id });
+    assert.equal(await merge(), null);
+    assert.deepEqual(await list(), original);
   });
 
   await t.test("stale confirmations cannot erase new ties or an active queue, and ratings follow each placement", async () => {

@@ -23,3 +23,29 @@ export function bookKey({ title, author }: { title: string; author?: string | nu
   const name = bookWords(author ?? "").replaceAll(" ", "");
   return `${bookWords(work) || title.trim()}|${name}`;
 }
+
+type Work = { title: string; author?: string | null };
+
+// Match across catalogs without changing stored IDs. A short title may stand
+// for one longer title by this author, never two different subtitles.
+export function bookMatchKey(works: readonly Work[]) {
+  const aliases = new Map<string, string | null>();
+  const key = ({ title, author }: Work) => bookKey({
+    title,
+    author: author?.replace(/^([^,]+),\s+([^,]+)$/, "$2 $1"),
+  });
+  for (const work of works) {
+    const parts = work.title.match(/^([^:]+?)(?::\s+|\s+[–—-]\s+)(.+)$/u);
+    if (!parts || !bookWords(parts[1]) || !bookWords(work.author ?? "")) continue;
+    const full = key(work);
+    const short = key({ title: parts[1], author: work.author });
+    // A volume or companion label is evidence of a different book.
+    const distinct = /(?:#\d|^(?:\d+\b|(?:book|part|vol(?:ume)?|episode)\b)|\b(?:workbook|study guide|box set|bundle|graphic novel)\b)/i.test(parts[2]);
+    if (distinct || (aliases.has(short) && aliases.get(short) !== full)) aliases.set(short, null);
+    else aliases.set(short, full);
+  }
+  return (work: Work) => {
+    const exact = key(work);
+    return aliases.get(exact) ?? exact;
+  };
+}

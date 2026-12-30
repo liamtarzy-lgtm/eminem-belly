@@ -1,10 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition } from "react";
-import { importGoodreads, previewGoodreadsProfile } from "@/lib/books/actions";
+import { useId, useMemo, useRef, useState, useTransition } from "react";
+import { changeBookMerge, importGoodreads, previewGoodreadsProfile } from "@/lib/books/actions";
 import { parseGoodreads } from "@/lib/books/goodreads";
-import { bookKey } from "@/lib/books/identity";
+import { duplicateBooks } from "@/lib/books/duplicates";
+import type { UndoMerge } from "@/lib/books/merge";
+import { bookKey, bookMatchKey } from "@/lib/books/identity";
 import type { Audience } from "@/lib/friends/visibility";
 import type { ScreenTitle } from "@/lib/screen/types";
 
@@ -54,8 +56,9 @@ export function GoodreadsImport({ accountId, visibility, ranking, onImported }: 
         if (csv && csv.size > 25 * 1024 * 1024) throw new Error("Choose a CSV smaller than 25 MB.");
         const result = csv ? await parseGoodreads(await csv.text()) : await previewGoodreadsProfile(link.trim());
         if ("error" in result) return setError(result.error);
-        const current = new Set(ranking.map(bookKey));
-        const matched = result.books.filter((book) => current.has(bookKey(book))).length;
+        const match = bookMatchKey([...ranking, ...result.books]);
+        const current = new Set(ranking.map(match));
+        const matched = result.books.filter((book) => current.has(match(book))).length;
         setPreview({ ...result, matched });
       } catch (err) {
         setError(csv && err instanceof Error ? err.message : "Couldn’t read those ratings. Try again or use a CSV.");
@@ -220,5 +223,64 @@ export function GoodreadsImport({ accountId, visibility, ranking, onImported }: 
         </div>
       </dialog>
     </>
+  );
+}
+
+// Only shown to the owner when a previous import looks like a second copy.
+export function BookDuplicates({ ranking, accountId }: {
+  ranking: ScreenTitle[];
+  accountId: string | null;
+}) {
+  const [undo, setUndo] = useState<UndoMerge | null>(null);
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  const pairs = useMemo(() => duplicateBooks(ranking), [ranking]);
+  if (!pairs.length && !undo && !error) return null;
+
+  function update(request: Parameters<typeof changeBookMerge>[1]) {
+    setError("");
+    start(async () => {
+      try {
+        const result = await changeBookMerge(accountId, request);
+        if (!result) {
+          setUndo(null);
+          setError("Your list changed. Check the latest ranking before merging.");
+        } else {
+          setUndo(result === true ? null : result);
+        }
+      } catch {
+        setError("Couldn’t update the list. Refresh and try again.");
+      }
+    });
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-amber-100/15 bg-amber-100/5 px-4 py-3 text-sm text-neutral-300">
+      {undo && (
+        <div role="status" className="flex items-center justify-between gap-3">
+          Merged both copies and kept your stars.
+          <button type="button" className="font-semibold text-amber-100 hover:underline" disabled={pending}
+            onClick={() => update({ action: "undo", ...undo })}>Undo</button>
+        </div>
+      )}
+      {pairs.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium text-amber-100">
+            {pairs.length === 1 ? "Review a possible duplicate" : `Review ${pairs.length} possible duplicates`}
+          </summary>
+          {pairs.map(({ keep, imported, stars }) => (
+            <div key={keep.id} className="mt-3 border-t border-amber-100/10 pt-3">
+              <p>Keep <strong>{keep.title}</strong> by {keep.author} in its current spot and move the {stars} ★
+                rating from <strong>{imported.title}</strong> to it. The second copy will leave your list.</p>
+              <button type="button" className="mt-2 min-h-10 rounded-full bg-amber-100 px-4 font-semibold text-neutral-900 disabled:opacity-60"
+                disabled={pending} onClick={() => update({ action: "merge", keep: keep.id, imported: imported.id, rating: stars })}>
+                Merge copies
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }

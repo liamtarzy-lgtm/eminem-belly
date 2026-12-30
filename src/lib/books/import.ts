@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { currentOrder, getScreenRanking } from "@/lib/screen/data";
 import { starterBook, storedBookId } from "./catalog";
 import { goodreadsCoverKey, uniqueRatings, type RatedBook } from "./goodreads";
-import { bookKey } from "./identity";
+import { bookMatchKey } from "./identity";
 
 const { screenTitles: titles, screenRankings: ranks, screenQueue: queue } = schema;
 
@@ -21,10 +21,11 @@ function importedBook(book: RatedBook) {
 
 export async function saveGoodreads(userId: string, books: RatedBook[]) {
   const ranking = await getScreenRanking(userId, "books");
-  const existing = new Map(ranking.map((item, i) => [bookKey(item), { item, position: i + 1 }]));
+  const match = bookMatchKey([...ranking, ...books]);
+  const existing = new Map(ranking.map((item, i) => [match(item), { item, position: i + 1 }]));
   const expected = JSON.stringify(ranking.map((item) => [item.id, item.tieGroup]));
-  const ratings = uniqueRatings(books);
-  const additions = ratings.filter((book) => !existing.has(bookKey(book)));
+  const ratings = uniqueRatings(books, match);
+  const additions = ratings.filter((book) => !existing.has(match(book)));
   const groups = new Map<number, string>();
   for (let i = 1; i < additions.length; i++) {
     const stars = additions[i].rating;
@@ -35,7 +36,7 @@ export async function saveGoodreads(userId: string, books: RatedBook[]) {
   // Newly added works start below the existing list, tied within each rating.
   let position = ranking.length;
   const rows = ratings.map((book) => {
-    const previous = existing.get(bookKey(book));
+    const previous = existing.get(match(book));
     const { id, title, author, year, poster } = previous?.item ?? starterBook(book) ?? importedBook(book);
     return {
       id, title, author, year, poster, rating: book.rating,

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { bookKey } from "@/lib/books/identity";
+import { bookMatchKey } from "@/lib/books/identity";
 import { withScreenRanks } from "@/lib/screen/placement";
 import { baseScreenId } from "@/lib/screen/seasons";
 import { screenNoun, screenPath, screenTitleLabel, type ScreenKind, type ScreenTitle } from "@/lib/screen/types";
@@ -40,7 +40,8 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
   const rows = withScreenRanks(ranking);
   const ranks = new Map(rows.map((row) => [row.id, row]));
   // Also recognize an edition imported with a different catalog ID.
-  const books = kind === "books" ? new Map(rows.map((row) => [bookKey(row), row])) : null;
+  const matchWork = kind === "books" ? bookMatchKey([...ranking, ...items]) : (item: ScreenTitle) => item.id;
+  const books = kind === "books" ? new Map(rows.map((row) => [matchWork(row), row])) : null;
   const seasons = new Map<string, number>();
   if (kind === "shows") {
     for (const id of ranks.keys()) {
@@ -50,7 +51,7 @@ export function SharedTitleList({ kind, items, accountId, ranking: viewerRanking
   }
 
   function viewerAction(item: ScreenTitle) {
-    const own = ranks.get(item.id) ?? books?.get(bookKey(item));
+    const own = ranks.get(item.id) ?? books?.get(matchWork(item));
     const rank = own?.rank;
 
     // A whole series and its individual seasons can't coexist. Point to

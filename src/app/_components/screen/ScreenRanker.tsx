@@ -19,7 +19,7 @@ import {
   type ScreenTitle,
 } from "@/lib/screen/types";
 import { RerankAll } from "../RerankAll";
-import { GoodreadsImport } from "./Goodreads";
+import { BookDuplicates, GoodreadsImport } from "./Goodreads";
 import { RankingTabs } from "../ListTabs";
 import { ShareLinkButton } from "../ShareLinkButton";
 import { VisibilityControl } from "../VisibilityControl";
@@ -191,6 +191,7 @@ export function ScreenRanker({
           </Link>
         </div>
       )}
+      {books && list && !remaining && <BookDuplicates ranking={ranking} accountId={accountId} />}
       {remaining > 0 && (
         <button
           type="button"

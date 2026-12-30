@@ -1,4 +1,4 @@
-import { bookKey } from "./identity";
+import { bookMatchKey } from "./identity";
 
 export type RatedBook = {
   title: string;
@@ -14,12 +14,12 @@ export const goodreadsCoverKey = /^\d{1,14}l\/\d{1,12}$/;
 export const maxImportBooks = 5000;
 const largeLibrary = "Choose a smaller export with up to 5,000 rated books at a time.";
 
-export function uniqueRatings(rows: RatedBook[]) {
+export function uniqueRatings(rows: RatedBook[], match = bookMatchKey(rows)) {
   // Keep the first rated edition in the export, even if another ISBN
   // appears later. The stable sort preserves export order within each tie.
   const works = new Map<string, RatedBook>();
   for (const row of rows) {
-    const key = bookKey(row);
+    const key = match(row);
     if (!works.has(key)) works.set(key, row);
   }
   return Array.from(works.values()).sort((a, b) => b.rating - a.rating);

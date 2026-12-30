@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getOrCreateViewerId, getViewer } from "@/lib/session";
 import { lookupBook, storedBookId } from "@/lib/books/catalog";
-import { bookKey, isBookId } from "@/lib/books/identity";
+import { bookMatchKey, isBookId } from "@/lib/books/identity";
 import { lookupTitle } from "./catalog";
 import {
   conflictsWithShow,
@@ -91,8 +91,9 @@ export async function rankTitle(
     return { error: "Couldn’t verify that title. Try again or search in All genres." };
   }
   if (kind === "books" && !expectedIds.includes(id)) {
-    const key = bookKey(title);
-    if (ranking.some((item) => bookKey(item) === key)) {
+    const match = bookMatchKey([...ranking, title]);
+    const key = match(title);
+    if (ranking.some((item) => match(item) === key)) {
       return { error: "This book is already in your list. Open your list to rerank it." };
     }
   }
