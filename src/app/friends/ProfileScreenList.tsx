@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getViewerScreenRanking } from "@/lib/friends/comparison";
 import { profileIdentity } from "@/lib/friends/requests";
+import { getVisibility } from "@/lib/friends/visibility";
 import { getScreenRanking } from "@/lib/screen/data";
 import { screenLabel, type ScreenKind } from "@/lib/screen/types";
 import type { Viewer } from "@/lib/session";
@@ -17,6 +18,7 @@ export async function ProfileScreenList({ userId, viewer, kind, tiers, back }: {
   tiers: boolean;
   back: string;
 }) {
+  if ((await getVisibility(userId, kind)).audience === "private") notFound();
   const [user, items, ranking] = await Promise.all([
     db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)).get(),
     getScreenRanking(userId, kind),

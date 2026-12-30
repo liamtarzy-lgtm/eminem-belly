@@ -5,6 +5,7 @@ import type { ListKey } from "@/lib/lists";
 import { isScreenKind, type ScreenKind } from "@/lib/screen/types";
 import { profileListPath } from "./links";
 import { profilePhotos } from "./profile-settings";
+import { visibleToFriends } from "./visibility";
 
 export type RankedFriend = {
   id: string;
@@ -43,7 +44,7 @@ export async function getFriendsWhoRanked(
   const rows = await db
     .select({ id: users.id, name, image: users.image })
     .from(users)
-    .where(and(inArray(users.id, friends), sql`${users.id} NOT GLOB 'guest_*'`, exists(placed)))
+    .where(and(inArray(users.id, friends), visibleToFriends(users.id, list), exists(placed)))
     .orderBy(sql`${name} COLLATE NOCASE NULLS LAST`, users.id);
 
   const photos = await profilePhotos(rows.map((row) => row.id));

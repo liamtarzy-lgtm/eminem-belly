@@ -3,6 +3,8 @@ import { decode, encode } from "next-auth/jwt";
 import { and, asc, desc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { profilePhotos } from "./profile-settings";
+import { visibleList, visibleToFriends } from "./visibility";
+import { publicProfilePath } from "./links";
 
 const { users, friendships, friendRequests: requests } = schema;
 
@@ -13,7 +15,7 @@ type RequestState = {
 
 type Profile = { name: string; image: string | null };
 export type PendingRequest = Profile & { id: string };
-export type PersonResult = Profile & RequestState & { token: string; friendId: string | null };
+export type PersonResult = Profile & RequestState & { token: string; friendId: string | null; publicHref?: string };
 export type RequestTarget = { token: string } | { userId: string };
 export type RequestDecision = "accept" | "decline" | "cancel";
 
@@ -21,8 +23,8 @@ function accountId(value: unknown): value is string {
   return typeof value === "string" && !!value && value.length <= 128 && !value.startsWith("guest_");
 }
 
-// Keep the account ID (also the key to music shares) out of search results.
-// Auth.js encrypts this short-lived reference for just the searching viewer.
+// Unlisted profiles and accounts without a published ranking need no public
+// URL. Use a short-lived reference bound to the person doing the search.
 function searchKey(viewerId: string) {
   const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET;
   if (!secret) throw new Error("Configure AUTH_SECRET for friend search.");
@@ -36,14 +38,26 @@ export function profileIdentity(name: string | null, image: string | null): Prof
   };
 }
 
-function people(viewerId: string) {
+// Don't fall back to the sign-in photo after someone chose initials or a
+// different avatar. Only confirmed friends get custom photos in search.
+const searchImage = sql<string | null>`CASE WHEN NOT EXISTS (
+  SELECT 1 FROM ${schema.userProfiles} p WHERE p.user_id = ${users.id} AND p.avatar <> 'google'
+) THEN ${users.image} END`;
+
+function people(viewerId: string, includePublicPage = false) {
   const a = sql`min(${viewerId}, ${users.id})`;
   const b = sql`max(${viewerId}, ${users.id})`;
   return db
     .select({
       id: users.id,
       name: users.name,
-      image: users.image,
+      image: searchImage,
+      published: includePublicPage ? sql`(
+        EXISTS (SELECT 1 FROM ${schema.rankings} WHERE user_id = ${users.id}
+          AND ${visibleList(users.id, schema.rankings.listKey, true)})
+        OR EXISTS (SELECT 1 FROM ${schema.screenRankings} WHERE user_id = ${users.id}
+          AND ${visibleList(users.id, schema.screenRankings.kind, true)})
+      )`.mapWith(Boolean) : sql`0`.mapWith(Boolean),
       requestId: requests.id,
       status: sql<RequestState["status"]>`case
         when ${friendships.userA} is not null then 'friends'
@@ -81,11 +95,11 @@ export async function searchPeople(viewerId: string, query: string): Promise<Per
 
   // instr matches literal text, so % and _ can't turn a query into a directory.
   const match = sql`instr(lower(${users.name}), lower(${term}))`;
-  const rows = await people(viewerId)
+  const rows = await people(viewerId, true)
     .where(and(
       ne(users.id, viewerId),
       isNotNull(users.email),
-      sql`${users.id} NOT GLOB 'guest_*'`,
+      visibleToFriends(users.id),
       sql`instr(${users.name}, '@') = 0`,
       sql`${match} > 0`,
       sql`EXISTS (SELECT 1 FROM users AS viewer WHERE viewer.id = ${viewerId} AND viewer.email IS NOT NULL)`,
@@ -94,12 +108,13 @@ export async function searchPeople(viewerId: string, query: string): Promise<Per
     .limit(12);
 
   const photos = await profilePhotos(rows.filter((row) => row.status === "friends").map((row) => row.id));
-  return Promise.all(rows.map(async ({ id, name, image, status, requestId }) => ({
+  return Promise.all(rows.map(async ({ id, name, image, status, requestId, published }) => ({
     ...profileIdentity(name, image),
     ...(photos.has(id) && { image: photos.get(id)! }),
     status,
     requestId,
     friendId: status === "friends" ? id : null,
+    ...(published && status !== "friends" && { publicHref: publicProfilePath(id) }),
     token: await encode({ ...searchKey(viewerId), token: { sub: id }, maxAge: 60 * 60 }),
   })));
 }
@@ -108,7 +123,10 @@ export async function getFriendRequests(viewerId: string) {
   const incoming: PendingRequest[] = [];
   const outgoing: PendingRequest[] = [];
   const rows = await db
-    .select({ id: requests.id, sender: requests.senderId, name: users.name, image: users.image })
+    .select({
+      id: requests.id, sender: requests.senderId, name: users.name,
+      image: sql<string | null>`CASE WHEN ${visibleToFriends(users.id)} THEN ${searchImage} END`,
+    })
     .from(requests)
     .innerJoin(users, eq(users.id, sql`case when ${requests.userA} = ${viewerId}
       then ${requests.userB} else ${requests.userA} end`))
@@ -142,6 +160,7 @@ export async function sendFriendRequest(viewerId: string, target: RequestTarget)
     INSERT INTO ${requests} (id, user_a, user_b, sender_id)
     SELECT ${crypto.randomUUID()}, ${a}, ${b}, ${viewerId}
     WHERE (SELECT count(*) FROM ${users} WHERE id IN (${a}, ${b}) AND email IS NOT NULL) = 2
+      AND ${visibleToFriends(recipientId)}
       AND NOT EXISTS (SELECT 1 FROM ${friendships} WHERE user_a = ${a} AND user_b = ${b})
     ON CONFLICT (user_a, user_b) DO NOTHING
   `);

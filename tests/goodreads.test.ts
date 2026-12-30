@@ -79,6 +79,18 @@ test("library import and guided reranking", async (t) => {
     assert.equal((await db.select().from(screenTitles)).length, 4);
   });
 
+  await t.test("profile covers are restricted to Goodreads book images and stars stay private", async () => {
+    await saveGoodreads("one", [
+      { ...rated("A", 5), coverKey: "123l/456" },
+      { ...rated("B", 3), coverKey: "https://example.com/image" },
+    ]);
+    const shared = await getScreenRanking("one", "books");
+    assert.equal(shared[0].poster, "https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/123l/456._SY75_.jpg");
+    assert.equal(shared[1].poster, null);
+    assert(shared.every((row) => !("goodreadsRating" in row)));
+    assert.deepEqual((await list()).map((row) => row.goodreadsRating), [5, 3]);
+  });
+
   await t.test("refresh preserves manual order and ties, adding only missing works", async () => {
     const dune = starterBook(sample[1])!;
     assert(await placeScreenTitle("one", "books", dune, 0, []));

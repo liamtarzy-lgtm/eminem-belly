@@ -74,8 +74,8 @@ export async function Landing() {
           </span>
         </h1>
         <p className="mx-auto max-w-xl text-pretty text-(--muted) sm:text-lg">
-          Pick an artist, then choose between two songs at a time. Build your top 10
-          and compare it with friends.
+          What kind of fan are you? Pick an artist and compare two songs at a time
+          to unlock your fan type and build a top 10 to share with friends.
         </p>
         <div className="mx-auto w-full max-w-md">
           <ArtistSearch />

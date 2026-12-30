@@ -56,6 +56,21 @@ export const userProfiles = sqliteTable("user_profiles", {
   shareToken: text("share_token").unique(),
 });
 
+// One setting per profile or list. A missing setting is public for new
+// accounts and lists. migrate-visibility preserves pre-existing audiences.
+export const rankingVisibility = sqliteTable(
+  "ranking_visibility",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    scope: text("scope").notNull(),
+    audience: text("audience", { enum: ["public", "private", "unlisted"] }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.scope] }),
+    check("valid_audience", sql`${t.audience} IN ('public', 'private', 'unlisted')`),
+  ],
+);
+
 export const friendInvites = sqliteTable(
   "friend_invites",
   {

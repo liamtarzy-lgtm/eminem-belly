@@ -4,6 +4,7 @@ import { and, asc, count, desc, eq, exists, gt, isNotNull, isNull, or, sql } fro
 import { db, schema } from "@/db";
 import { parseListKey, type ListKey } from "@/lib/lists";
 import { isScreenKind } from "@/lib/screen/types";
+import { visibleToFriends } from "./visibility";
 
 const { artists, friendInvites: invites, friendships, rankings, screenRankings, users } = schema;
 
@@ -22,19 +23,15 @@ function validTicket(ticket: InviteTicket) {
   return validToken(ticket.token) && validToken(ticket.browserKey);
 }
 
-function hasRanking(userId: string, listKey: string) {
-  if (isScreenKind(listKey)) {
-    return exists(
-      db.select({ id: screenRankings.titleId })
-        .from(screenRankings)
-        .where(and(eq(screenRankings.userId, userId), eq(screenRankings.kind, listKey))),
-    );
-  }
-  return exists(
-    db.select({ id: rankings.id })
-      .from(rankings)
-      .where(and(eq(rankings.userId, userId), eq(rankings.listKey, listKey))),
-  );
+// Recheck visibility in the same statement that opens or redeems an invite.
+// An invite can already be reserved in a browser when its sender goes private.
+function hasShareableRanking(userId: string, listKey: string) {
+  const ranked = isScreenKind(listKey)
+    ? db.select({ id: screenRankings.titleId }).from(screenRankings)
+      .where(and(eq(screenRankings.userId, userId), eq(screenRankings.kind, listKey)))
+    : db.select({ id: rankings.id }).from(rankings)
+      .where(and(eq(rankings.userId, userId), eq(rankings.listKey, listKey)));
+  return sql`(${visibleToFriends(userId, listKey)} AND ${exists(ranked)})`;
 }
 
 // Keep non-music keys out of the music list parser and selection cookie.
@@ -52,9 +49,9 @@ export async function createInvite(senderId: string, listKey: string): Promise<s
   const result = await db.run(sql`
     INSERT INTO ${invites} (id, suffix, sender_id, list_key)
     SELECT ${inviteId(token)}, ${token.slice(-4)}, ${senderId}, ${listKey}
-    WHERE ${hasRanking(senderId, listKey)}
+    WHERE ${hasShareableRanking(senderId, listKey)}
   `);
-  if (!result.rowsAffected) throw new Error("Rank something before inviting a friend.");
+  if (!result.rowsAffected) throw new Error("Choose a ranking you can share before inviting a friend.");
   return token;
 }
 
@@ -69,7 +66,7 @@ export async function findInvite(token: string) {
       canOpen: sql`${pending} AND ${isNull(invites.openerHash)}`.mapWith(Boolean),
     })
     .from(invites)
-    .where(eq(invites.id, inviteId(token)))
+    .where(and(eq(invites.id, inviteId(token)), visibleToFriends(invites.senderId, invites.listKey)))
     .get();
   return invite ?? null;
 }
@@ -109,7 +106,7 @@ export async function getInviteStatus(
       recipientId: invites.recipientId,
       usedAt: invites.usedAt,
       expired: sql<number>`${invites.expiresAt} <= unixepoch()`,
-      ranked: hasRanking(senderId, listKey),
+      ranked: hasShareableRanking(senderId, listKey),
       friends: exists(db.select().from(friendships).where(pair(viewerId ?? "", senderId))),
     })
     .from(invites)
@@ -153,7 +150,7 @@ export async function openInvite(
       pending,
       isNull(invites.recipientId),
       or(isNull(invites.openerHash), eq(invites.openerHash, hash)),
-      hasRanking(senderId, listKey),
+      hasShareableRanking(senderId, listKey),
       viewerId ? exists(db.select({ id: users.id }).from(users).where(eq(users.id, viewerId))) : undefined,
     ))
     .run();
@@ -181,7 +178,7 @@ export async function acceptInvite(
           eq(invites.openerHash, inviteId(ticket.browserKey)),
           eq(invites.recipientId, viewerId),
           pending,
-          hasRanking(senderId, listKey),
+          hasShareableRanking(senderId, listKey),
           exists(db.select({ id: users.id }).from(users).where(eq(users.id, viewerId))),
         ),
       ),
@@ -254,6 +251,7 @@ export type Friend = {
   id: string;
   name: string | null;
   image: string | null;
+  private?: true;
   lists: { key: ListKey; label: string; count: number; pictureUrl: string | null }[];
 };
 
@@ -264,6 +262,7 @@ export async function getFriends(viewerId: string): Promise<Friend[]> {
     .select({
       id: users.id,
       name: users.name,
+      visible: visibleToFriends(users.id).mapWith(Boolean),
       image: users.image,
       key: rankings.listKey,
       label: artists.name,
@@ -276,7 +275,8 @@ export async function getFriends(viewerId: string): Promise<Friend[]> {
       eq(users.id, sql`case when ${friendships.userA} = ${viewerId}
         then ${friendships.userB} else ${friendships.userA} end`),
     )
-    .leftJoin(rankings, eq(rankings.userId, users.id))
+    // Keep the friendship manageable even if no ranking is visible.
+    .leftJoin(rankings, and(eq(rankings.userId, users.id), visibleToFriends(users.id, rankings.listKey)))
     .leftJoin(artists, eq(artists.id, sql`substr(${rankings.listKey}, 3)`))
     .where(or(eq(friendships.userA, viewerId), eq(friendships.userB, viewerId)))
     .groupBy(users.id, rankings.listKey)
@@ -290,7 +290,11 @@ export async function getFriends(viewerId: string): Promise<Friend[]> {
     .all();
 
   const friends = new Map<string, Friend>();
-  for (const { id, name, image, key, label, total, pictureUrl } of rows) {
+  for (const { id, name, image, key, label, total, pictureUrl, visible } of rows) {
+    if (!visible) {
+      friends.set(id, { id, name, image: null, private: true, lists: [] });
+      continue;
+    }
     const friend: Friend = friends.get(id) ?? { id, name, image, lists: [] };
     const list = parseListKey(key);
     if (list && (label || list === "all")) {

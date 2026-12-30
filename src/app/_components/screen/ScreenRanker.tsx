@@ -22,6 +22,8 @@ import { RerankAll } from "../RerankAll";
 import { GoodreadsImport } from "./Goodreads";
 import { RankingTabs } from "../ListTabs";
 import { ShareLinkButton } from "../ShareLinkButton";
+import { VisibilityControl } from "../VisibilityControl";
+import type { Visibility } from "@/lib/friends/visibility";
 import { useScreenComparison } from "./useScreenComparison";
 import { SeasonPicker } from "./SeasonPicker";
 import { TitleList } from "./TitleList";
@@ -35,6 +37,7 @@ type Props = {
   view: ScreenListView | null;
   accountId: string | null;
   sharePath: string | null;
+  visibility: Visibility | null;
   ranking: ScreenTitle[];
   queue: ScreenTitle[];
   remaining: number;
@@ -42,7 +45,7 @@ type Props = {
 };
 
 export function ScreenRanker({
-  kind, genre, view, accountId, sharePath, ranking, queue, remaining, picks, children,
+  kind, genre, view, accountId, sharePath, visibility, ranking, queue, remaining, picks, children,
 }: Props) {
   const router = useRouter();
   const [editingPending, start] = useTransition();
@@ -135,28 +138,31 @@ export function ScreenRanker({
           <h1 className="text-xl font-bold tracking-tight min-[360px]:text-2xl sm:text-4xl">
             {list ? "Your" : "Rank"} {label}
           </h1>
-          {books ? (
-            !remaining && <GoodreadsImport accountId={accountId} ranking={ranking} onImported={setNote} />
-          ) : (
-            <div className="relative">
-              <select
-                aria-label="Genre"
-                value={genre ?? ""}
-                onChange={(event) =>
-                  router.push(screenPath(kind, event.target.value, view), { scroll: false })
-                }
-                className="h-10 w-32 cursor-pointer appearance-none rounded-full border border-(--border) bg-(--surface) pr-6 pl-3 text-xs font-semibold hover:border-(--muted) sm:w-40 sm:pl-4 sm:text-sm"
-              >
-                <option value="">All genres</option>
-                {SCREEN_GENRES.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-              <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm text-neutral-400">
-                ▾
-              </span>
-            </div>
-          )}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {books ? (
+              !remaining && <GoodreadsImport accountId={accountId} visibility={visibility?.audience ?? null} ranking={ranking} onImported={setNote} />
+            ) : (
+              <div className="relative">
+                <select
+                  aria-label="Genre"
+                  value={genre ?? ""}
+                  onChange={(event) =>
+                    router.push(screenPath(kind, event.target.value, view), { scroll: false })
+                  }
+                  className="h-10 w-32 cursor-pointer appearance-none rounded-full border border-(--border) bg-(--surface) pr-6 pl-3 text-xs font-semibold hover:border-(--muted) sm:w-40 sm:pl-4 sm:text-sm"
+                >
+                  <option value="">All genres</option>
+                  {SCREEN_GENRES.map((value) => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+                <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm text-neutral-400">
+                  ▾
+                </span>
+              </div>
+            )}
+            {accountId && visibility && <VisibilityControl accountId={accountId} scope={kind} {...visibility} />}
+          </div>
         </div>
         <p className="mt-2 text-sm text-neutral-400 sm:text-base">
           {books && !ranking.length
@@ -204,11 +210,13 @@ export function ScreenRanker({
       )}
       {view ? (
         <section className="mt-5">
-          {ranking.length > 0 && (
+          {ranking.length > 0 && (!accountId || sharePath) && (
             <div className="mb-4 flex items-center justify-between gap-3 text-sm">
               {accountId && sharePath ? (
                 <>
-                  <p className="text-neutral-400">Your friends can see this ranking.</p>
+                  <p className="text-neutral-400">{visibility?.audience === "public"
+                    ? "This list is public and can appear in search."
+                    : "Friends and anyone with the link can see this list."}</p>
                   <ShareLinkButton
                     key={sharePath}
                     userId={accountId}

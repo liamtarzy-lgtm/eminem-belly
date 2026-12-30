@@ -1,9 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
-import { profileListPath } from "@/lib/friends/links";
+import { profileListPath, publicListPath, publicProfilePath } from "@/lib/friends/links";
 import type { ProfileList, RankingProfile } from "@/lib/friends/profile";
 import { isScreenKind, screenNoun } from "@/lib/screen/types";
 import { SocialIcon } from "../../_components/SocialIcon";
+import { VisibilityControl } from "../../_components/VisibilityControl";
 import { DisconnectButton } from "../DisconnectButton";
 import { FriendAvatar } from "../Person";
 import { EditProfile } from "./EditProfile";
@@ -13,11 +14,12 @@ function total(n: number, unit: string) {
   return `${n.toLocaleString("en-US")} ${unit}${n === 1 ? "" : "s"}`;
 }
 
-export function ProfileView({ profile, viewerId, token, action }: {
+export function ProfileView({ profile, viewerId, token, action, publicView = false }: {
   profile: RankingProfile;
   viewerId: string | null;
   token?: string;
   action?: React.ReactNode;
+  publicView?: boolean;
 }) {
   const { id, own, name, image, bio, editor, counts, artists, general } = profile;
   const suggestions = artists.flatMap(({ key, label, pictureUrl }) =>
@@ -34,22 +36,26 @@ export function ProfileView({ profile, viewerId, token, action }: {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 pt-5 pb-12 sm:px-6 sm:pt-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {token ? (
+        {token || publicView ? (
           <span className="text-sm font-semibold text-neutral-400">Ranking profile</span>
         ) : (
           <Link href="/friends" className="flex items-center gap-1 py-2 text-sm font-medium text-neutral-400 hover:text-foreground">
-            <span className="rotate-180"><SocialIcon name="arrow" size={16} /></span> Friends
+            <span className="rotate-180"><SocialIcon name="arrow" size={16} /></span>
+            <span className="max-[380px]:sr-only">Friends</span>
           </Link>
         )}
         {action}
         {editor && (
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <EditProfile
               accountId={id} name={name} bio={bio} image={image}
               googleImage={editor.googleImage} avatar={editor.avatar}
-              suggestions={suggestions} shared={!!editor.shareToken}
+              suggestions={suggestions} shared={!!editor.shareToken} audience={editor.audience}
             />
-            <ShareProfile accountId={id} token={editor.shareToken} />
+            {editor.audience !== "private" && (
+              <ShareProfile accountId={id} token={editor.shareToken} isPublic={editor.audience === "public"} />
+            )}
+            <VisibilityControl accountId={id} scope="profile" audience={editor.audience} />
           </div>
         )}
       </div>
@@ -65,12 +71,19 @@ export function ProfileView({ profile, viewerId, token, action }: {
                   {total(listCount, "list")} ↓
                 </a>
               )}
-              {own && <span>{listCount > 0 && "· "}{editor?.shareToken ? "Link sharing on" : "Friends only"}</span>}
+              {editor && (editor.audience === "public" ? (
+                <Link className="font-medium text-neutral-300 hover:underline" href={publicProfilePath(id)}>View public profile →</Link>
+              ) : (
+                <span>{listCount > 0 && "· "}{editor.audience === "private" ? "Only you can see your lists" : editor.shareToken ? "Link sharing on" : "Unlisted profile"}</span>
+              ))}
               {!own && artists.length > 0 && <span>· {total(artists.length, "artist")}</span>}
             </div>
           </div>
         </div>
         {bio && <p className="mt-4 text-[15px] leading-relaxed whitespace-pre-line text-neutral-200 wrap-anywhere">{bio}</p>}
+        {editor?.audience === "unlisted" && (
+          <p className="mt-3 text-sm text-neutral-400">Your existing lists keep their settings. New lists start public and can appear in search.</p>
+        )}
         <dl aria-label="Ranked totals" className="mt-5 grid grid-cols-4 divide-x divide-(--border) rounded-2xl border border-(--border) bg-(--surface) py-3.5 text-center">
           {stats.map(([value, label]) => (
             <div key={label} className="flex flex-col-reverse gap-0.5">
@@ -83,10 +96,10 @@ export function ProfileView({ profile, viewerId, token, action }: {
 
       {listCount ? (
         <>
-          {profile.overlap && <TasteComparison token={token} profile={profile} overlap={profile.overlap} />}
+          {profile.overlap && <TasteComparison publicView={publicView} token={token} profile={profile} overlap={profile.overlap} />}
           <div id="lists" className="flex scroll-mt-48 flex-col gap-6 md:scroll-mt-36">
-            {general.length > 0 && <RankingLists token={token} title="Lists" profile={profile} lists={general} />}
-            {artists.length > 0 && <RankingLists token={token} title="Most-ranked artists" profile={profile} lists={artists} />}
+            {general.length > 0 && <RankingLists publicView={publicView} token={token} title="Lists" profile={profile} lists={general} />}
+            {artists.length > 0 && <RankingLists publicView={publicView} token={token} title="Most-ranked artists" profile={profile} lists={artists} />}
           </div>
         </>
       ) : (
@@ -97,16 +110,17 @@ export function ProfileView({ profile, viewerId, token, action }: {
               Start your first ranking →
             </Link>
           ) : (
-            <p className="mt-1 text-sm text-neutral-400">Once your friend ranks something, you’ll see it here.</p>
+            <p className="mt-1 text-sm text-neutral-400">No lists are visible here yet.</p>
           )}
         </section>
       )}
-      {!own && !token && viewerId && <DisconnectButton accountId={viewerId} kind="friend" targetId={id} label={name} />}
+      {!own && !token && !publicView && viewerId && <DisconnectButton accountId={viewerId} kind="friend" targetId={id} label={name} />}
     </div>
   );
 }
 
-function TasteComparison({ profile, overlap, token }: {
+function TasteComparison({ profile, overlap, token, publicView }: {
+  publicView: boolean;
   token?: string;
   profile: RankingProfile;
   overlap: NonNullable<RankingProfile["overlap"]>;
@@ -156,7 +170,7 @@ function TasteComparison({ profile, overlap, token }: {
             {highlights.map((pick) => (
               <li key={pick.key}>
                 <Link
-                  href={profileListPath(profile.id, pick.key, false, token)}
+                  href={publicView ? publicListPath(profile.id, pick.key) : profileListPath(profile.id, pick.key, false, token)}
                   prefetch={false}
                   className="grid grid-cols-[1fr_3rem_3rem] items-center gap-1 px-4 py-2.5 text-sm hover:bg-white/5 sm:grid-cols-[1fr_4rem_4rem] sm:px-5"
                 >
@@ -179,7 +193,8 @@ function TasteComparison({ profile, overlap, token }: {
   );
 }
 
-function RankingLists({ title, profile, lists, token }: {
+function RankingLists({ title, profile, lists, token, publicView }: {
+  publicView: boolean;
   token?: string;
   title: string;
   profile: RankingProfile;
@@ -202,14 +217,23 @@ function RankingLists({ title, profile, lists, token }: {
       <ul className="divide-y divide-(--border) overflow-hidden rounded-2xl border border-(--border) bg-(--surface)">
         {lists.map((list) => {
           const unit = isScreenKind(list.key) ? screenNoun(list.key) : "song";
-          const href = profileListPath(profile.id, list.key, profile.own, token);
+          const href = publicView ? publicListPath(profile.id, list.key) : profileListPath(profile.id, list.key, profile.own, token);
+          const audience = profile.editor?.audience === "private" ? "private" : profile.editor?.audiences.get(list.key);
           return (
             <li key={list.key} data-common={common.has(list.key)}>
               {/* The owner's music selection is a redirect that sets the list cookie. */}
               <a href={href} className="group flex items-center gap-3 px-4 py-3 hover:bg-(--surface-2) sm:px-5">
                 <Artwork listKey={list.key} url={list.pictureUrl} artist={list.key.startsWith("a:") ? list.label : undefined} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-semibold">{list.label}</span>
+                  <span className="flex items-center gap-2 text-[15px] font-semibold">
+                    <span className="truncate">{list.label}</span>
+                    {audience && audience !== "public" && (
+                      <span className="inline-flex items-center gap-1 text-xs font-normal text-neutral-400">
+                        <SocialIcon name={audience === "private" ? "lock" : "invite"} size={12} />
+                        {audience === "private" ? "Private" : "Unlisted"}
+                      </span>
+                    )}
+                  </span>
                   <span className="block truncate text-[13px] text-neutral-400">#1 · {list.first}</span>
                 </span>
                 <span className="text-[13px] whitespace-nowrap text-neutral-400 tabular-nums">{total(list.count, unit)}</span>

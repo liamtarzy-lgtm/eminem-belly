@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { saveProfileAction } from "@/lib/friends/profile-actions";
+import type { Audience } from "@/lib/friends/visibility";
 import { SocialIcon } from "../../_components/SocialIcon";
 import { FriendAvatar } from "../Person";
 
@@ -14,6 +15,7 @@ type Props = {
   googleImage: string | null;
   suggestions: { key: string; label: string; pictureUrl: string }[];
   shared: boolean;
+  audience: Audience;
 };
 
 async function cropPhoto(file: File) {
@@ -45,14 +47,14 @@ export function EditProfile(props: Props) {
         onClick={() => setEditing(true)}
         className="rounded-full border border-(--border) bg-(--surface) px-3 py-2 text-sm font-medium whitespace-nowrap hover:bg-(--surface-2)"
       >
-        Edit profile
+        Edit<span className="max-sm:sr-only"> profile</span>
       </button>
       {editing && <Editor {...props} onClose={() => setEditing(false)} />}
     </>
   );
 }
 
-function Editor({ accountId, name, bio, avatar, image, googleImage, suggestions, shared, onClose }: Props & {
+function Editor({ accountId, name, bio, avatar, image, googleImage, suggestions, shared, audience, onClose }: Props & {
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -206,7 +208,9 @@ function Editor({ accountId, name, bio, avatar, image, googleImage, suggestions,
             />
           </label>
           <div className="mt-1.5 flex justify-between gap-3 text-xs text-neutral-400">
-            <span>{shared ? "Visible to friends and anyone with your profile link." : "Visible to friends only."}</span>
+            <span>{audience === "public" ? "Your profile is public and can appear in search."
+              : audience === "private" ? "Only you can see your bio."
+              : shared ? "Visible to friends and anyone with your profile link." : "Visible to friends only."}</span>
             <span className="tabular-nums">{text.length}/300</span>
           </div>
         </div>

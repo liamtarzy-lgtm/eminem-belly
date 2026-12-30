@@ -4,16 +4,18 @@ import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { currentOrder, getScreenRanking } from "@/lib/screen/data";
 import { starterBook, storedBookId } from "./catalog";
-import { uniqueRatings, type RatedBook } from "./goodreads";
+import { goodreadsCoverKey, uniqueRatings, type RatedBook } from "./goodreads";
 import { bookKey } from "./identity";
 
 const { screenTitles: titles, screenRankings: ranks, screenQueue: queue } = schema;
 
 function importedBook(book: RatedBook) {
-  const { title, author, year, isbn } = book;
+  const { title, author, year, isbn, coverKey } = book;
   // Never let an uploaded file pick a global catalog ID or arbitrary image URL.
   const id = storedBookId(book);
-  const poster = isbn ? `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false` : null;
+  const poster = coverKey && goodreadsCoverKey.test(coverKey)
+    ? `https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/${coverKey}._SY75_.jpg`
+    : isbn ? `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false` : null;
   return { id, title, author, year, poster };
 }
 

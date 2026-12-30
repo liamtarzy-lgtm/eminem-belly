@@ -189,6 +189,45 @@ test("friend invitations", async (t) => {
     assert.deepEqual(await getFriends("bob"), []);
   });
 
+  await t.test("a private list cannot be invited, previewed, reserved or redeemed", async () => {
+    const ticket = browser(await createInvite("alice", "a:2"));
+    const unopened = browser(await createInvite("alice", "a:2"));
+    await openInvite(ticket, "alice", "a:2", "bob");
+    // Keep the existing invites in the database to exercise the read/write
+    // checks independently of automatic revocation when settings change.
+    await db.insert(schema.rankingVisibility).values({
+      userId: "alice", scope: "a:2", audience: "private",
+    });
+    await assert.rejects(createInvite("alice", "a:2"));
+    assert.equal(await findInvite(unopened.token), null);
+    assert.equal(await openInvite(unopened, "alice", "a:2", "cam"), "invalid");
+    assert.equal(await getInviteStatus(ticket, "alice", "a:2", "bob"), "invalid");
+    assert.equal(await acceptInvite(ticket, "alice", "a:2", "bob"), "invalid");
+    assert.deepEqual(await getFriends("bob"), []);
+    assert.ok(await createInvite("alice", "all"));
+  });
+
+  await t.test("friends retain only visible rankings and can remove private accounts", async () => {
+    await db.insert(schema.friendships).values({
+      userA: "alice", userB: "bob", senderId: "alice", listKey: "a:2",
+    });
+    await db.insert(schema.rankingVisibility).values([
+      { userId: "alice", scope: "a:2", audience: "private" },
+      { userId: "alice", scope: "all", audience: "unlisted" },
+    ]);
+    assert.deepEqual((await getFriends("bob"))[0].lists.map((list) => list.key), ["all"]);
+    await db.update(schema.users).set({ image: "https://lh3.googleusercontent.com/avatar" })
+      .where(eq(schema.users.id, "alice"));
+    await db.insert(schema.rankingVisibility).values({
+      userId: "alice", scope: "profile", audience: "private",
+    });
+    await assert.rejects(createInvite("alice", "all"));
+    assert.deepEqual(await getFriends("bob"), [{
+      id: "alice", name: "Alice", image: null, private: true, lists: [],
+    }]);
+    assert.equal(await removeFriend("bob", "alice"), true);
+  });
+
   await t.test("acceptance adds both accounts once and keeps ranked lists current", async () => {
     await db.insert(schema.savedSongs).values({ userId: "alice", songId: 2 });
     const ticket = browser(await createInvite("alice", "a:2"));

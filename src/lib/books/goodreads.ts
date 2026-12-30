@@ -6,8 +6,11 @@ export type RatedBook = {
   rating: number;
   year: number | null;
   isbn: string | null;
+  // A Goodreads book cover key, never an arbitrary remote image URL.
+  coverKey?: string;
 };
 
+export const goodreadsCoverKey = /^\d{1,14}l\/\d{1,12}$/;
 export const maxImportBooks = 5000;
 const largeLibrary = "Choose a smaller export with up to 5,000 rated books at a time.";
 
@@ -20,6 +23,16 @@ export function uniqueRatings(rows: RatedBook[]) {
     if (!works.has(key)) works.set(key, row);
   }
   return Array.from(works.values()).sort((a, b) => b.rating - a.rating);
+}
+
+export function previewRatings(rows: RatedBook[], total: number) {
+  const books = uniqueRatings(rows);
+  if (!books.length) throw new Error("No books with a personal rating of 1 to 5 stars were found.");
+  // Leave room for the action envelope under Next's default request limit.
+  if (books.length > maxImportBooks || new Blob([JSON.stringify(books)]).size > 900_000) {
+    throw new Error(largeLibrary);
+  }
+  return { books, skipped: total - books.length };
 }
 
 function isbn(value: string) {
@@ -56,11 +69,5 @@ export async function parseGoodreads(text: string) {
       isbn: isbn(get("isbn13")) ?? isbn(get("isbn")),
     });
   }
-  const books = uniqueRatings(rows);
-  if (!books.length) throw new Error("No books with a personal rating of 1 to 5 stars were found.");
-  // Leave room for the action envelope under Next's default request limit.
-  if (books.length > maxImportBooks || new Blob([JSON.stringify(books)]).size > 900_000) {
-    throw new Error(largeLibrary);
-  }
-  return { books, skipped: data.length - books.length };
+  return previewRatings(rows, data.length);
 }

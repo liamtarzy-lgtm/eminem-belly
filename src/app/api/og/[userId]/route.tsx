@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm";
 import { getRanking, withDisplayRanks } from "@/lib/ranking/queries";
 import { getEminemListKey, getListInfo, parseListKey } from "@/lib/lists";
 import { rankToScore, formatScore } from "@/lib/score";
+import { getVisibility } from "@/lib/friends/visibility";
+import { profileIdentity } from "@/lib/friends/requests";
 
 export const runtime = "nodejs";
 
@@ -32,26 +34,29 @@ export async function GET(
   const url = new URL(req.url);
   const view = url.searchParams.get("view") ?? "top10";
 
+  const list = await getListInfo(
+    parseListKey(url.searchParams.get("list")) ?? (await getEminemListKey()),
+  );
+  const headers = { "Cache-Control": "private, no-store" };
+  const missing = () => new Response("Not found", { status: 404, headers });
+  if ((await getVisibility(userId, list.key)).audience === "private") return missing();
   const user = await db
     .select({ name: schema.users.name })
     .from(schema.users)
     .where(eq(schema.users.id, userId))
     .get();
-  if (!user) return new Response("Not found", { status: 404 });
-
-  const list = await getListInfo(
-    parseListKey(url.searchParams.get("list")) ?? (await getEminemListKey()),
-  );
+  if (!user) return missing();
   // What the list is of, e.g. "Taylor Swift" / "All artists".
   const subject = list.kind === "all" ? "All artists" : list.label;
   const ranking = await getRanking(userId, list.key);
   const total = ranking.length;
+  if (!total) return missing();
   const ranked = withDisplayRanks(ranking);
-  const displayName = (user.name ?? "Someone").slice(0, 30);
-
-  if (view === "tiers") return tiersImage(displayName, ranked, total, subject);
-  if (view === "full") return fullListImage(displayName, ranked, total, subject);
-  return top10Image(displayName, ranked, total, subject);
+  const displayName = profileIdentity(user.name, null).name.slice(0, 30);
+  const render = view === "tiers" ? tiersImage : view === "full" ? fullListImage : top10Image;
+  const image = render(displayName, ranked, total, subject);
+  image.headers.set("Cache-Control", headers["Cache-Control"]);
+  return image;
 }
 
 type Ranked = ReturnType<typeof withDisplayRanks>;

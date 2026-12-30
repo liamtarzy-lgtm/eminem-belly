@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { visibleToFriends } from "@/lib/friends/visibility";
 import { getListInfo, parseListKey } from "@/lib/lists";
 import type { Viewer } from "@/lib/session";
 import type { SongReorder } from "./reorder";
@@ -42,7 +43,8 @@ export async function resolveSharedSong(viewer: Viewer | null, input: SharedSong
     db.select({ song: songs })
       .from(rankings)
       .innerJoin(songs, eq(rankings.songId, songs.id))
-      .where(and(eq(rankings.userId, ownerId), eq(rankings.listKey, key), eq(rankings.songId, songId)))
+      .where(and(eq(rankings.userId, ownerId), eq(rankings.listKey, key), eq(rankings.songId, songId),
+        visibleToFriends(ownerId, key)))
       .get(),
     viewer && getRankingForSong(viewer.userId, key, songId),
     viewer && getActiveSession(viewer.userId, key),

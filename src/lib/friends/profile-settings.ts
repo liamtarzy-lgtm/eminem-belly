@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { visibleToFriends } from "./visibility";
 
 const { userProfiles: profiles, artists, rankings } = schema;
 
@@ -102,6 +103,6 @@ export async function setProfileSharing(userId: string, enabled: boolean) {
 export async function sharedProfileOwner(token: string) {
   if (!/^[\w-]{32}$/.test(token)) return null;
   const row = await withProfiles(() => db.select({ userId: profiles.userId }).from(profiles)
-    .where(eq(profiles.shareToken, token)).get());
+    .where(and(eq(profiles.shareToken, token), visibleToFriends(profiles.userId))).get());
   return row && !row.userId.startsWith("guest_") ? row.userId : null;
 }

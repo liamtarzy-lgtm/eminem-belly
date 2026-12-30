@@ -19,6 +19,7 @@ function refreshRequests() {
   revalidatePath("/friends");
   revalidatePath("/share/[userId]", "layout");
   revalidatePath("/p/[token]", "page");
+  revalidatePath("/u/[userId]", "layout");
 }
 
 export async function sendFriendRequestAction(accountId: string, target: RequestTarget) {

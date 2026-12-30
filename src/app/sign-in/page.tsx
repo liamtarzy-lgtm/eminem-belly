@@ -21,7 +21,7 @@ export default async function SignInPage({
     message = "Sign in to send this matchup and get notified in Friends when someone answers.";
   } else if (path?.startsWith("/matchup/")) {
     message = "Sign in to answer this matchup. Only the sender will see your name and choice.";
-  } else if (path?.startsWith("/p/")) {
+  } else if (path?.startsWith("/p/") || path?.startsWith("/u/")) {
     message = "Sign in to compare your rankings and send a friend request.";
   } else if (from?.startsWith("/share/")) {
     message = "Sign in to return to the shared ranking. You can decide whether to connect there.";
@@ -44,11 +44,7 @@ export default async function SignInPage({
       </div>
 
       <SignInButton next={from} />
-
-      <p className="text-center text-xs text-(--muted)">
-        Signed-in users can find you by name and see your profile photo.
-        Friends can see your rankings. Saved songs and Goodreads ratings stay private.
-      </p>
+      <p className="text-center text-xs text-neutral-400">Saved songs and Goodreads stars are always private.</p>
     </div>
   );
 }

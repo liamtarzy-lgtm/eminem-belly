@@ -123,7 +123,7 @@ After creating the TV and movie tables, run `npx tsx scripts/migrate-screen-ties
 
 Before deploying books or full-list reranking, run `npx tsx scripts/migrate-books.ts` after both screen migrations. It extends the title constraint, copies existing positions and ties in a transaction, and adds author, personal rating and pending title storage. It is safe to repeat. For local development, run `npx tsx --env-file=.env.local scripts/migrate-books.ts`. Fresh databases created with the current schema already have these changes.
 
-Book search uses [Open Library](https://openlibrary.org/developers/api). Set `OPEN_LIBRARY_CONTACT` to a public contact email for identified requests. Goodreads imports use the reader’s [library CSV](https://www.goodreads.com/review/import). The browser reads up to 25 MB and sends only details for rated books, up to 5,000 works and 900 KB of parsed data per import. Reimporting refreshes stars and appends new works without moving existing ones. No Goodreads account credentials are needed.
+Book search uses [Open Library](https://openlibrary.org/developers/api). Set `OPEN_LIBRARY_CONTACT` to a public contact email for identified requests. Readers can paste a public Goodreads profile or My Books URL. The server reads public ratings without credentials. It follows shelf pagination when available. When Goodreads serves only its public bookshelf widget, the importer merges up to eight views of 100 entries by review ID and warns when the preview might be incomplete. Unrated titles, reviews and notes stay out of rankings. For large or private libraries, export a [library CSV](https://www.goodreads.com/review/import). The browser reads up to 25 MB and sends only rated books, up to 5,000 works and 900 KB of parsed data per import. Reimporting refreshes stars and appends new works without moving existing ones.
 
 Before deploying Friends or upgrading an earlier Friends installation, set `DATABASE_URL` and `TURSO_AUTH_TOKEN` for that database and run `npx tsx scripts/migrate-friends.ts`. For a local database configured in `.env.local`, run `npx tsx --env-file=.env.local scripts/migrate-friends.ts`. The migration adds the friend request table and indexes and the browser and account fields for one-use invites. It preserves existing friendships and invite links and is safe to repeat. Fresh databases created in step 3 already include these changes.
 
@@ -134,3 +134,15 @@ To check sharing, sign in with one test account and use **Send matchup** on a co
 Once everything's wired, every `git push origin main` triggers an auto-deploy on Vercel. About 60 seconds later it's live.
 
 To re-seed or update the catalog later, run the seed script with your Turso env vars (same as Step 3).
+
+### Public profiles and rankings
+
+On an existing database, apply the books and friends migrations first. **Before deploying the visibility changes or running a schema push**, run `npx tsx scripts/migrate-visibility.ts` with the target database environment. For a local database use `npx tsx --env-file=.env.local scripts/migrate-visibility.ts`. Initial table creation and the snapshot of existing accounts and lists are one transaction. A schema push alone skips the snapshot. Fresh databases created with the current schema already include the table.
+
+Existing profiles and rankings start unlisted, retaining prior friend and share-link access. New signed-in profiles and lists start public. An unlisted profile can still have individually public lists. Guests, saved songs, pending placements and Goodreads stars stay private. A private profile hides all lists, clears its old profile link and revokes pending list invites. Publishing the profile again restores each list’s individual setting. A private list stays hidden from friends, older links, comparisons, previews and the sitemap.
+
+Check a populated public profile at `/u/<account-id>` and a public list in a signed-out browser. Switch that list to private and confirm the old URL and preview no longer show it. Only populated public pages should appear in `/sitemap.xml`. Search engines may take time to refresh existing results.
+
+### Fan types
+
+The artist list unlocks a fan type at 20 ranked tracks, with a lower threshold for smaller Deezer samples. The top picks carry more weight and ties share a rank. Song tags for Eminem, the Beatles and Dominic Fike live in `src/lib/ranking/fan-styles.ts`. Other signals include album concentration, release years and relative popularity in the artist’s Deezer sample. An unavailable sample falls back to the ranking itself. No Spotify credentials or extra database tables are required.

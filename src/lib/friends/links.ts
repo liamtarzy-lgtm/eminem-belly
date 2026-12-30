@@ -5,6 +5,14 @@ export function profilePath(userId: string) {
   return `/friends/${encodeURIComponent(userId)}`;
 }
 
+export function publicProfilePath(userId: string) {
+  return `/u/${encodeURIComponent(userId)}`;
+}
+
+export function publicListPath(userId: string, key: ListKey | ScreenKind) {
+  return isScreenKind(key) ? `${publicProfilePath(userId)}/${key}` : rankingPath(userId, key);
+}
+
 export function sharedProfilePath(token: string) {
   return `/p/${encodeURIComponent(token)}`;
 }

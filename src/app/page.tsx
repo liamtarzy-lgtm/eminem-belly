@@ -14,6 +14,7 @@ import { getViewer } from "@/lib/session";
 import { getFriendRanks, type FriendRanks } from "@/lib/friends/affinity";
 import { FriendRankHint } from "./_components/FriendRankHint";
 import { FriendsWhoRanked } from "./_components/FriendsWhoRanked";
+import { FanType } from "./_components/FanType";
 import { getRankingCount, getSavedSongIds } from "@/lib/ranking/queries";
 import { getCurrentList, getUserArtists, hasMusicList, type ListInfo } from "@/lib/lists";
 import { upcomingArt } from "@/lib/ranking/candidates";
@@ -25,6 +26,8 @@ import { SearchAddSong } from "./_components/SearchAddSong";
 import { appleMusicEnabled } from "@/lib/apple/developer";
 import { Landing } from "./_components/Landing";
 import { ListAvatar } from "./_components/ListAvatar";
+import { VisibilityControl } from "./_components/VisibilityControl";
+import { getVisibility } from "@/lib/friends/visibility";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
@@ -42,6 +45,10 @@ export default async function HomePage() {
     getCurrentList(),
   ]);
   const step = stepResult.step;
+  const visibility = isGuest ? null : await getVisibility(userId, list.key);
+  const visibilityControl = visibility && (
+    <VisibilityControl key={list.key} accountId={userId} scope={list.key} {...visibility} compact />
+  );
   const search = (
     <>
       <SearchAddSong
@@ -52,8 +59,9 @@ export default async function HomePage() {
           ? { key: list.key, name: list.label, sessionId: step?.sessionId ?? null }
           : null}
       />
-      <div className="flex justify-center">
+      <div className="flex flex-wrap items-center justify-center gap-x-3">
         <FriendsWhoRanked list={list.key} label={list.label} />
+        {!step && visibilityControl}
       </div>
     </>
   );
@@ -78,11 +86,11 @@ export default async function HomePage() {
       </div>
     );
   }
-  const [canUndo, savedIds, nextArt, guestRanked, chipPictures, friendRanks] = await Promise.all([
+  const [canUndo, savedIds, nextArt, ranked, chipPictures, friendRanks] = await Promise.all([
     hasUndoTarget(list.key),
     getSavedSongIds(userId),
     step ? upcomingArt(userId, list, [step.target, step.opponent]) : Promise.resolve([]),
-    isGuest ? getRankingCount(userId, list.key) : Promise.resolve(0),
+    isGuest || list.kind === "artist" ? getRankingCount(userId, list.key) : Promise.resolve(0),
     list.kind === "all"
       ? getUserArtists(userId).then((as) =>
           as.map((a) => a.pictureUrl).filter((p): p is string => !!p),
@@ -136,19 +144,19 @@ export default async function HomePage() {
 
   return (
     <div data-song-matchup className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 pb-3 pt-2 sm:px-6 sm:pt-6 sm:pb-6">
-      <div className="mb-3 sm:mb-4">{search}</div>
-      <div className="mb-2 flex items-center justify-between gap-3 px-1 sm:mb-4">
+      <div className="mb-1 sm:mb-4">{search}</div>
+      <div className="mb-2 flex items-center justify-between gap-2 px-1 sm:mb-4 sm:gap-3">
         <div className="min-w-0 flex items-center gap-2.5">
           {/* On phones the header's list switcher already names the list. */}
           <ListChip list={list} pictures={chipPictures} />
-          <div className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">
+          <div className={`shrink-0 text-[10px] font-semibold uppercase tracking-[0.18em] text-(--accent-soft) ${isPair ? "" : "max-sm:sr-only"}`}>
             {isPair ? "first pick" : "placing"}
           </div>
           {!isPair && (
             <div className="truncate text-sm font-semibold">{target.title}</div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
           {canUndo && (
             <form action={undoLastForm}>
               <button
@@ -160,12 +168,16 @@ export default async function HomePage() {
             </form>
           )}
           <ProgressBar current={progress.current} max={progress.max} />
+          {visibilityControl}
         </div>
       </div>
 
-      <h1 className="px-1 pb-2 text-center text-xl font-bold tracking-tight sm:pb-4 sm:text-4xl">
-        {isPair ? "Which one's your #1?" : "Which one's better?"}
-      </h1>
+      <div className="px-1 pb-2 text-center sm:pb-4">
+        <h1 className="text-xl font-bold tracking-tight sm:text-4xl">
+          {isPair ? "Which one's your #1?" : "Which one's better?"}
+        </h1>
+        <FanType list={list} count={ranked} />
+      </div>
 
       <div className="relative grid flex-1 grid-cols-1 grid-rows-[auto_max-content_auto] sm:grid-cols-2 sm:grid-rows-1 sm:gap-6">
         <ChoiceCard
@@ -218,9 +230,9 @@ export default async function HomePage() {
           className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-(--border) bg-(--surface) px-4 py-2.5 text-sm hover:border-(--accent-soft)"
         >
           <span className="text-(--muted)">
-            {guestRanked >= 2 ? (
+            {ranked >= 2 ? (
               <>
-                <span className="font-semibold text-foreground">{guestRanked} songs ranked.</span>{" "}
+                <span className="font-semibold text-foreground">{ranked} songs ranked.</span>{" "}
                 Sign in to save and see your ranking.
               </>
             ) : (
@@ -345,7 +357,7 @@ function ChoiceCard({
           className={`group relative flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-(--border) bg-(--surface) p-3 text-center transition active:scale-[0.985] hover:border-(--accent) hover:bg-(--surface-2) hover:shadow-2xl hover:shadow-(--accent)/15 sm:gap-5 sm:p-8 sm:min-h-[55vh] ${friends?.length ? "pb-10 sm:pb-14" : ""}`}
         >
           <div className="absolute inset-x-0 top-0 h-1 origin-left scale-x-0 bg-(--accent) transition-transform duration-300 group-hover:scale-x-100" />
-          <SongImage song={song} size="lg" />
+          <SongImage song={song} size="rank" />
           <div className="flex w-full flex-col items-center gap-0.5 px-1 wrap-anywhere sm:gap-1">
             <div className="line-clamp-2 text-base font-bold leading-tight sm:text-2xl">
               {song.title}

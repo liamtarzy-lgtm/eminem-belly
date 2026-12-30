@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { shareProfileAction } from "@/lib/friends/profile-actions";
-import { sharedProfilePath } from "@/lib/friends/links";
+import { publicProfilePath, sharedProfilePath } from "@/lib/friends/links";
 import { SocialIcon } from "../../_components/SocialIcon";
 
-export function ShareProfile({ accountId, token }: { accountId: string; token: string | null }) {
+export function ShareProfile({ accountId, token, isPublic }: { accountId: string; token: string | null; isPublic: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [canShare, setCanShare] = useState(false);
@@ -18,14 +18,14 @@ export function ShareProfile({ accountId, token }: { accountId: string; token: s
     setFallback("");
     try {
       let key = token;
-      if (method === "disable" || !key) {
+      if (method === "disable" || (!isPublic && !key)) {
         const result = await shareProfileAction(accountId, method !== "disable");
         if ("error" in result) return setMessage(result.error);
-        if (method === "disable") return setMessage("Link turned off. Only friends can view your profile.");
+        if (method === "disable") return setMessage(isPublic ? "Old link turned off. Your public page is still available." : "Link turned off. Only friends can view your profile.");
         key = result.token;
       }
-      if (!key) return setMessage("Couldn’t create the link. Try again.");
-      const url = window.location.origin + sharedProfilePath(key);
+      if (!isPublic && !key) return setMessage("Couldn’t create the link. Try again.");
+      const url = window.location.origin + (isPublic ? publicProfilePath(accountId) : sharedProfilePath(key!));
       if (method === "share") {
         await navigator.share({ title: "My SongRanker profile", text: "See what we both rank.", url });
       } else {
@@ -57,7 +57,7 @@ export function ShareProfile({ accountId, token }: { accountId: string; token: s
         }}
         className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-2 text-sm font-semibold whitespace-nowrap text-background hover:bg-neutral-300"
       >
-        <SocialIcon name="share" size={16} /> Share profile
+        <SocialIcon name="share" size={16} /> <span>Share<span className="max-sm:sr-only"> profile</span></span>
       </button>
       <dialog
         ref={dialog}
@@ -73,7 +73,8 @@ export function ShareProfile({ accountId, token }: { accountId: string; token: s
             </button>
           </div>
           <p className="mt-2 text-sm leading-relaxed text-neutral-300">
-            Anyone with the link can see your name, photo, bio and all current and future rankings.
+            {isPublic ? "Anyone can find your name, photo, bio and public rankings in search."
+              : "Anyone with this link can see your name, photo, bio, public and unlisted rankings."}{" "}
             Saved songs and Goodreads ratings stay private.
           </p>
           <div className="mt-5 flex gap-2 text-sm font-semibold">
@@ -81,9 +82,9 @@ export function ShareProfile({ accountId, token }: { accountId: string; token: s
               type="button" disabled={busy} onClick={() => send("copy")}
               className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-(--accent) px-3 text-white disabled:opacity-60"
             >
-              <SocialIcon name="copy" size={16} /> {token ? "Copy link" : "Create and copy link"}
+              <SocialIcon name="copy" size={16} /> {isPublic || token ? "Copy link" : "Create and copy link"}
             </button>
-            {canShare && token && (
+            {canShare && (isPublic || token) && (
               <button type="button" disabled={busy} onClick={() => send("share")} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-(--surface-2)">
                 <SocialIcon name="share" size={16} /> Share
               </button>
@@ -93,8 +94,8 @@ export function ShareProfile({ accountId, token }: { accountId: string; token: s
           {fallback && <input readOnly value={fallback} aria-label="Profile link" onFocus={(event) => event.target.select()} className="mt-2 w-full rounded-lg border border-(--border) p-2 text-sm" />}
           {token && (
             <div className="mt-4 border-t border-(--border) pt-3 text-sm text-neutral-400">
-              <button type="button" disabled={busy} onClick={() => send("disable")} className="py-1 font-medium text-(--accent-soft) hover:underline">Turn off profile link</button>
-              <p className="text-xs">Individual list links will still work.</p>
+              <button type="button" disabled={busy} onClick={() => send("disable")} className="py-1 font-medium text-(--accent-soft) hover:underline">{isPublic ? "Turn off old profile link" : "Turn off profile link"}</button>
+              <p className="text-xs">{isPublic ? "Your old link also shows unlisted lists." : "Individual list links will still work."}</p>
             </div>
           )}
         </div>

@@ -7,7 +7,10 @@ const local = process.argv[2] === "--local";
 if (process.argv.length > (local ? 3 : 2)) throw Error("Usage: node scripts/check-search.mjs [--local]");
 const origin = local ? "http://127.0.0.1:3182" : production;
 // Only request public application pages. Never follow arbitrary links from XML or HTML.
-const allowed = /^\/(?:artists|movies|shows|games(?:\/guess-the-song|\/finish-the-bar)?|rank\/[a-z0-9-]+)?$/;
+const allowed = /^\/(?:artists|movies|shows|books|games(?:\/guess-the-song|\/finish-the-bar)?|rank\/[a-z0-9-]+)?$/;
+// Account URLs are discovered through the sitemap. Validate their shapes
+// without bulk-requesting people's pages or printing account IDs in logs.
+const rankingPage = /^\/(?:u\/(?!guest_)[\w-]+(?:\/(?:movies|shows|books))?|share\/(?!guest_)[\w-]+(?:\?list=(?:all|a%3A[1-9]\d*))?)$/;
 const errors = new Map();
 const graph = new Map();
 const missing = [];
@@ -101,18 +104,27 @@ const robots = await read("/robots.txt", "text/plain");
 if (!robots.includes(`Sitemap: ${production}/sitemap.xml`)) issue("/robots.txt", "missing sitemap");
 const xml = await read("/sitemap.xml", "xml");
 const paths = new Set();
+const rankingPages = new Set();
 for (const [, loc] of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
   const path = loc.slice(production.length);
+  if (loc.startsWith(production) && rankingPage.test(path)) {
+    if (rankingPages.has(path)) issue("/sitemap.xml", "duplicate ranking page");
+    rankingPages.add(path);
+    continue;
+  }
   if (!loc.startsWith(production) || !allowed.test(path)) issue("/sitemap.xml", "unexpected URL skipped");
   else if (paths.has(path)) issue(path, "duplicate URL");
   else paths.add(path);
 }
 const artists = [...paths].filter(path => path.startsWith("/rank/"));
-for (const path of ["/", "/artists", "/movies", "/shows", "/games", "/games/guess-the-song", "/games/finish-the-bar"]) {
+for (const path of ["/", "/artists", "/movies", "/shows", "/books", "/games", "/games/guess-the-song", "/games/finish-the-bar"]) {
   if (!paths.has(path)) issue("/sitemap.xml", `missing ${path}`);
 }
 if (!artists.length) issue("/sitemap.xml", "missing artist pages");
 const blocked = [...robots.matchAll(/^disallow:\s*(\/\S*)/gim)].map(m => m[1]);
+if ([...rankingPages].some(path => blocked.some(rule => path.startsWith(rule)))) {
+  issue("/sitemap.xml", "public ranking page disallowed by robots.txt");
+}
 const queue = paths.values();
 async function worker() {
   for (const path of queue) {
@@ -132,6 +144,7 @@ for (const path of paths) {
   if (!path.startsWith("/rank/") && !reached.has(path)) issue(path, "unreachable from home");
 }
 for (const [path, messages] of errors) console.error(path, [...new Set(messages)].join(", "));
+console.log(`${rankingPages.size} public profile and ranking URLs in sitemap`);
 console.log(`${origin} • ${graph.size}/${paths.size} HTML pages • ${artists.length - unreachable.length}/${artists.length} artists linked from home • ${missing.length} artist pages without a song ItemList • ${errors.size} URLs with errors`);
 if (unreachable.length) console.error("Unreachable:", unreachable.join(" "));
 if (missing.length) console.error("Missing songs:", missing.sort().join(" "));

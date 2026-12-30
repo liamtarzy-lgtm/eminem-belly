@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ListKey } from "@/lib/lists";
 import type { ScreenKind } from "@/lib/screen/types";
+import { visibleList } from "./visibility";
 
 export type ProfileMatch = {
   key: ListKey | ScreenKind;
@@ -16,13 +17,16 @@ export type ProfileMatch = {
 type MatchCounts = Record<"songs" | ScreenKind, number>;
 export type ProfileMatches = MatchCounts & { highlights: ProfileMatch[] };
 
-/** The caller must verify the signed-in viewer's friendship with the owner first. */
-export async function getProfileMatches(viewerId: string, ownerId: string): Promise<ProfileMatches> {
+/** The caller verifies access to this profile. Filter the owner's placements
+ * before computing intersections, so even counts can't reveal a hidden pick. */
+export async function getProfileMatches(viewerId: string, ownerId: string, publicOnly = false): Promise<ProfileMatches> {
   if (viewerId === ownerId || [viewerId, ownerId].some((id) => !id || id.startsWith("guest_"))) {
     return { songs: 0, movies: 0, shows: 0, books: 0, highlights: [] };
   }
 
   const { rankings, screenRankings, songs, artists, screenTitles } = schema;
+  const music = visibleList(ownerId, rankings.listKey, publicOnly);
+  const screens = visibleList(ownerId, screenRankings.kind, publicOnly);
   const [counts, highlights] = await Promise.all([
     // A track can appear on several artist lists and All songs. Count it once
     // even if the two people placed it on completely different lists.
@@ -30,7 +34,7 @@ export async function getProfileMatches(viewerId: string, ownerId: string): Prom
       WITH shared_songs AS (
         SELECT song_id FROM ${rankings} WHERE user_id = ${viewerId}
         INTERSECT
-        SELECT song_id FROM ${rankings} WHERE user_id = ${ownerId}
+        SELECT song_id FROM ${rankings} WHERE user_id = ${ownerId} AND ${music}
       )
       SELECT (SELECT count(*) FROM shared_songs) AS songs,
              count(*) FILTER (WHERE mine.kind = 'movies') AS movies,
@@ -39,6 +43,7 @@ export async function getProfileMatches(viewerId: string, ownerId: string): Prom
       FROM ${screenRankings} mine
       JOIN ${screenRankings} theirs USING (kind, title_id)
       WHERE mine.user_id = ${viewerId} AND theirs.user_id = ${ownerId}
+        AND ${visibleList(ownerId, sql`theirs.kind`, publicOnly)}
     `),
 
     // Match withDisplayRanks and withScreenRanks before filtering to top tens.
@@ -49,9 +54,11 @@ export async function getProfileMatches(viewerId: string, ownerId: string): Prom
       WITH placements(category, list_key, user_id, item, position, tied_song, tie_group) AS (
         SELECT 'songs', list_key, user_id, song_id, position, tied_with_song_id, NULL
         FROM ${rankings} WHERE user_id IN (${viewerId}, ${ownerId})
+          AND (user_id = ${viewerId} OR ${music})
         UNION ALL
         SELECT kind, kind, user_id, title_id, position, NULL, nullif(tie_group, '')
         FROM ${screenRankings} WHERE user_id IN (${viewerId}, ${ownerId})
+          AND (user_id = ${viewerId} OR ${screens})
       ), neighbors AS (
         SELECT category, list_key, user_id, item, row_number() OVER list AS n,
                lead(item) OVER list IS NOT NULL AS has_next,

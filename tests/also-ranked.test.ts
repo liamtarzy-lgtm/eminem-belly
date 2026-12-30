@@ -88,4 +88,15 @@ test("friends with rankings on the active list", async (t) => {
     await removeFriend("me", "liam");
     assert.deepEqual(await getFriendsWhoRanked("me", "all"), []);
   });
+
+  await t.test("artist and title links disappear when a list or profile goes private", async () => {
+    await db.insert(schema.rankingVisibility).values([
+      { userId: "z/1", scope: "profile", audience: "private" },
+      { userId: "z/2", scope: "a:1", audience: "private" },
+      { userId: "z/2", scope: "movies", audience: "private" },
+    ]);
+    assert.deepEqual(await getFriendsWhoRanked("me", "a:1"), []);
+    assert.deepEqual(await getFriendsWhoRanked("me", "movies"), []);
+    assert.deepEqual((await getFriendsWhoRanked("me", "a:2")).map((friend) => friend.id), ["z/2"]);
+  });
 });

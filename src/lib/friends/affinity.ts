@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ListKey } from "@/lib/lists";
 import { isScreenKind, type ScreenKind } from "@/lib/screen/types";
+import { visibleToFriends } from "./visibility";
 
 export type FriendRanks = Record<string, { name: string; rank: number }[]>;
 
@@ -38,6 +39,7 @@ export async function getFriendRanks(
       -- Keep friends first so SQLite doesn't scan every ranking for a popular title.
       FROM friends f CROSS JOIN ${table} r
       WHERE r.user_id = f.id AND r.${scope} = ${list}
+        AND ${visibleToFriends(sql`f.id`, list)}
         AND r.${item} IN (${sql.join(
           ids.map((id) => sql`${id}`),
           sql`, `,
@@ -66,7 +68,8 @@ export async function getFriendRanks(
 
   const result: FriendRanks = {};
   for (const { item, name, rank } of rows) {
-    (result[item] ??= []).push({ name: name?.trim() || "A friend", rank });
+    const display = name?.trim();
+    (result[item] ??= []).push({ name: display && !display.includes("@") ? display : "A friend", rank });
   }
   return result;
 }

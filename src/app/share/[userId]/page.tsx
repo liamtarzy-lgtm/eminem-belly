@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
@@ -9,7 +10,9 @@ import { SITE_NAME } from "@/lib/site";
 import { parseRequestRef } from "@/lib/friends/invitation";
 import { getViewerRanks } from "@/lib/friends/comparison";
 import { getViewer } from "@/lib/session";
-import { openMusicPath, rankingPath } from "@/lib/friends/links";
+import { openMusicPath, publicProfilePath, rankingPath } from "@/lib/friends/links";
+import { profileIdentity } from "@/lib/friends/requests";
+import { getVisibility } from "@/lib/friends/visibility";
 import { SongImage } from "../../_components/SongImage";
 import { SharedSongRank, SharedSongControls } from "./SharedSongRank";
 import { FriendRequest } from "./FriendRequest";
@@ -33,9 +36,18 @@ function listQuery(list: ListInfo, eminemKey: string): string {
   return list.key === eminemKey ? "" : `list=${encodeURIComponent(list.key)}`;
 }
 
-function topTitle(who: string, list: ListInfo) {
-  return list.kind === "all" ? `${who}'s all-time top 10` : `${who}'s ${list.label} top 10`;
-}
+const sharedMusic = cache(async (userId: string, raw: string | undefined) => {
+  const [list, eminemKey] = await Promise.all([getSharedMusicList(raw), getEminemListKey()]);
+  const visibility = await getVisibility(userId, list.key);
+  if (visibility.audience === "private") notFound();
+  const [person, ranking] = await Promise.all([
+    db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)).get(),
+    getRanking(userId, list.key),
+  ]);
+  if (!person || !ranking.length) notFound();
+  const user = profileIdentity(person.name, null);
+  return { list, eminemKey, visibility, user, ranking };
+});
 
 export async function generateMetadata({
   params,
@@ -46,29 +58,20 @@ export async function generateMetadata({
 }) {
   const { userId } = await params;
   const sp = await searchParams;
-  const [list, eminemKey] = await Promise.all([
-    getSharedMusicList(sp.list),
-    getEminemListKey(),
-  ]);
-  const user = await db
-    .select({ name: schema.users.name })
-    .from(schema.users)
-    .where(eq(schema.users.id, userId))
-    .get();
-  const who = user?.name ?? "Someone";
+  const { list, eminemKey, visibility, user, ranking } = await sharedMusic(userId, sp.list);
+  const who = user.name;
   const q = listQuery(list, eminemKey);
   const sharePath = `${encodeURIComponent(userId)}${q ? `?${q}` : ""}`;
   const url = `/share/${sharePath}`;
   const ogImage = `/api/og/${sharePath}`;
-  const title = topTitle(who, list);
-  const description =
-    list.kind === "all"
-      ? `${who}'s favorite songs across every artist.`
-      : `${who} ranked ${list.label}'s catalog.`;
+  const title = list.kind === "all" ? `${who}’s favorite songs` : `${who}’s ${list.label} song ranking`;
+  const description = `${ranking.length} ranked · ${ranking.slice(0, 3).map(({ song }) => song.title).join(" · ")}`;
+  const index = visibility.audience === "public" && sp.request === undefined &&
+    (sp.list === undefined || sp.list === list.key);
   return {
     title,
     description,
-    robots: { index: false, follow: false },
+    robots: { index, follow: index },
     alternates: { canonical: url },
     openGraph: {
       url,
@@ -95,12 +98,12 @@ export default async function SharePage({
 }) {
   const { userId } = await params;
   const sp = await searchParams;
-  const [list, eminemKey, viewer] = await Promise.all([
-    getSharedMusicList(sp.list), getEminemListKey(), getViewer(),
-  ]);
+  const viewer = await getViewer();
   if (viewer && !viewer.isGuest && viewer.userId === userId) {
+    const list = await getSharedMusicList(sp.list);
     redirect(openMusicPath(list.key, sp.view === "tiers" ? "tiers" : "list"));
   }
+  const { list, eminemKey, user, visibility, ranking } = await sharedMusic(userId, sp.list);
   const listParam = listQuery(list, eminemKey);
   const requestRef = parseRequestRef(sp.request);
   const requestParam = requestRef ? `request=${requestRef}` : "";
@@ -114,17 +117,7 @@ export default async function SharePage({
     return rankingPath(userId) + (params ? `?${params}` : "");
   };
 
-  const user = await db
-    .select({ name: schema.users.name })
-    .from(schema.users)
-    .where(eq(schema.users.id, userId))
-    .get();
-  if (!user) notFound();
-
-  const [ranking, viewerRanks] = await Promise.all([
-    getRanking(userId, list.key),
-    getViewerRanks(viewer, userId, list.key),
-  ]);
+  const viewerRanks = await getViewerRanks(viewer, userId, list.key);
   const total = ranking.length;
   const ranked = withDisplayRanks(ranking).map((item) => ({
     ...item,
@@ -138,7 +131,9 @@ export default async function SharePage({
           {SITE_NAME}
         </div>
         <h1 className="mt-2 text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl">
-          {user.name ?? "Someone"}&apos;s{" "}
+          {visibility.profile === "public" ? (
+            <Link href={publicProfilePath(userId)} className="hover:underline">{user.name}</Link>
+          ) : user.name}&apos;s{" "}
           {list.kind === "all" ? "all-artist" : list.label} ranking
         </h1>
         {total > 0 && (
@@ -150,7 +145,7 @@ export default async function SharePage({
 
       <FriendRequest
         senderId={userId}
-        name={user.name ?? "Someone"}
+        name={user.name}
         listKey={list.key}
         requestRef={requestRef}
         publicHref={href(listParam)}
@@ -164,7 +159,7 @@ export default async function SharePage({
           <PlaylistButton
             key={userId + list.key + viewParam}
             accountId={viewer.userId}
-            name={`${user.name ?? "SongRanker"} · ${list.label}`}
+            name={`${user.name} · ${list.label}`}
             songs={view === "list" && !showAll ? ranked.slice(0, 10) : ranked}
           />
         </div>
@@ -177,11 +172,7 @@ export default async function SharePage({
         enabled={viewerRanks !== null}
         solo={viewerRanks?.size === 1}
       >
-        {ranked.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-(--border) bg-(--surface) p-10 text-center text-(--muted)">
-            {user.name ?? "This user"} hasn&apos;t ranked any songs yet.
-          </div>
-        ) : view === "list" ? (
+        {view === "list" ? (
           <>
             <Top10View ranked={ranked} total={total} />
             {total > 10 &&

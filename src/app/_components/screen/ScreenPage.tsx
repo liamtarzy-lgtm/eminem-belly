@@ -3,6 +3,8 @@ import Link from "next/link";
 import { SITE_NAME } from "@/lib/site";
 import { getViewer } from "@/lib/session";
 import { screenSharePath } from "@/lib/friends/screen-share";
+import { getVisibility } from "@/lib/friends/visibility";
+import { publicListPath } from "@/lib/friends/links";
 import { bookPicks } from "@/lib/books/catalog";
 import { initialPicks } from "@/lib/screen/catalog";
 import { getOwnScreenRanking, readScreenQueue } from "@/lib/screen/data";
@@ -79,14 +81,15 @@ export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kin
   const [viewer, params] = await Promise.all([getViewer(), searchParams]);
   const genre = kind === "books" ? null : screenGenre(params.genre);
   const view = screenListView(params.view);
-  const [ranking, queue, picks] = await Promise.all([
+  const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
+  const [ranking, queue, picks, visibility] = await Promise.all([
     viewer ? getOwnScreenRanking(viewer.userId, kind) : [],
     viewer
       ? readScreenQueue(viewer.userId, kind, view && kind !== "shows" ? 1 : -1)
       : { items: [], remaining: 0 },
     view ? { items: [], nextOffset: null } : kind === "books" ? bookPicks("") : initialPicks(kind, genre),
+    accountId ? getVisibility(accountId, kind) : null,
   ]);
-  const accountId = viewer && !viewer.isGuest ? viewer.userId : null;
   return (
     <ScreenRanker
       key={`${kind}-${genre}-${view}`}
@@ -94,7 +97,10 @@ export async function ScreenPage({ kind, searchParams }: ScreenPageProps & { kin
       genre={genre}
       view={view}
       accountId={accountId}
-      sharePath={view && ranking.length && accountId ? screenSharePath(accountId, kind) : null}
+      visibility={visibility}
+      sharePath={view && ranking.length && accountId && visibility?.audience !== "private"
+        ? visibility?.audience === "public" ? publicListPath(accountId, kind) : screenSharePath(accountId, kind)
+        : null}
       ranking={ranking}
       queue={queue.items}
       remaining={queue.remaining}

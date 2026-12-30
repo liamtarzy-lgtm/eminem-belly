@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getPendingInvites } from "@/lib/friends/data";
 import { profilePath } from "@/lib/friends/links";
 import { getFriendSummaries } from "@/lib/friends/profile";
 import { getFriendRequests, type PendingRequest } from "@/lib/friends/requests";
+import { visibleToFriends } from "@/lib/friends/visibility";
 import { getMatchupNotifications } from "@/lib/matchups/data";
 import { getCurrentListKey, getListInfo, parseListKey } from "@/lib/lists";
 import { screenNoun } from "@/lib/screen/types";
@@ -31,7 +32,7 @@ async function inviteList(userId: string) {
   const row = await db
     .select({ key: rankings.listKey })
     .from(rankings)
-    .where(eq(rankings.userId, userId))
+    .where(and(eq(rankings.userId, userId), visibleToFriends(userId, rankings.listKey)))
     .orderBy(desc(eq(rankings.listKey, key)), desc(rankings.updatedAt))
     .limit(1)
     .get();
@@ -44,7 +45,7 @@ async function inviteList(userId: string) {
   const fallback = await db
     .select({ kind: screen.kind })
     .from(screen)
-    .where(eq(screen.userId, userId))
+    .where(and(eq(screen.userId, userId), visibleToFriends(userId, screen.kind)))
     .groupBy(screen.kind)
     .orderBy(desc(count()), screen.kind)
     .limit(1)
@@ -77,7 +78,7 @@ export default async function FriendsPage() {
           )}
         </div>
         <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          Friends can see all your current and future rankings. Saved songs and Goodreads ratings stay private.
+          Compare lists with friends. Private profiles, private lists, saved songs and Goodreads ratings stay hidden.
         </p>
       </header>
 
@@ -97,7 +98,16 @@ export default async function FriendsPage() {
           </div>
           {friends.length > 0 && (
             <ul className="mt-2 divide-y divide-(--border) overflow-hidden rounded-2xl border border-(--border) bg-(--surface)">
-              {friends.map((friend) => (
+              {friends.map((friend) => friend.private ? (
+                <li key={friend.id} id={`friend-${friend.id}`} className="flex items-center gap-3 p-4 sm:px-5">
+                  <FriendAvatar name={friend.name} image={null} size={44} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{friend.name}</span>
+                    <span className="text-[13px] text-neutral-400">Private profile</span>
+                  </span>
+                  <DisconnectButton accountId={userId} targetId={friend.id} label={friend.name} kind="friend" />
+                </li>
+              ) : (
                 <li key={friend.id} id={`friend-${friend.id}`} className="scroll-mt-36 md:scroll-mt-24">
                   <Link
                     href={profilePath(friend.id)}
@@ -110,7 +120,7 @@ export default async function FriendsPage() {
                       <span className="block text-[13px] text-neutral-400">
                         {friend.listCount
                           ? `${friend.listCount} ${friend.listCount === 1 ? "list" : "lists"}`
-                          : "No rankings yet"}
+                          : "No shared lists"}
                         {friend.commonArtists > 0 &&
                           ` · ${friend.commonArtists} ${friend.commonArtists === 1 ? "artist" : "artists"} in common`}
                       </span>
@@ -133,19 +143,8 @@ export default async function FriendsPage() {
             </div>
             <h2 className="text-lg font-semibold">Add your first friend</h2>
             <p className="max-w-sm text-sm leading-relaxed text-neutral-400">
-              Search by name to send a friend request. Once they accept, you’ll find their
-              rankings here.
-              {list ? (
-                " You can also invite someone with a link to your list."
-              ) : (
-                <>
-                  {" "}To send an invite link,{" "}
-                  <Link href="/" className="text-(--accent-soft) hover:underline">
-                    start a ranking
-                  </Link>{" "}
-                  first.
-                </>
-              )}
+              Search by name to send a friend request. Once they accept, you’ll see their shared lists here.
+              {list && " You can also invite someone with a link to your list."}
             </p>
           </div>
         )}

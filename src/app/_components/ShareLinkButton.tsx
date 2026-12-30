@@ -159,7 +159,7 @@ export function ShareLinkButton({
         className="flex shrink-0 items-center gap-2 rounded-full border border-(--border) bg-(--surface) px-3 py-2 text-sm font-semibold hover:border-(--accent-soft)"
       >
         <SocialIcon name={fromFriends ? "invite" : "share"} size={16} />
-        {fromFriends ? "Invite a friend" : "Share list"}
+        {fromFriends ? "Invite a friend" : <span className={screen ? "" : "max-sm:sr-only"}>Share list</span>}
       </button>
       <dialog
         ref={dialog}
@@ -209,7 +209,7 @@ export function ShareLinkButton({
             </h3>
             <p className="mt-1 text-sm text-neutral-400">
               Send privately to one person. Only the first browser to open the list can accept.
-              Once you’re friends, you’ll see each other’s current and future rankings.
+              Friends can compare public and unlisted rankings. Private lists stay hidden.
             </p>
             {actions("invite")}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-1 text-xs text-neutral-400">

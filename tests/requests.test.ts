@@ -93,6 +93,39 @@ test("friend search and requests", async (t) => {
     assert.equal((await searchPeople(alice, "Person")).length, 12);
   });
 
+  await t.test("people search links to public rankings only when there is a public list to show", async () => {
+    assert.equal((await searchPeople(bob, "Alice"))[0].publicHref, "/u/" + alice);
+    await db.insert(schema.rankingVisibility).values({ userId: alice, scope: "all", audience: "private" });
+    assert.equal((await searchPeople(bob, "Alice"))[0].publicHref, undefined);
+    await db.insert(schema.screenTitles).values({ kind: "books", id: "b", title: "Novel", genres: [] });
+    await db.insert(schema.screenRankings).values({ userId: alice, kind: "books", titleId: "b", position: 1 });
+    assert.equal((await searchPeople(bob, "Alice"))[0].publicHref, "/u/" + alice);
+    await db.insert(schema.rankingVisibility).values({ userId: alice, scope: "profile", audience: "unlisted" });
+    assert.equal((await searchPeople(bob, "Alice"))[0].publicHref, undefined);
+  });
+
+  await t.test("private profiles disappear from search and reject stale or direct requests", async () => {
+    const [{ token }] = await searchPeople(alice, "Bob");
+    assert.equal(await sendFriendRequest(cam, { userId: bob }), "outgoing");
+    await db.insert(schema.rankingVisibility).values({
+      userId: bob, scope: "profile", audience: "private",
+    });
+    assert.deepEqual(await searchPeople(alice, "Bob"), []);
+    assert.equal(await sendFriendRequest(alice, { token }), "invalid");
+    assert.equal(await sendFriendRequest(alice, { userId: bob }), "invalid");
+    assert.deepEqual(await getFriendRequests(alice), empty);
+    const [prior] = (await getFriendRequests(cam)).outgoing;
+    assert.equal(prior.image, null);
+    assert.equal(await respondToRequest(cam, prior.id, "cancel"), true);
+  });
+
+  await t.test("selecting initials hides the Google photo in search and pending requests", async () => {
+    await db.insert(schema.userProfiles).values({ userId: bob, avatar: "initials" });
+    assert.equal((await searchPeople(alice, "Bob"))[0].image, null);
+    await sendFriendRequest(alice, { userId: bob });
+    assert.equal((await getFriendRequests(alice)).outgoing[0].image, null);
+  });
+
   await t.test("a shared list can prompt a request only between real, distinct accounts", async () => {
     for (const id of [alice, "missing", guest, "missing-email", ""]) {
       assert.equal(await sendFriendRequest(id, { userId: alice }), "invalid");

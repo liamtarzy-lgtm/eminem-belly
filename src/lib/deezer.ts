@@ -366,8 +366,8 @@ export async function fetchArtistSample(artistId: number, allowEmpty = false): P
     .map((t) => toCatalog(t));
 }
 
-export async function buildArtistPreview(artistId: number): Promise<CatalogTrack[]> {
-  return dedupe(await fetchArtistSample(artistId)).slice(0, 25);
+export async function buildArtistPreview(artistId: number, limit = 25): Promise<CatalogTrack[]> {
+  return dedupe(await fetchArtistSample(artistId)).slice(0, limit);
 }
 
 export const getArtistPreview = unstable_cache(buildArtistPreview, ["artist-preview-v1"], {

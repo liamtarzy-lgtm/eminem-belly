@@ -7,6 +7,7 @@ import { areFriends, getFriends } from "./data";
 import { getProfileMatches } from "./profile-matches";
 import { profilePhotos, readProfileSettings, sharedProfileOwner } from "./profile-settings";
 import { profileIdentity } from "./requests";
+import { getVisibility, visibleList, visibleToFriends, type Audience } from "./visibility";
 
 const { users, artists, rankings, songs, screenTitles, screenRankings } = schema;
 
@@ -33,18 +34,19 @@ export async function getFriendSummaries(viewerId: string) {
   if (!viewerId || viewerId.startsWith("guest_")) return [];
   const friends = (await getFriends(viewerId)).filter(({ id }) => !id.startsWith("guest_"));
   if (!friends.length) return [];
-  const ids = friends.map((friend) => friend.id);
+  const ids = friends.filter((friend) => !friend.private).map((friend) => friend.id);
   const [mine, photos, screenCounts] = await Promise.all([
     artistCounts(viewerId),
     profilePhotos(ids),
     db.select({ id: screenRankings.userId, count: countDistinct(screenRankings.kind) })
       .from(screenRankings)
-      .where(inArray(screenRankings.userId, ids))
+      .where(and(inArray(screenRankings.userId, ids), visibleToFriends(screenRankings.userId, screenRankings.kind)))
       .groupBy(screenRankings.userId),
   ]);
   const screens = new Map(screenCounts.map(({ id, count }) => [id, count]));
-  return friends.map(({ id, name, image, lists }) => ({
+  return friends.map(({ id, name, image, lists, private: hidden }) => ({
     id,
+    ...(hidden && { private: true as const }),
     ...profileIdentity(name, image),
     ...(photos.has(id) && { image: photos.get(id)! }),
     listCount: lists.length + (screens.get(id) ?? 0),
@@ -53,12 +55,14 @@ export async function getFriendSummaries(viewerId: string) {
 }
 
 // Read one cover and first pick per list, even for very large catalogs.
-async function musicLists(ownerId: string) {
+async function musicLists(ownerId: string, own: boolean, publicOnly: boolean) {
   const lists = db.select({
     key: rankings.listKey,
     total: count().as("total"),
     first: sql<number>`min(${rankings.position})`.as("first_position"),
-  }).from(rankings).where(eq(rankings.userId, ownerId)).groupBy(rankings.listKey).as("lists");
+  }).from(rankings).where(and(eq(rankings.userId, ownerId),
+    own ? undefined : visibleList(ownerId, rankings.listKey, publicOnly),
+  )).groupBy(rankings.listKey).as("lists");
   const rows = await db.select({
     key: lists.key, count: lists.total, label: artists.name, pictureUrl: artists.pictureUrl,
     title: songs.title, primaryArtist: songs.primaryArtist, art: songs.artUrl,
@@ -84,7 +88,7 @@ async function musicLists(ownerId: string) {
   return music;
 }
 
-async function screenLists(ownerId: string): Promise<ProfileList[]> {
+async function screenLists(ownerId: string, own: boolean, publicOnly: boolean): Promise<ProfileList[]> {
   const rows = await db.select({
     key: screenRankings.kind,
     count: count(),
@@ -96,7 +100,9 @@ async function screenLists(ownerId: string): Promise<ProfileList[]> {
       eq(screenTitles.kind, screenRankings.kind), eq(screenTitles.id, screenRankings.titleId),
       eq(screenRankings.position, 1),
     ))
-    .where(eq(screenRankings.userId, ownerId))
+    .where(and(eq(screenRankings.userId, ownerId),
+      own ? undefined : visibleList(ownerId, screenRankings.kind, publicOnly),
+    ))
     .groupBy(screenRankings.kind)
     .orderBy(screenRankings.kind);
   const labels = { movies: "Movies", shows: "TV shows", books: "Books" };
@@ -108,8 +114,16 @@ async function screenLists(ownerId: string): Promise<ProfileList[]> {
 export async function getRankingProfile(viewerId: string, ownerId: string) {
   if ([viewerId, ownerId].some((id) => !id || id.startsWith("guest_"))) return null;
   const own = viewerId === ownerId;
-  if (!own && !(await areFriends(viewerId, ownerId))) return null;
+  if (!own && (!(await areFriends(viewerId, ownerId)) ||
+    (await getVisibility(ownerId, "profile")).profile === "private")) return null;
   return loadProfile(viewerId, ownerId);
+}
+
+export async function getPublicProfile(ownerId: string, viewerId: string | null) {
+  if ((await getVisibility(ownerId, "profile")).profile !== "public") return null;
+  // Even owners preview the exact selection a visitor can see.
+  const compare = viewerId === ownerId || viewerId?.startsWith("guest_") ? null : viewerId;
+  return loadProfile(compare, ownerId, true);
 }
 
 export async function getSharedProfile(token: string, viewerId: string | null) {
@@ -118,18 +132,21 @@ export async function getSharedProfile(token: string, viewerId: string | null) {
   return loadProfile(viewerId?.startsWith("guest_") ? null : viewerId, ownerId);
 }
 
-async function loadProfile(viewerId: string | null, ownerId: string) {
+async function loadProfile(viewerId: string | null, ownerId: string, publicOnly = false) {
   const own = viewerId === ownerId;
   const compare = viewerId && !own ? viewerId : null;
 
-  const [person, settings, music, screens, totals, mine, matches] = await Promise.all([
+  const [person, settings, music, screens, totals, mine, matches, visibility] = await Promise.all([
     db.select({ name: users.name, image: users.image }).from(users).where(eq(users.id, ownerId)).get(),
     readProfileSettings(ownerId, own),
-    musicLists(ownerId),
-    screenLists(ownerId),
-    db.select({ songs: countDistinct(rankings.songId) }).from(rankings).where(eq(rankings.userId, ownerId)).get(),
+    musicLists(ownerId, own, publicOnly),
+    screenLists(ownerId, own, publicOnly),
+    db.select({ songs: countDistinct(rankings.songId) }).from(rankings)
+      .where(and(eq(rankings.userId, ownerId), own ? undefined : visibleList(ownerId, rankings.listKey, publicOnly))).get(),
     compare ? artistCounts(compare) : null,
-    compare ? getProfileMatches(compare, ownerId) : null,
+    compare ? getProfileMatches(compare, ownerId, publicOnly) : null,
+    own ? db.select({ scope: schema.rankingVisibility.scope, audience: schema.rankingVisibility.audience })
+      .from(schema.rankingVisibility).where(eq(schema.rankingVisibility.userId, ownerId)) : [],
   ]);
   if (!person) return null;
 
@@ -143,12 +160,14 @@ async function loadProfile(viewerId: string | null, ownerId: string) {
     && myTop[1] !== mySecond?.[1] ? top : null;
   const { name, image: googleImage } = profileIdentity(person.name, person.image);
   const avatar = settings?.avatar ?? (googleImage ? "google" : "initials");
+  const audiences = new Map<string, Audience>(visibility.map(({ scope, audience }) => [scope, audience]));
   return {
     id: ownerId,
     name,
     image: avatar === "google" ? googleImage : settings?.photo ?? null,
     bio: settings?.bio ?? "",
-    editor: own ? { googleImage, avatar, shareToken: settings?.shareToken ?? null } : null,
+    editor: own ? { googleImage, avatar, shareToken: settings?.shareToken ?? null,
+      audience: audiences.get("profile") ?? "public", audiences } : null,
     own,
     counts: {
       songs: totals?.songs ?? 0,

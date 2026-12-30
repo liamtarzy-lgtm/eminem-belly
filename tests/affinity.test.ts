@@ -113,4 +113,17 @@ test("friend ranks in matchups", async (t) => {
     assert.deepEqual(await getFriendRanks("me", "shows", [whole]), {});
     assert.deepEqual(await getFriendRanks("me", "a:1", ["4"]), {});
   });
+
+  await t.test("hidden rankings never appear in song or title hints, including ties", async () => {
+    await db.insert(schema.rankingVisibility).values([
+      { userId: "amy", scope: "a:1", audience: "private" },
+      { userId: "zoe", scope: "profile", audience: "private" },
+      { userId: "zoe", scope: "shows", audience: "public" },
+    ]);
+    assert.deepEqual(await getFriendRanks("me", "a:1", ["3"]), {});
+    assert.deepEqual(await getFriendRanks("me", "shows", [one, two]), {
+      [one]: [{ name: "Amy", rank: 1 }],
+    });
+    assert.deepEqual(await getFriendRanks("me", "movies", [whole]), {});
+  });
 });

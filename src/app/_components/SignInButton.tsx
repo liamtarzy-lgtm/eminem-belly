@@ -36,6 +36,10 @@ export function SignInButton({
       >
         {label}
       </button>
+      <p className="mx-auto mt-3 max-w-sm text-center text-xs leading-relaxed text-neutral-400">
+        New profiles and lists are public by default and can appear in search with your name and photo.
+        You can make either private.
+      </p>
     </form>
   );
 }

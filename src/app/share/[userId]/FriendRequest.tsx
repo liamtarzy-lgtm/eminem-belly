@@ -107,12 +107,12 @@ export async function FriendRequest({
           </h2>
           <p className="mt-0.5 text-neutral-400">
             {incoming
-              ? "Friends can see each other’s current and future rankings."
+              ? "Friends can compare public and unlisted rankings."
               : outgoing
                 ? "Waiting for approval."
                 : invite === "expired"
                   ? "This invite expired. You can send a new request."
-                  : "Become friends to see each other’s lists."}
+                  : "Add a friend to compare rankings."}
           </p>
         </div>
         <RequestButtons
@@ -135,7 +135,7 @@ export async function FriendRequest({
         <h2 className="font-semibold wrap-anywhere">{name} sent you a friend request</h2>
       </div>
       <p className="mt-3 text-sm leading-relaxed text-neutral-400">
-        Friends can see each other’s current and future rankings. Saved songs and Goodreads ratings stay private.
+        Friends can compare public and unlisted rankings. Saved songs and Goodreads ratings stay private.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <AcceptRequest

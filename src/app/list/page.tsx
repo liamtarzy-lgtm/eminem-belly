@@ -6,7 +6,7 @@ import {
   getActiveSession,
   getAlbumRankings,
   getRanking,
-  getRankingCount,
+  type RankedSong,
   getSavedSongIds,
   getSavedSongs,
   getStats,
@@ -17,14 +17,17 @@ import { nextQueuedSong, songListVersion } from "@/lib/ranking/rerank";
 import { AlbumList } from "../_components/AlbumList";
 import { ListTabs } from "../_components/ListTabs";
 import { StatStrip } from "../_components/StatStrip";
+import { FanType } from "../_components/FanType";
 import { SavedList } from "../_components/SavedList";
 import { ExportToMusic } from "../_components/ExportToMusic";
 import { PlaylistButton } from "../_components/PlaylistButton";
 import { appleMusicEnabled } from "@/lib/apple/developer";
 import { TierList } from "../_components/TierList";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
+import { VisibilityControl } from "../_components/VisibilityControl";
+import { getVisibility } from "@/lib/friends/visibility";
 import { FriendsWhoRanked } from "../_components/FriendsWhoRanked";
-import { getCurrentList, hasMusicList } from "@/lib/lists";
+import { getCurrentList, hasMusicList, type ListInfo } from "@/lib/lists";
 import { SignInButton } from "../_components/SignInButton";
 
 export const metadata: Metadata = {
@@ -55,10 +58,9 @@ export default async function ListPage({
   if (!viewer || !(await hasMusicList(viewer.userId))) redirect("/");
   const userId = viewer.userId;
   if (viewer.isGuest) {
-    const count = await getRankingCount(userId, list.key);
-    return <SaveGate count={count} label={list.kind === "all" ? "all-artist" : list.label} />;
+    return <SaveGate ranking={await getRanking(userId, list.key)} list={list} />;
   }
-  const [ranking, albumRankings, activeSession, stats, savedIds, savedSongs, queued] =
+  const [ranking, albumRankings, activeSession, stats, savedIds, savedSongs, queued, visibility] =
     await Promise.all([
       getRanking(userId, list.key),
       hasAlbums
@@ -69,6 +71,7 @@ export default async function ListPage({
       getSavedSongIds(userId),
       getSavedSongs(userId),
       nextQueuedSong(userId, list.key),
+      getVisibility(userId, list.key),
     ]);
 
   return (
@@ -82,21 +85,29 @@ export default async function ListPage({
       </Link>
 
       <header className="-mb-2">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="min-w-0 text-xl font-bold tracking-tight wrap-anywhere sm:text-2xl">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="min-w-0 text-lg font-bold tracking-tight wrap-anywhere sm:text-2xl">
             {list.kind === "all" ? "Your all-artist ranking" : `Your ${list.label} ranking`}
           </h1>
-          {ranking.length > 0 && (
-            <ShareLinkButton
-              key={list.key}
-              userId={userId}
-              listKey={list.key}
-              isDefault={list.kind === "artist" && list.curated}
-              label={list.kind === "all" ? "all-artist" : list.label}
-            />
+          {view === "saved" ? (
+            <span className="text-xs text-neutral-400">Saved songs are private</span>
+          ) : (
+            <div className="ml-auto flex items-center gap-2">
+              {ranking.length > 0 && visibility.audience !== "private" && (
+                <ShareLinkButton
+                  key={list.key}
+                  userId={userId}
+                  listKey={list.key}
+                  isDefault={list.kind === "artist" && list.curated}
+                  label={list.kind === "all" ? "all-artist" : list.label}
+                />
+              )}
+              <VisibilityControl key={"visibility:" + list.key} accountId={userId} scope={list.key} {...visibility} />
+            </div>
           )}
         </div>
         {view !== "saved" && <FriendsWhoRanked list={list.key} label={list.label} />}
+        {view !== "saved" && <FanType list={list} ranking={ranking} />}
       </header>
 
       <StatStrip stats={stats} />
@@ -195,9 +206,12 @@ export default async function ListPage({
 }
 
 // Guests can rank freely; keeping and viewing the list takes an account.
-function SaveGate({ count, label }: { count: number; label: string }) {
+function SaveGate({ ranking, list }: { ranking: RankedSong[]; list: ListInfo }) {
+  const count = ranking.length;
+  const label = list.kind === "all" ? "all-artist" : list.label;
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 px-6 py-12 text-center">
+      <FanType list={list} ranking={ranking} />
       <div aria-hidden className="flex w-full flex-col gap-1.5 blur-[5px]">
         {[1, 2, 3, 4, 5].map((n) => (
           <div key={n} className="flex items-center gap-3 rounded-xl bg-(--surface) p-2.5">
