@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildArtistPreview } from "@/lib/deezer";
+import { displayTitle, recordingInfo } from "@/lib/ranking/fan-records";
 import { fanTarget, fanType } from "@/lib/ranking/fan-type";
 
 const eminem = { deezerArtistId: 13, name: "Eminem" };
@@ -62,13 +63,16 @@ test("unrecognized and unrelated titles are never evidence for a style", () => {
   assert.equal(fanType({ ...eminem, deezerArtistId: 1234 }, ranked, [])?.type, "Album explorer");
 });
 
-test("balanced fans keep examples from multiple sounds with equal weight for ties", () => {
+test("mixed tastes name the two sounds and respect a shared first place", () => {
   const ranked = songs(eminem, ["Not Afraid", "Stan", "Without Me", "Mockingbird", "My Name Is", "Venom"]);
   ranked[1].displayRank = 1;
   const result = fanType(eminem, ranked, []);
-  assert.equal(result?.type, "Balanced fan");
-  assert.deepEqual(result.examples.map((e) => e.rank), [1, 1, 3]);
-  assert.equal(new Set(result.examples.map((e) => e.label)).size, 3);
+  assert.match(result!.type, /personal stories/i);
+  assert.match(result!.type, /pump-up/i);
+  assert.deepEqual(result!.examples.map((e) => e.rank), [1, 1]);
+  assert.equal(new Set(result!.examples.map((e) => e.label)).size, 2);
+  [ranked[0], ranked[1]] = [ranked[1], ranked[0]];
+  assert.equal(fanType(eminem, ranked, [])?.type, result!.type);
 });
 
 test("Deezer popularity comparisons use verified sample matches and avoid breaking ties", () => {
@@ -121,4 +125,71 @@ test("the fan-type sample can use the full response while public previews stay c
   })) }));
   assert.equal((await buildArtistPreview(other.deezerArtistId)).length, 25);
   assert.equal((await buildArtistPreview(other.deezerArtistId, 100)).length, 50);
+});
+
+test("technical writing crosses styles and includes credited guest verses", () => {
+  const ranked = songs(eminem, ["Baby", "Caterpillar", "Fuel", "Stan", "Business", "Without Me"]);
+  Object.assign(ranked[1].song, { primaryArtist: "Royce da 5'9", featuredArtists: ["Eminem"] });
+  const result = fanType(eminem, ranked, []);
+  assert.equal(result?.type, "Rhyme technician");
+  assert.match(result.description, /wordplay/);
+  assert.match(result.examples[1].label!, /Guest verse/);
+  Object.assign(ranked[1].song, { featuredArtists: [] });
+  const withoutCredit = fanType(eminem, ranked, [])!;
+  assert.ok(!withoutCredit.examples.some(e => e.title === "Caterpillar"));
+  assert.doesNotMatch(withoutCredit.description, /wordplay/);
+});
+
+test("the same broad categories can yield different sounds from the actual tracks", () => {
+  const cinematic = songs(beatles, ["Because", "I Am The Walrus", "Something", "Oh! Darling", "Hey Bulldog"]);
+  const result = fanType(beatles, cinematic, []);
+  assert.equal(result?.type, "The dramatist");
+  assert.match(result.description, /dramatic arrangements/);
+  const pop = songs(fike, ["White Keys", "Wurli", "Dark", "Think Fast", "Frisky"]);
+  assert.match(fanType(fike, pop, [])!.description, /bittersweet melodies/);
+});
+
+test("original album dates survive expanded editions and remaster labels", () => {
+  const record = (id: number, album: string) => recordingInfo(id, { album, title: "Song (Remastered 2009)", releaseDate: "2009" });
+  assert.equal(record(1, "Revolver (Remastered)").year, 1966);
+  assert.equal(record(1, "1").year, null);
+  assert.equal(record(13, "The Marshall Mathers LP2 (Expanded Edition)").year, 2013);
+  assert.equal(record(13, "Curtain Call").year, null);
+  assert.equal(displayTitle("I Want You (She's So Heavy) (Remastered 2009)"), "I Want You (She's So Heavy)");
+  const picks = songs(eminem, ["Groundhog Day", "Rhyme or Reason", "Evil Twin", "Bad Guy"]);
+  picks.slice(0, 4).forEach(({ song }, i) => { song.album = i ? "The Marshall Mathers LP 2" : "The Marshall Mathers LP2 (Expanded Edition)"; });
+  const result = fanType(eminem, picks, []);
+  assert.match(result!.note!.text, /4 of your top 7.*2013/);
+});
+
+test("an era, trait or album covering the entire list does not prove a preference", () => {
+  const flat = songs(other);
+  flat.forEach(p => { p.song.album = "One record"; p.song.releaseDate = "2023"; });
+  assert.equal(fanType(other, flat, [])?.type, "Personal curator");
+  flat.forEach(p => p.displayRank = 1);
+  assert.equal(fanType(other, flat, sample)?.type, "Shared crown");
+  const spread = songs(other);
+  spread.forEach(({ song }, i) => Object.assign(song, { durationMs: i < 7 ? 300_000 : 135_000 }));
+  assert.equal(fanType(other, spread, [])?.type, "Long-form listener");
+});
+
+test("moving favorites changes the explanation even with identical catalog coverage", () => {
+  const ranked = songs(eminem, ["Rap God", "Lucky You", "Evil Twin", "Mockingbird", "Stan", "Headlights"]);
+  const before = fanType(eminem, ranked, [])!;
+  assert.equal(before.type, "Rhyme technician");
+  for (let i = 0; i < 3; i++) {
+    [ranked[i].song, ranked[i + 3].song] = [ranked[i + 3].song, ranked[i].song];
+  }
+  const after = fanType(eminem, ranked, [])!;
+  assert.equal(after.type, "Marshall at heart");
+  assert.notEqual(before.description, after.description);
+  assert.deepEqual(after.examples.map(e => e.rank), [1, 2, 3]);
+});
+
+test("a song outside the favorites is counted only when tied across the cutoff", () => {
+  const ranked = songs(eminem, ["Groundhog Day", "Baby", "A", "B", "C", "D", "E", "Fuel"]);
+  ranked[7].displayRank = 7;
+  assert.match(fanType(eminem, ranked, [])!.description, /3 of your top 8/);
+  ranked[7].displayRank = 8;
+  assert.ok(!fanType(eminem, ranked, [])!.examples.some(e => e.title === "Fuel"));
 });
