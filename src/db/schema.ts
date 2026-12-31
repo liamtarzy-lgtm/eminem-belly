@@ -9,6 +9,7 @@ import {
   primaryKey,
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
+import type { PlaylistProgress } from "../lib/apple/playlist-ranking";
 import type { MatchupItem } from "../lib/matchups/types";
 
 // ─── Auth.js tables (Drizzle adapter shape) ────────────────────────────
@@ -57,6 +58,18 @@ export const accounts = sqliteTable(
 );
 
 // ─── App tables ────────────────────────────────────────────────────────
+
+// Private Apple Music comparisons never participate in public list queries.
+export const applePlaylistProgress = sqliteTable(
+  "apple_playlist_progress",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    playlistId: text("playlist_id").notNull(),
+    version: integer("version").notNull(),
+    progress: text("progress", { mode: "json" }).$type<PlaylistProgress>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.playlistId] })],
+);
 
 // Opt-in profile fields stay separate from the Google sign-in identity.
 export const userProfiles = sqliteTable("user_profiles", {

@@ -1,10 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { MusicConnectionError } from "@/lib/apple/client";
 import { getPlaylistTracks, type LibraryPlaylist, type PlaylistTrack } from "@/lib/apple/library";
-import { cleanGroups, placement, type Choice, type Groups } from "@/lib/apple/playlist-ranking";
+import { usePlaylistSync, type PlaylistSummary } from "./usePlaylistSync";
+import { compareTrack, type PlaylistProgress, type Choice, type Groups } from "@/lib/apple/playlist-ranking";
 
 const primary = "min-h-12 w-full rounded-xl bg-(--accent) px-4 py-3 text-sm font-semibold text-white hover:bg-red-700";
 const secondary = "min-h-11 px-3 text-sm font-semibold text-neutral-300 hover:text-white";
@@ -12,11 +13,16 @@ const secondary = "min-h-11 px-3 text-sm font-semibold text-neutral-300 hover:te
 type PlaylistData = {
   tracks: Map<string, PlaylistTrack>;
   unavailable: number;
-  groups: Groups;
+  ids: string[];
 };
 
-export function PlaylistRanking({ accountId, playlist, reload }: { accountId: string; playlist: LibraryPlaylist; reload: () => void }) {
-  const key = `songranker.appleMusic.ranking.v1:${encodeURIComponent(accountId)}:${playlist.id}`;
+type SyncProps = {
+  accountId: string;
+  active: boolean;
+  onSaved: (summary: PlaylistSummary) => void;
+};
+
+export function PlaylistRanking({ playlist, reload, ...sync }: SyncProps & { playlist: LibraryPlaylist; reload: () => void }) {
   const [data, setData] = useState<PlaylistData>();
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(0);
@@ -38,11 +44,7 @@ export function PlaylistRanking({ accountId, playlist, reload }: { accountId: st
       } while (cursor);
 
       // Reconcile only after the last page so later tracks keep their ranks.
-      let groups: Groups = [];
-      try {
-        groups = cleanGroups(JSON.parse(localStorage.getItem(key) ?? "[]"), [...tracks.keys()]);
-      } catch { /* Storage is optional. A failed write shows a warning. */ }
-      setData({ tracks, unavailable, groups });
+      setData({ tracks, unavailable, ids: [...tracks.keys()] });
     }
     load().catch(error => {
       if (!active) return;
@@ -50,7 +52,7 @@ export function PlaylistRanking({ accountId, playlist, reload }: { accountId: st
       else setFailed(true);
     });
     return () => { active = false; };
-  }, [key, playlist.id, attempt, reload]);
+  }, [playlist.id, attempt, reload]);
 
   return (
     <section className="space-y-3">
@@ -65,21 +67,64 @@ export function PlaylistRanking({ accountId, playlist, reload }: { accountId: st
       ) : !data.tracks.size ? (
         <p className="text-sm text-neutral-300">No songs available to rank in this playlist.</p>
       ) : (
-        <RankTracks storageKey={key} data={data} />
+        <SavedRanking {...sync} playlistId={playlist.id} data={data} />
       )}
     </section>
   );
 }
 
-type Match = { target: string; opponent: string; choices: Choice[] };
+function SavedRanking({ accountId, playlistId, active, data, onSaved }: SyncProps & {
+  playlistId: string; data: PlaylistData;
+}) {
+  const { progress, version, busy, revision, save, issue, retry, keepAccount, keepDevice } =
+    usePlaylistSync(accountId, playlistId, data.ids, active, onSaved);
+  if (issue?.kind === "account-changed") {
+    return <p role="alert">Your SongRanker account changed. Refresh to continue.</p>;
+  }
+  if (issue?.kind === "conflict") {
+    function describe({ groups, draft }: PlaylistProgress) {
+      const count = groups.flat().length;
+      const target = draft && data.tracks.get(draft.target)?.title;
+      const opponent = draft && data.tracks.get(draft.opponent)?.title;
+      const first = data.tracks.get(groups[0]?.[0])?.title;
+      const detail = target && opponent ? `${target} vs. ${opponent}` : first && `#1 · ${first}`;
+      return `${count} ranked${detail ? " · " + detail : ""}`;
+    }
+    return (
+      <div role="alert" className="space-y-3 rounded-xl border border-(--border) bg-(--surface) p-4 text-sm wrap-anywhere">
+        <p className="font-semibold">Two versions of this ranking</p>
+        <p>Choose which version to keep on all devices.</p>
+        <p><strong>Account</strong> · {describe(issue.current.progress)}</p>
+        <p><strong>This device</strong> · {describe(issue.local.snapshot.progress)}</p>
+        <button className={primary} onClick={keepAccount}>Keep account version</button>
+        <button className={secondary} onClick={keepDevice}>Replace with this device’s version</button>
+      </div>
+    );
+  }
+  return (
+    <>
+      {issue && <div role="alert" className="text-sm text-amber-200">
+        {issue.kind === "invalid"
+          ? <>This change couldn’t be synced. <button className={secondary} onClick={keepAccount}>Discard change and reload</button></>
+          : <>{issue.local ? "Not saved to your account yet." : "Couldn’t load your saved ranking."}
+            <button className={secondary} onClick={retry}>Try again</button></>}
+      </div>}
+      {!progress ? !issue && <p role="status" className="text-sm">Checking your saved ranking…</p> : (
+        <fieldset disabled={busy || !!issue} className="min-w-0 space-y-3">
+          <RankTracks key={revision} data={data} progress={progress} save={save}
+            status={issue ? "Sync paused" : busy ? "Syncing…" : version ? "Saved to SongRanker" : "Saves to SongRanker"} />
+        </fieldset>
+      )}
+    </>
+  );
+}
 
-function RankTracks({ storageKey, data }: { storageKey: string; data: PlaylistData }) {
-  const { tracks, unavailable } = data;
-  const ids = useMemo(() => [...tracks.keys()], [tracks]);
-  const [groups, setGroups] = useState(data.groups);
+function RankTracks({ data, progress, save, status }: {
+  data: PlaylistData; progress: PlaylistProgress; save: (progress: PlaylistProgress) => void; status: string;
+}) {
+  const { tracks, ids, unavailable } = data;
+  const { groups, draft: match } = progress;
   const [previous, setPrevious] = useState<Groups>();
-  const [match, setMatch] = useState<Match>();
-  const [warning, setWarning] = useState(false);
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(50);
@@ -96,24 +141,13 @@ function RankTracks({ storageKey, data }: { storageKey: string; data: PlaylistDa
     return !query || `${song.title} ${song.artist}`.toLowerCase().includes(query);
   });
 
-  function save(result: Groups) {
-    setGroups(result);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(result));
-      setWarning(false);
-    } catch { setWarning(true); }
-  }
-
   function advance(target: string, choices: Choice[] = []) {
-    const step = placement(groups, ids, target, choices);
-    if ("opponent" in step) {
-      setMatch({ target, opponent: step.opponent, choices });
-    } else {
+    const step = compareTrack(groups, ids, target, choices, match?.opponents[0] ?? match?.opponent);
+    save(step);
+    if (!step.draft) {
       setPrevious(groups);
-      save(step.result);
-      setMatch(undefined);
-      const index = step.result.findIndex(group => group.includes(target));
-      const rank = 1 + step.result.slice(0, index).flat().length;
+      const index = step.groups.findIndex(group => group.includes(target));
+      const rank = 1 + step.groups.slice(0, index).flat().length;
       setMessage(`${tracks.get(target)!.title} · #${rank}`);
       setFilter("");
     }
@@ -126,10 +160,9 @@ function RankTracks({ storageKey, data }: { storageKey: string; data: PlaylistDa
         <p className="text-sm font-medium text-neutral-300">{ranks.size} of {ids.length} songs ranked</p>
         <progress className="block h-1 w-full overflow-hidden rounded-full accent-(--accent-soft)" max={ids.length} value={ranks.size} />
         <p className="text-xs leading-relaxed text-neutral-400">
-          Saved in this browser only. Your Apple playlist and other rankings stay the same.
+          <span role="status">{status}</span> · Private to you. Your Apple playlist stays the same.
           {unavailable > 0 && ` Skipped ${unavailable} unavailable ${unavailable === 1 ? "item" : "items"}.`}
         </p>
-        {warning && <p role="alert" className="text-sm text-(--accent-soft)">Storage unavailable. Your changes will be lost when you leave this playlist.</p>}
       </div>
       {match ? (
         <section aria-live="polite" className="text-center">
@@ -151,7 +184,7 @@ function RankTracks({ storageKey, data }: { storageKey: string; data: PlaylistDa
           <div className="mt-2 flex items-center justify-center gap-2">
             {!!match.choices.length && <button className={secondary} onClick={() => advance(match.target, match.choices.slice(0, -1))}>Back</button>}
             <button className={secondary} onClick={() => advance(match.target, [...match.choices, "tie"])}>Tie</button>
-            <button className={secondary} onClick={() => setMatch(undefined)}>Cancel</button>
+            <button className={secondary} onClick={() => save({ groups, draft: null })}>Cancel</button>
           </div>
         </section>
       ) : (
@@ -160,7 +193,7 @@ function RankTracks({ storageKey, data }: { storageKey: string; data: PlaylistDa
             <div className="flex items-center gap-2 rounded-xl bg-(--surface) pl-3 text-sm">
               <p role="status" className="min-w-0 flex-1 wrap-anywhere">{message}</p>
               {previous && <button className={secondary} onClick={() => {
-                save(previous);
+                save({ groups: previous, draft: null });
                 setPrevious(undefined);
                 setMessage("Placement undone.");
               }}>Undo</button>}

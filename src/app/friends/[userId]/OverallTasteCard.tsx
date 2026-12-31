@@ -2,8 +2,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { openMusicPath } from "@/lib/friends/links";
-import { overallGoals, overallUnlock, tasteCardHint } from "@/lib/friends/overall-unlock";
+import { overallGoals, overallUnlock, tasteCardHint, tasteReadiness } from "@/lib/friends/overall-unlock";
 import type { RankingProfile } from "@/lib/friends/profile";
+import { tasteClues } from "@/lib/friends/taste-clues";
 import { getTasteInputs } from "@/lib/friends/taste-inputs";
 import { throughline, type OverallTaste, type TastePick } from "@/lib/friends/throughline";
 import { isScreenKind } from "@/lib/screen/types";
@@ -13,51 +14,115 @@ import styles from "./OverallTasteCard.module.css";
 
 const media = { songs: "Music", movies: "Movie", shows: "TV", books: "Book" };
 
-function TasteProgress({ progress }: { progress: ReturnType<typeof overallUnlock> }) {
+type Progress = ReturnType<typeof overallUnlock>;
+type Clues = ReturnType<typeof tasteClues>;
+
+// The illustration is decorative. The visible question and earned fragment
+// carry the clues, without sending the unrevealed answer to the browser.
+function Mystery({ clues, percent }: { clues: Clues; percent: number }) {
+  const { picks, hint, fragment } = clues;
+  const stage = percent >= 95 ? 4 : percent >= 80 ? 3 : percent >= 60 ? 2 : percent >= 30 ? 1 : 0;
+  return (
+    <div className={styles.mystery} data-stage={stage}>
+      <div className={styles.deck} aria-hidden="true">
+        <svg className={styles.orbit} viewBox="0 0 380 150" fill="none">
+          {Array.from({ length: 8 }, (_, i) => (
+            <ellipse key={i} cx="190" cy="75" rx="183" ry={32 + 3 * i}
+              transform={`rotate(${i * 2 - 11} 190 75)`} />
+          ))}
+          <path d="m50 25 2.5 9L61 36l-8.5 2.3L50 47l-2.4-8.7L39 36l8.6-2zM318 93l2.7 10.3L331 106l-10.3 2.8L318 119l-2.9-10.2L305 106l10.1-2.7zM293 17l1.5 5.5L300 24l-5.5 1.5L293 31l-1.5-5.5L286 24l5.5-1.5zM80 113l1.5 5.5L87 120l-5.5 1.5L80 127l-1.5-5.5L73 120l5.5-1.5z" />
+        </svg>
+        {[0, 1, 2].map(i => {
+          const pick = picks[i];
+          return (
+            <div key={i} className={styles.sleeve} data-slot={i}>
+              <div className={styles.cover}>
+                <span>{pick ? Array.from(pick.title)[0] : "?"}</span>
+                {pick?.image?.startsWith("https://") && <Image alt="" width={120} height={160} unoptimized
+                  referrerPolicy="no-referrer" src={pick.image} />}
+              </div>
+            </div>
+          );
+        })}
+        <span className={styles.lock}><SocialIcon name="lock" size={19} /></span>
+      </div>
+      <div className={styles.clue}>
+        <h3>{hint ?? "What do your favorites say about you?"}</h3>
+        <p>
+          {fragment ?? (percent === 0 ? "Start ranking to reveal your first clue." : "Keep ranking to reveal the next clue.")}
+          {fragment && <span className={styles.redacted} aria-hidden="true"><i /><i /><i /></span>}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+async function OwnerClues({ profile, percent }: { profile: RankingProfile; percent: number }) {
+  const keys = [...profile.general, ...profile.artists.slice(0, 5)].map(list => list.key);
+  const inputs = await getTasteInputs(profile.id, true, false, keys).catch(() => leaders(profile));
+  return <Mystery clues={tasteClues(inputs, percent)} percent={percent} />;
+}
+
+function TasteProgress({ progress, profile }: { progress: Progress; profile: RankingProfile }) {
   const { artistsLeft, moviesLeft, showsLeft, nextArtist } = progress;
+  const percent = tasteReadiness(profile);
   const remaining = nextArtist ? overallGoals.songsPerArtist - nextArtist.count : 0;
   const goals = [
     { label: `Artists · ${overallGoals.songsPerArtist} songs each`, target: overallGoals.artists, left: artistsLeft, href: "/artists" },
     { label: "Movies", target: overallGoals.movies, left: moviesLeft, href: "/movies" },
     { label: "TV shows", target: overallGoals.shows, left: showsLeft, href: "/shows" },
   ];
+  const incomplete = goals.filter(goal => goal.left);
+  const next = incomplete[0];
+  const action = nextArtist
+    ? `Rank ${remaining} more ${remaining === 1 ? "song" : "songs"} by ${nextArtist.label}`
+    : artistsLeft ? (artistsLeft === overallGoals.artists ? "Pick an artist" : "Choose another artist")
+      : `Rank ${next.left} more ${moviesLeft ? "movie" : "TV show"}${next.left === 1 ? "" : "s"}`;
+  const preview = <Mystery clues={tasteClues(leaders(profile), 0)} percent={percent} />;
+  const finalGoal = incomplete.length === 1 && (!artistsLeft || (artistsLeft === 1 && nextArtist));
   return (
     <section className={styles.locked} aria-labelledby="unlock-taste">
       <header>
-        <span className={styles.lock}><SocialIcon name="lock" size={20} /></span>
-        <div>
-          <h2 id="unlock-taste">Your overall taste card</h2>
-          <p>{tasteCardHint(progress)}</p>
-        </div>
+        <h2 id="unlock-taste">Your taste card</h2>
+        <span>{percent}% ready</span>
       </header>
-      <ul>
-        {goals.map(({ label, target, left, href }) => {
-          const done = target - left;
-          const fill = (
-            <>
-              <span>{label}</span>
-              <span className={styles.track} aria-hidden="true">
-                <span style={{ width: `${100 * done / target}%` }} />
-              </span>
-              <span className={styles.tally}>{done}/{target}</span>
-              <SocialIcon name={left ? "arrow" : "check"} size={16} />
-            </>
-          );
-          return (
-            <li key={href}>
-              {left ? <Link href={href} prefetch={false}>{fill}</Link> : <div>{fill}</div>}
-            </li>
-          );
-        })}
-      </ul>
-      {nextArtist && (
-        <a href={openMusicPath(nextArtist.key, "rank")} className={styles.resume}>
-          <span>{artistsLeft === 1
-            ? `Continue with ${nextArtist.label} · ${nextArtist.count}/${overallGoals.songsPerArtist} songs`
-            : `Rank ${remaining} more ${remaining === 1 ? "song" : "songs"} by ${nextArtist.label}`}</span>
-          <SocialIcon name="arrow" />
-        </a>
+      <div role="progressbar" aria-label="Taste card readiness" aria-valuenow={percent} className={styles.meter}>
+        <span style={{ width: percent + "%" }} />
+      </div>
+      {percent < 30 ? preview : (
+        <Suspense key={profile.id + percent} fallback={preview}>
+          <OwnerClues profile={profile} percent={percent} />
+        </Suspense>
       )}
+      {!finalGoal && (
+        <p className={styles.todo}>{tasteCardHint(progress)}</p>
+      )}
+      <a href={nextArtist ? openMusicPath(nextArtist.key, "rank") : next.href} className={styles.resume}>
+        <span>{action}{finalGoal && " to unlock"}</span><SocialIcon name="arrow" />
+      </a>
+      <details className={styles.goals}>
+        <summary>Unlock requirements</summary>
+        <ul>
+          {goals.map(({ label, target, left, href }) => {
+            const done = target - left;
+            const fill = (
+              <>
+                <span>{label}</span>
+                <span className={styles.track} aria-hidden="true">
+                  <span style={{ width: `${100 * done / target}%` }} />
+                </span>
+                <span className={styles.tally}>{done}/{target}</span>
+                <SocialIcon name={left ? "arrow" : "check"} size={16} />
+              </>
+            );
+            return (
+              <li key={href}>
+                {left ? <Link href={href} prefetch={false}>{fill}</Link> : <div>{fill}</div>}
+              </li>
+            );
+          })}
+        </ul>
+      </details>
     </section>
   );
 }
@@ -91,7 +156,7 @@ export function OverallTasteCard({ profile, publicView }: CardProps) {
       fallback={owner ? <p role="status" className={styles.locked}>Finding the connections for your taste card…</p> : null}>
       <UnlockedCard profile={profile} publicView={publicView} />
     </Suspense>
-  ) : <TasteProgress progress={progress} />;
+  ) : <TasteProgress progress={progress} profile={profile} />;
   // The anchor must exist before the comparison finishes streaming.
   return owner ? <div id="taste-card" className="scroll-mt-48 md:scroll-mt-36">{body}</div> : body;
 }

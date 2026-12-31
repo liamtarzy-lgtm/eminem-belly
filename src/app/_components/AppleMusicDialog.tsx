@@ -12,6 +12,7 @@ import {
 } from "@/lib/apple/playlist";
 import { selectList } from "@/lib/ranking/actions";
 import type { MusicSource } from "./AppleMusicButton";
+import type { PlaylistSummary } from "../apple-music/usePlaylistSync";
 import { Library } from "../apple-music/Library";
 import { useSongPicker } from "./useSongPicker";
 
@@ -19,15 +20,17 @@ const primary = "w-full rounded-xl bg-(--accent) px-4 py-3 text-sm font-semibold
 const input = "mt-1 w-full rounded-xl border border-(--border) bg-(--surface) p-3 text-base text-foreground";
 type Props = { accountId: string; source: MusicSource; onClose: () => void };
 
-export function AppleMusicLibrary({ accountId }: { accountId: string }) {
-  return <MusicPanel accountId={accountId} />;
+type LibraryProps = { accountId: string; summaries: PlaylistSummary[] };
+export function AppleMusicLibrary(props: LibraryProps) {
+  return <MusicPanel {...props} />;
 }
 
 export default function AppleMusicDialog(props: Props) {
   return <MusicPanel {...props} />;
 }
 
-function MusicPanel({ accountId, source, onClose }: Props | { accountId: string; source?: undefined; onClose?: undefined }) {
+function MusicPanel({ accountId, source, onClose, summaries }: (Props & { summaries?: never }) |
+  (LibraryProps & { source?: never; onClose?: never })) {
   const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const [state, setState] = useState<"loading" | "ready" | "connected" | "failed">("loading");
@@ -137,7 +140,8 @@ function MusicPanel({ accountId, source, onClose }: Props | { accountId: string;
                 <p className="text-sm leading-relaxed text-neutral-300">
                   {source
                     ? "Review your songs before saving a private playlist in Apple Music."
-                    : "Browse your top artists, playlists and Replay songs. You choose what to rank."}
+                    : summaries.length ? "Connect the same Apple Music library to continue your saved playlist rankings."
+                      : "Browse your top artists, playlists and Replay songs. Playlist rankings sync privately to your SongRanker account."}
                 </p>
               )}
               <button type="button" className={primary} disabled={state === "loading" || busy}
@@ -152,7 +156,7 @@ function MusicPanel({ accountId, source, onClose }: Props | { accountId: string;
           {source
             ? <Playlist source={source} accountId={accountId} onClose={onClose} setBusy={setBusy} reload={reload} />
             : (
-              <Library accountId={accountId} busy={busy} reload={reload}>
+              <Library accountId={accountId} summaries={summaries} busy={busy} reload={reload}>
                 <Replay accountId={accountId} setBusy={setBusy} reload={reload} />
               </Library>
             )}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { overallUnlock, tasteCardHint } from "@/lib/friends/overall-unlock";
+import { overallUnlock, tasteCardHint, tasteReadiness } from "@/lib/friends/overall-unlock";
 
 function artists(...counts: number[]) {
   return counts.map((count, i) => ({
@@ -10,6 +10,19 @@ function artists(...counts: number[]) {
 
 const screens = { movies: 10, shows: 10 };
 const complete = artists(10, 10, 10, 10, 10);
+
+test("readiness counts partial steps without pooling artists or counting a completed category twice", () => {
+  const counts = { movies: 40, shows: 55, books: 42 };
+  const lists = artists(222, 11, 6, 42, 5, 21);
+  assert.equal(tasteReadiness({ artists: [], counts: { movies: 0, shows: 0 } }), 0);
+  assert.equal(tasteReadiness({ counts, artists: [...lists, lists[0], { key: "all", label: "All", count: 99 }] }), 94);
+  for (const [index, expected] of [94, 96, 97, 99, 100].entries()) {
+    lists[2].count = 6 + index;
+    assert.equal(tasteReadiness({ artists: lists, counts }), expected);
+    assert.equal(overallUnlock({ artists: lists, counts }).unlocked, expected === 100);
+  }
+  assert.equal(tasteReadiness({ artists: complete, counts: { movies: 500, shows: 0 } }), 86);
+});
 
 test("the teaser names the remaining songs for a fifth artist, ignoring completed goals", () => {
   const lists = artists(25, 20, 15, 10, 6);

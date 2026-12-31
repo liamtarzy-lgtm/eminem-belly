@@ -4,6 +4,21 @@ export const overallGoals = { artists: 5, songsPerArtist: 10, movies: 10, shows:
 
 type Artist = Pick<ProfileList, "key" | "label" | "count">;
 
+// One step per required pick. Count each artist once, cap each list,
+// and use the closest five so a sixth artist can't make a locked card 100%.
+export function tasteReadiness({ artists, counts }: Parameters<typeof overallUnlock>[0]) {
+  const goals = overallGoals;
+  const best = new Map<string, number>();
+  for (const { key, count } of artists) {
+    if (key.startsWith("a:")) best.set(key, Math.max(best.get(key) ?? 0, count));
+  }
+  const music = [...best.values()].sort((a, b) => b - a).slice(0, goals.artists)
+    .reduce((sum, n) => sum + Math.min(goals.songsPerArtist, n), 0);
+  const done = music + Math.min(goals.movies, counts.movies) + Math.min(goals.shows, counts.shows);
+  const total = goals.artists * goals.songsPerArtist + goals.movies + goals.shows;
+  return Math.round(100 * done / total);
+}
+
 // The profile has already removed lists this viewer can't see. Calculate
 // progress from that selection so the card can't reveal a hidden ranking.
 export function overallUnlock({ artists, counts }: {

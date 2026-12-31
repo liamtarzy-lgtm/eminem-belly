@@ -8,6 +8,7 @@ import { MusicConnectionError } from "@/lib/apple/client";
 import { isMusicViewer } from "@/lib/apple/actions";
 import { searchArtistsAction, selectArtist } from "@/lib/ranking/actions";
 import { ArtistSearch } from "../_components/ArtistPicker";
+import type { PlaylistSummary } from "./usePlaylistSync";
 import { PlaylistRanking } from "./PlaylistRanking";
 
 const tabs = ["Artists", "Playlists", "Replay songs"] as const;
@@ -16,7 +17,9 @@ const action = "min-h-11 px-2 text-sm font-semibold text-(--accent-soft) hover:u
 
 type Props = { accountId: string; reload: () => void };
 
-export function Library({ accountId, busy, children, reload }: Props & { busy: boolean; children: ReactNode }) {
+export function Library({ accountId, busy, children, reload, summaries }: Props & {
+  busy: boolean; children: ReactNode; summaries: PlaylistSummary[];
+}) {
   const [tab, setTab] = useState<typeof tabs[number]>("Artists");
   const [visited, setVisited] = useState(new Set<string>());
   return (
@@ -31,7 +34,7 @@ export function Library({ accountId, busy, children, reload }: Props & { busy: b
         ))}
       </div>
       <div hidden={tab !== "Artists"}><Artists accountId={accountId} reload={reload} /></div>
-      {visited.has("Playlists") && <div hidden={tab !== "Playlists"}><Playlists accountId={accountId} reload={reload} /></div>}
+      {visited.has("Playlists") && <div hidden={tab !== "Playlists"}><Playlists accountId={accountId} reload={reload} summaries={summaries} active={tab === "Playlists"} /></div>}
       {visited.has("Replay songs") && <div hidden={tab !== "Replay songs"}>{children}</div>}
     </section>
   );
@@ -150,7 +153,15 @@ function Artists({ accountId, reload }: Props) {
   );
 }
 
-function Playlists({ accountId, reload }: Props) {
+function Playlists({ accountId, reload, summaries, active }: Props & { summaries: PlaylistSummary[]; active: boolean }) {
+  const [saved, setSaved] = useState(() => new Map(summaries.map(s => [s.id, s])));
+  function update(summary: PlaylistSummary) {
+    setSaved(previous => new Map(previous).set(summary.id, summary));
+  }
+  function label(id: string) {
+    const entry = saved.get(id);
+    return entry?.inProgress ? "Resume comparison" : entry?.ranked ? `${entry.ranked} ranked` : null;
+  }
   const [items, setItems] = useState<LibraryPlaylist[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [next, setNext] = useState<string>();
@@ -177,10 +188,12 @@ function Playlists({ accountId, reload }: Props) {
   if (selected) return (
     <>
       <button className={action} onClick={() => setSelected(undefined)}>← All playlists</button>
-      <PlaylistRanking key={selected.id} accountId={accountId} playlist={selected} reload={reload} />
+      <PlaylistRanking key={selected.id} accountId={accountId} playlist={selected}
+        reload={reload} active={active} onSaved={update} />
     </>
   );
-  const results = items.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const results = items.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => Number(!!label(b.id)) - Number(!!label(a.id)));
   return (
     <>
       <h2 className="mb-3 font-semibold">Your playlists</h2>
@@ -188,7 +201,10 @@ function Playlists({ accountId, reload }: Props) {
       {results.map(item => (
         <button className={row} key={item.id} onClick={() => { setSelected(item); window.scrollTo(0, 0); }}>
           <Tile artwork={item.artwork} name={item.name} />
-          <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
+          <span className="min-w-0 flex-1 font-medium">
+            <span className="block truncate">{item.name}</span>
+            {label(item.id) && <span className="block text-xs text-(--accent-soft)">{label(item.id)}</span>}
+          </span>
           <span className="text-(--accent-soft)" aria-hidden="true">→</span>
         </button>
       ))}

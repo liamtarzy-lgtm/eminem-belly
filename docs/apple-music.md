@@ -1,6 +1,16 @@
 # Apple Music for SongRanker
 
-SongRanker uses [MusicKit on the web](https://developer.apple.com/musickit/) for listener authorization. A signed-in SongRanker account can open Replay from the rank page or create a private playlist from a ranked, saved, or shared song list. Preview builds and local copies without credentials hide the controls.
+SongRanker uses [MusicKit on the web](https://developer.apple.com/musickit/) for listener authorization. A signed-in listener can open Apple Music from the rank page to browse Replay artists, playlists and songs. They can also create a private playlist from a ranked, saved, or shared song list. Preview builds and local copies without credentials hide the controls.
+
+## Ranking an existing playlist
+
+Connect the same Apple Music library on each device and sign in to the same SongRanker account. Open **Playlists** and choose the playlist. Saved rankings appear first among loaded playlists. A comparison resumes with the same pair and previous choices, even if Apple has reordered tracks. A change that removes a required song can invalidate an unfinished comparison. Completed tracks that remain in the playlist keep their order.
+
+Progress is private. SongRanker stores the playlist ID, ordered track IDs, ties, comparison steps and a version number for each account and playlist. Apple credentials, playlist names and artwork stay out of these records. Ranking doesn't edit the playlist or contribute to other rankings or taste cards.
+
+Opening an older browser-only ranking on its original device imports it into an empty account slot. Pending saves can retry when the listener returns. Two conflicting versions require a choice before one replaces the other.
+
+For existing databases run `node --import tsx scripts/migrate-apple-playlists.ts` with the target database environment. This creates the private progress table if needed. The first account lookup also handles a missing table. Run the script with `--env-file=.env.local` before the script path for local development.
 
 ## Playlist selection
 
@@ -31,11 +41,12 @@ Use the SongRanker Media ID with MusicKit enabled and its associated Media Servi
 
 For local development, use the path option in the ignored `.env.local` and restrict file access to the owner. Keep a private backup of the one-time download. For the signing service, configure the first three variables in [Vercel](https://vercel.com/docs/environment-variables/sensitive-environment-variables) for Production only. Use the Secret type for the private key. Never put key material in source control, client variables, screenshots, or logs.
 
-Deploy after configuring the variables. No database migration is required. The token endpoint accepts the SongRanker production origins and local loopback during local testing. Its GET handler requires a signed-in viewer and returns an origin-bound token with private, uncached responses. Apple manages listener authorization in the browser. SongRanker resolves only a selected Replay song against its catalog. The normal list sharing rules apply to completed rankings.
+Deploy after configuring the variables. The token endpoint accepts the SongRanker production origins and local loopback during local testing. Its GET handler requires a signed-in viewer and returns an origin-bound token with private, uncached responses. Apple manages listener authorization in the browser. The normal list sharing rules apply to artist and All songs rankings.
 
 ## Release checks
 
 1. Run `npm test` and `npm run build`. A HEAD request to the production token endpoint tests signing and returns only a status, 204 on success or 503 on failure. The check shares its result for up to one minute per instance. Anonymous GET requests to `/api/apple-music/token` should return 401 when enabled and 404 when disabled.
-2. Sign in, choose **Rank your Apple Music Replay**, and authorize a test listener. Confirm the [latest eligible Replay](https://developer.apple.com/documentation/applemusicapi/get-the-user%27s-replay-data) or the empty state. Choose a song and cancel the comparison to check that the filter stays in place. Verify a completed pick changes only the selected list.
+2. Sign in, choose **Apple Music**, and authorize a test listener. Confirm the [latest eligible Replay](https://developer.apple.com/documentation/applemusicapi/get-the-user%27s-replay-data) or the empty state. Choose a song and cancel the comparison to check that the filter stays in place. Verify a completed pick changes only the selected list.
 3. On **Your list**, review a short playlist. Confirm order and unmatched songs before explicitly choosing **Create private playlist**. Verify it in [Apple Music](https://developer.apple.com/documentation/applemusicapi/create-a-new-library-playlist). Check the library before repeating an interrupted export to avoid duplicates.
-4. Disconnect and confirm a different SongRanker viewer cannot reuse the first listener's Replay.
+4. Stop midway through a playlist comparison, wait for **Saved to SongRanker**, and finish it in another browser. Confirm the first device picks up the saved ranking after returning to Playlists.
+5. Disconnect and confirm a different SongRanker viewer cannot reuse the first listener's Replay or playlist progress.
