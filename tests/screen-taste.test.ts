@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { createClient } from "@libsql/client";
 import { favorites, tasteCard, tones, type TasteTags } from "@/lib/screen/taste";
-import { tasteTags } from "@/lib/screen/taste-model";
+import { lookupTasteTags } from "@/lib/screen/taste-model";
 import type { ScreenTitle } from "@/lib/screen/types";
+
+async function tasteTags(...args: Parameters<typeof lookupTasteTags>) {
+  return (await lookupTasteTags(...args)).tags;
+}
 
 function titles(start = 1) {
   return Array.from({ length: 6 }, (_, i): ScreenTitle => ({
@@ -168,4 +172,55 @@ test("fallback copy for unfamiliar books can use dates or a recurring author wit
   assert.doesNotMatch(card.description, /Private title/);
   books[0].author = books[1].author;
   assert.equal(tasteCard("books", books, new Map())?.type, "Author Loyalist");
+});
+
+test("owners get a safe explanation when remote tagging is deferred", async t => {
+  const {client, requests} = gateway(t);
+  const ranked = titles();
+  await tasteTags(client, "shows", titles(60));
+  const read = () => lookupTasteTags(client, "movies", ranked);
+  process.env.FAN_ANALYSIS_DAILY_LIMIT = "0";
+  assert.match((await read()).note ?? "", /switched off/);
+  process.env.FAN_ANALYSIS_DAILY_LIMIT = "1";
+  assert.match((await read()).note ?? "", /daily limit/);
+  process.env.FAN_ANALYSIS_DAILY_LIMIT = "20";
+  await client.execute("INSERT INTO fan_artist_cache (artist_id,version,retry_at) VALUES(0,1,unixepoch()+600)");
+  assert.match((await read()).note ?? "", /paused/);
+  assert.equal(requests.length, 1);
+  await client.execute("DELETE FROM fan_artist_cache WHERE artist_id=0");
+  const ok = await read();
+  assert.equal(ok.note, undefined);
+  assert.equal(ok.tags.size, 5);
+});
+
+test("provider errors never expose the original response or trigger a second charge", async t => {
+  const {client} = gateway(t);
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return Response.json({ error: { message: "billing requires top up, confidential text" } }, { status: 403 });
+  });
+  const ranked = titles();
+  const result = await lookupTasteTags(client, "movies", ranked);
+  assert.match(result.note ?? "", /credits/);
+  assert.doesNotMatch(JSON.stringify(result), /confidential|billing/);
+  assert.match((await lookupTasteTags(client, "movies", ranked)).note ?? "", /waiting/);
+  assert.equal(calls, 1);
+});
+
+test("an offline preview separates local predictions from remote model tags", async t => {
+  const {client, requests} = gateway(t);
+  process.env.FAN_ANALYSIS_DAILY_LIMIT = "0";
+  const titles = ["Breaking Bad", "The Wire", "Fargo", "Better Call Saul", "The Sopranos"];
+  const ranked = titles.map((title, i) => ({ title, year: null, id: "tt032123" + i, poster: null, genres: ["Crime", "Drama"] }));
+  const result = await lookupTasteTags(client, "shows", ranked);
+  const card = tasteCard("shows", ranked, result.tags);
+  assert.equal(requests.length, 0);
+  assert.ok(card?.matched);
+  assert.equal(card.assisted, false);
+  assert.match(result.note ?? "", /switched off/);
+  const remote = tasteCard("shows", ranked, new Map(ranked.map(item => [item.id, ["wit"]])));
+  assert.ok(remote?.assisted);
+  assert.equal(remote.matched, false);
+  assert.notEqual(card.type, remote.type);
 });

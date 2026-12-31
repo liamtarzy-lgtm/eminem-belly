@@ -1,4 +1,5 @@
 import { bookWords } from "@/lib/books/identity";
+import { localTasteTags } from "./taste-local";
 import { seasonOptions } from "./seasons";
 import type { ScreenKind, ScreenTitle } from "./types";
 
@@ -24,6 +25,9 @@ const cards: Record<Tone, [string, string]> = {
 };
 
 const mixed: Partial<Record<string, [string, string]>> = {
+  "suspense+wit": ["Deadpan Daredevil", "You like the kind of tension where one terrible decision can make you laugh and gasp in the same breath."],
+  "puzzle+wit": ["Comedy Sleuth", "You keep track of the clues, even when the best witness is busy delivering a punchline."],
+  "drama+wit": ["Bittersweet Regular", "You like a sharp joke that catches you off guard, then breaks your heart on the way out."],
   "dread+wit": ["Gallows Humor", "You like a laugh at the worst possible moment, preferably just before the lights go out."],
   "puzzle+wonder": ["Cosmic Detective", "You love a good mystery even more when the laws of physics are among the suspects."],
   "romance+wit": ["The Banter Fan", "You’re rooting for the two people who can’t stop arguing long enough to admit they’re in love."],
@@ -109,10 +113,13 @@ export function tasteCard(kind: ScreenKind, ranking: ScreenTitle[], tags: TasteT
   const top = favorites(ranking);
   const scores = new Map<Tone, number>();
   let assisted = false;
+  let matched = false;
   for (const { item, weight } of top) {
     const known = tags.get(item.id);
-    const labels = known?.length ? known : localTags(item);
+    const predicted = known?.length ? known : localTasteTags(item);
+    const labels = predicted.length ? predicted : localTags(item);
     if (known?.length) assisted = true;
+    else if (predicted.length) matched = true;
     for (const tag of labels) scores.set(tag, (scores.get(tag) ?? 0) + weight / labels.length);
   }
   // Stable secondary ordering makes tied rankings independent of storage order.
@@ -128,5 +135,5 @@ export function tasteCard(kind: ScreenKind, ranking: ScreenTitle[], tags: TasteT
     credit: kind === "books" ? item.author ?? "" : String(item.year ?? ""),
     image: item.poster,
   }));
-  return { type, description, assisted, total: ranking.length, picks };
+  return { type, description, assisted, matched, total: ranking.length, picks };
 }

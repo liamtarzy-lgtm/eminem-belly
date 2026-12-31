@@ -9,6 +9,10 @@ import { SITE_URL } from "@/lib/site";
 import { SocialIcon } from "../SocialIcon";
 import { category, drawCard, palettes, prepare } from "./art";
 
+function analysis(data: Prepared["data"]) {
+  return data.assisted ? "assisted" : data.matched ? "local_model" : "catalog";
+}
+
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 type Preview = { file: File; url: string; canShare: boolean; canCopy: boolean; color: number };
 
@@ -54,7 +58,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
       if (request !== revision.current || !dialog.current?.open) return;
       setPrepared(ready);
       setPreview(makePreview(file, color));
-      if (!existing) track("taste_card_viewed", { ...fields, analysis: ready.data.assisted ? "assisted" : "catalog" });
+      if (!existing) track("taste_card_viewed", { ...fields, analysis: analysis(ready.data) });
     } catch {
       if (request !== revision.current) return;
       track("taste_card_failed", fields);
@@ -69,7 +73,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
     dialog.current?.showModal();
     setMessage("");
     if (!preview) void create(0);
-    else track("taste_card_viewed", { ...fields, analysis: prepared?.data.assisted ? "assisted" : "catalog" });
+    else if (prepared) track("taste_card_viewed", { ...fields, analysis: analysis(prepared.data) });
   }
 
   async function send(method: "share" | "copy") {
@@ -175,6 +179,18 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
               <p role="status" className="mt-3 text-center text-xs text-neutral-400">
                 {message || ((data.assisted ? "AI helped tag favorites. " : "") + "Only the card is shared. Your list settings stay the same.")}
               </p>
+              {kind !== "songs" && (
+                <details className="mt-2 text-center text-xs leading-relaxed text-neutral-400">
+                  <summary className="cursor-pointer text-neutral-300">How this was made</summary>
+                  <p className="mt-1">
+                    Your top five shape your type. Tied picks count equally.
+                    {data.assisted && " AI tagged public catalog entries."}
+                    {data.matched && " SongRanker’s local model matched your favorites with similar works in a labeled collection."}
+                    {!data.assisted && !data.matched && " SongRanker used patterns in your catalog details."}
+                    {data.note && " " + data.note}
+                  </p>
+                </details>
+              )}
             </>
           ) : failed ? (
             <div className="space-y-4 py-12 text-center">

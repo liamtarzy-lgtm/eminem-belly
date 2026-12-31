@@ -5,6 +5,8 @@ export type TasteCardData = {
   type: string;
   description: string;
   assisted: boolean;
+  note?: string;
+  matched?: boolean;
   label?: string;
   total: number;
   picks: { title: string; credit: string; image: string | null }[];

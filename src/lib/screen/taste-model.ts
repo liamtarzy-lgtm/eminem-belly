@@ -10,6 +10,28 @@ import { isScreenId } from "./seasons";
 import { favorites, tones, type TasteTags } from "./taste";
 import type { ScreenKind, ScreenTitle } from "./types";
 
+// These short explanations are the only provider status visible in a
+// signed-in card. Never expose provider messages, prompts or credentials.
+const issues = {
+  disabled: "Cloud tagging is switched off.",
+  unavailable: "These favorites don’t have eligible public catalog entries.",
+  storage: "The shared tag library is temporarily unavailable.",
+  capacity: "Cloud tagging has reached its daily limit.",
+  cooldown: "These titles are waiting for another tagging attempt.",
+  paused: "Cloud tagging is paused after a service interruption.",
+  access: "The tagging service didn’t authorize the request.",
+  credits: "The tagging service needs credits before it can label more titles.",
+  model: "The selected cloud model is unavailable.",
+  format: "The tagging service returned incomplete or unrecognized labels.",
+  limit: "The tagging service is limiting requests.",
+  offline: "The tagging service didn’t respond in time.",
+  unknown: "The tagging service didn’t recognize these titles.",
+} as const;
+
+class TaggingFailure extends Error {
+  constructor(readonly issue: keyof typeof issues) { super("Tagging unavailable"); }
+}
+
 const version = 1;
 const maxWorks = 10;
 const tagList = z.array(z.enum(tones)).max(2).refine(tags => new Set(tags).size === tags.length);
@@ -29,7 +51,7 @@ function publicWorks(kind: ScreenKind, ranking: ScreenTitle[]) {
 
 async function classify(kind: ScreenKind, items: ScreenTitle[], model: string) {
   const token = process.env.AI_GATEWAY_API_KEY || await getVercelOidcToken().catch(() => null);
-  if (!token) throw new Error("Identity unavailable");
+  if (!token) throw new TaggingFailure("access");
   const rows = items.map((item, i) => [i + 1, item.title, kind === "books" ? item.author : item.year]);
   const schema = {
     type: "object", required: ["works"], additionalProperties: false,
@@ -50,20 +72,28 @@ async function classify(kind: ScreenKind, items: ScreenTitle[], model: string) {
       ],
     }),
   });
-  if (!response.ok) throw new Error("Gateway unavailable");
+  if (!response.ok) {
+    const message = (await response.json().catch(() => null))?.error?.message;
+    const text = typeof message === "string" ? message : "";
+    if (response.status === 402 || /credit|balance|billing|payment required/i.test(text)) throw new TaggingFailure("credits");
+    if ([401, 403].includes(response.status)) throw new TaggingFailure("access");
+    if (response.status === 429) throw new TaggingFailure("limit");
+    if (response.status === 404 || /model/i.test(text)) throw new TaggingFailure("model");
+    throw new TaggingFailure(response.status === 400 ? "format" : "offline");
+  }
   const choice = (await response.json())?.choices?.[0];
   const raw = choice?.message?.content;
   if (choice?.finish_reason !== "stop" || typeof raw !== "string" || raw.length > 5000) {
-    throw new Error("Incomplete result");
+    throw new TaggingFailure("format");
   }
   const { works } = resultSchema.parse(JSON.parse(raw));
   const labels: TasteTags = new Map();
   for (const { row, tags } of works) {
     const item = items[row - 1];
-    if (!item || labels.has(item.id)) throw new Error("Unknown or repeated row");
+    if (!item || labels.has(item.id)) throw new TaggingFailure("format");
     labels.set(item.id, tags);
   }
-  if (labels.size !== items.length) throw new Error("Missing row");
+  if (labels.size !== items.length) throw new TaggingFailure("format");
   return labels;
 }
 
@@ -83,7 +113,7 @@ async function reserve(client: Client, kind: ScreenKind, ids: string, limit: num
   const day = new Date().toISOString().slice(0, 10);
   // One write transaction claims only missing works and charges one attempt
   // against both budgets. No charge when another request holds all leases.
-  const [claimed] = await client.batch([
+  const [claimed, , , state] = await client.batch([
     {
       sql: `INSERT INTO screen_taste_cache (kind, item_id, version, lease_token, retry_at)
             SELECT ?, value, ?, ?, unixepoch() + 60 FROM json_each(?)
@@ -103,15 +133,29 @@ async function reserve(client: Client, kind: ScreenKind, ids: string, limit: num
             ON CONFLICT (day) DO UPDATE SET attempts = attempts + 1`,
       args: [day, kind, ids, version, token],
     })),
+    {
+      sql: `SELECT CASE
+              WHEN EXISTS (SELECT 1 FROM fan_artist_cache WHERE artist_id = 0 AND retry_at > unixepoch()) THEN 'paused'
+              WHEN EXISTS (SELECT 1 FROM screen_taste_usage WHERE day = ? AND attempts >= 5)
+                OR EXISTS (SELECT 1 FROM fan_daily_usage WHERE day = ? AND attempts >= ?) THEN 'capacity'
+              ELSE 'cooldown' END AS reason`,
+      args: [day, day, limit],
+    },
   ], "write");
-  return { token, claimed: new Set(claimed.rows.map(row => row.item_id)) };
+  const reason = state.rows[0].reason;
+  return { token, claimed: new Set(claimed.rows.map(row => row.item_id)),
+    reason: reason === "capacity" || reason === "paused" ? reason : "cooldown" } as const;
 }
 
-export async function tasteTags(client: Client, kind: ScreenKind, ranking: ScreenTitle[]): Promise<TasteTags> {
+export async function lookupTasteTags(client: Client, kind: ScreenKind, ranking: ScreenTitle[]) {
   const tags: TasteTags = new Map();
-  if (ranking.length < 5) return tags;
+  function result(reason?: keyof typeof issues) {
+    const usable = [...tags.values()].some(list => list.length);
+    return { tags, note: usable ? undefined : issues[reason ?? "unknown"] };
+  }
+  if (ranking.length < 5) return result("unavailable");
   const items = publicWorks(kind, ranking);
-  if (!items.length) return tags;
+  if (!items.length) return result("unavailable");
   const config = fanConfig();
   const ids = JSON.stringify(items.map(item => item.id));
   try {
@@ -129,22 +173,29 @@ export async function tasteTags(client: Client, kind: ScreenKind, ranking: Scree
       const parsed = tagList.safeParse(JSON.parse(String(row.payload)));
       if (parsed.success) tags.set(String(row.item_id), parsed.data);
     }
-    if (!config || tags.size === items.length) return tags;
-    const { token, claimed } = await reserve(client, kind, ids, config.limit);
-    if (!claimed.size) return tags;
+    if (!config) return result("disabled");
+    if (tags.size === items.length) return result();
+    const { token, claimed, reason } = await reserve(client, kind, ids, config.limit);
+    if (!claimed.size) return result(reason);
     const missing = items.filter(item => claimed.has(item.id));
     // Failed or malformed responses cool down for one day. The cache
     // contains only enum tags keyed by public work, never a person's picks.
-    const labels = await classify(kind, missing, config.model).catch(() => null);
+    let issue: keyof typeof issues | undefined;
+    const labels = await classify(kind, missing, config.model).catch(error => {
+      issue = error instanceof TaggingFailure ? error.issue
+        : error instanceof SyntaxError || error instanceof z.ZodError ? "format" : "offline";
+      console.warn("Taste tagging unavailable", { kind, issue });
+      return null;
+    });
+    labels?.forEach((value, key) => tags.set(key, value));
     await client.batch(missing.map(item => ({
       sql: `UPDATE screen_taste_cache SET payload = ?, lease_token = NULL, retry_at = ?
             WHERE kind = ? AND item_id = ? AND version = ? AND lease_token = ? AND retry_at > unixepoch()`,
       args: [labels ? JSON.stringify(labels.get(item.id)) : null,
         labels ? 0 : Math.floor(Date.now() / 1000) + 86400, kind, item.id, version, token],
     })), "write");
-    labels?.forEach((value, key) => tags.set(key, value));
+    return result(issue);
   } catch {
-    // Missing storage or an exhausted service must never prevent a local result.
+    return result(config ? "storage" : "disabled");
   }
-  return tags;
 }

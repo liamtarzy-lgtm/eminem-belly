@@ -30,7 +30,7 @@ const fields = {
   view: ["tiers", "list", "songs", "albums", "saved"],
   method: ["copy", "share", "google"],
   milestone: [1, 5, 10, 25, 50],
-  analysis: ["catalog", "assisted"],
+  analysis: ["catalog", "assisted", "local_model"],
 } as const;
 
 export type EventFields = { [K in keyof typeof fields]?: typeof fields[K][number] };
