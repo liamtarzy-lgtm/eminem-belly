@@ -104,27 +104,21 @@ export function ProfileView({ profile, viewerId, token, action, publicView = fal
         </dl>
       </header>
 
+      <Suspense fallback={null} key={id + (publicView ? "/public" : own ? "/owner" : "/shared")}>
+        <OverallTasteCard profile={profile} publicView={publicView} />
+      </Suspense>
       {listCount ? (
         <>
-          <Suspense fallback={null} key={id + (publicView ? "/public" : own ? "/owner" : "/shared")}>
-            <OverallTasteCard profile={profile} publicView={publicView} />
-          </Suspense>
           {profile.overlap && <TasteComparison publicView={publicView} token={token} profile={profile} overlap={profile.overlap} />}
           <div id="lists" className="flex scroll-mt-48 flex-col gap-6 md:scroll-mt-36">
             {general.length > 0 && <RankingLists publicView={publicView} token={token} title="Lists" profile={profile} lists={general} />}
             {artists.length > 0 && <RankingLists publicView={publicView} token={token} title="Most-ranked artists" profile={profile} lists={artists} />}
           </div>
         </>
-      ) : (
+      ) : !own && (
         <section className="rounded-2xl border border-dashed border-(--border) px-6 py-10 text-center">
           <h2 className="font-semibold">No rankings yet</h2>
-          {own ? (
-            <Link href="/" className="mt-2 inline-block text-sm font-medium text-(--accent-soft) hover:underline">
-              Start your first ranking →
-            </Link>
-          ) : (
-            <p className="mt-1 text-sm text-neutral-400">No lists are visible here yet.</p>
-          )}
+          <p className="mt-1 text-sm text-neutral-400">No lists are visible here yet.</p>
         </section>
       )}
       {!own && !token && !publicView && viewerId && <DisconnectButton accountId={viewerId} kind="friend" targetId={id} label={name} />}

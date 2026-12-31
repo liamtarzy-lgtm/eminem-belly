@@ -78,9 +78,9 @@ export async function Landing() {
         </h1>
         <p className="mx-auto max-w-xl text-pretty text-(--muted) sm:text-lg">
           What kind of fan are you? Pick an artist and rank five songs, then sign in
-          to see your list and make a{" "}
+          to see your list and make an artist card. Keep ranking to unlock your{" "}
           <Link href="/taste-cards" prefetch={false} className="text-neutral-200 underline decoration-white/40 underline-offset-4 hover:text-white">
-            SongRanker taste card
+            overall SongRanker taste card
           </Link>.
         </p>
         <div className="mx-auto w-full max-w-md">

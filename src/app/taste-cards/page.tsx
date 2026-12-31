@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { overallGoals } from "@/lib/friends/overall-unlock";
 import { throughline, type TastePick } from "@/lib/friends/throughline";
 import { SITE_NAME, SITE_OG_IMAGE, SITE_URL } from "@/lib/site";
 import { TasteStory } from "../friends/[userId]/OverallTasteCard";
@@ -79,8 +80,9 @@ export default function TasteCardsPage() {
       <section aria-labelledby="make-card">
         <h2 id="make-card" className="text-2xl font-bold tracking-tight">Make your own taste card</h2>
         <p className="mt-2 leading-relaxed text-pretty text-neutral-300">
-          Rank favorites in at least two categories. SongRanker compares the top picks from each list.
-          Even if you’ve ranked hundreds of songs, your favorite book gets just as much say.
+          Rank {overallGoals.songsPerArtist} songs each by {overallGoals.artists} different artists,{" "}
+          {overallGoals.movies} movies and {overallGoals.shows} TV shows to unlock your overall taste card.
+          Books are optional. If you rank them, they get just as much say as your music, movies and TV shows.
         </p>
         <div className="my-5 grid grid-cols-2 gap-2">
           {categories.map(([href, label]) => (
@@ -93,10 +95,11 @@ export default function TasteCardsPage() {
         <p className="leading-relaxed text-pretty text-neutral-300">
           Sign in to save your rankings. Open <Link href="/friends" prefetch={false}
             className="font-semibold text-(--accent-soft) hover:underline">Friends</Link> and choose <strong>Your profile</strong> to
-          see your card. Tap <strong>Why these picks?</strong> for the details or <strong>Share card</strong> to save an image.
+          track your progress. Once you unlock your card, tap <strong>Why these picks?</strong> for the details
+          or <strong>Share card</strong> to save an image.
         </p>
         <p className="mt-4 border-t border-(--border) pt-4 text-sm leading-relaxed text-pretty text-neutral-400">
-          Visitors see a card based only on lists they can view. Your own card can include private picks, so check the preview before sharing.
+          Visitors only see a card if the lists they can view meet the same goals. Your own card can include private picks, so check the preview before sharing.
         </p>
       </section>
     </div>

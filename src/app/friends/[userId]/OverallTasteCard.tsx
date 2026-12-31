@@ -1,12 +1,65 @@
 import Image from "next/image";
+import Link from "next/link";
+import { openMusicPath } from "@/lib/friends/links";
+import { overallGoals, overallUnlock } from "@/lib/friends/overall-unlock";
 import type { RankingProfile } from "@/lib/friends/profile";
 import { getTasteInputs } from "@/lib/friends/taste-inputs";
 import { throughline, type OverallTaste, type TastePick } from "@/lib/friends/throughline";
 import { isScreenKind } from "@/lib/screen/types";
 import { OverallCardButton } from "../../_components/taste/TasteCard";
+import { SocialIcon } from "../../_components/SocialIcon";
 import styles from "./OverallTasteCard.module.css";
 
 const media = { songs: "Music", movies: "Movie", shows: "TV", books: "Book" };
+
+function TasteProgress({ progress }: { progress: ReturnType<typeof overallUnlock> }) {
+  const { artistsLeft, moviesLeft, showsLeft, nextArtist } = progress;
+  const remaining = nextArtist ? overallGoals.songsPerArtist - nextArtist.count : 0;
+  const goals = [
+    { noun: "artist", target: overallGoals.artists, left: artistsLeft, href: "/artists" },
+    { noun: "movie", target: overallGoals.movies, left: moviesLeft, href: "/movies" },
+    { noun: "TV show", target: overallGoals.shows, left: showsLeft, href: "/shows" },
+  ];
+  return (
+    <section className={styles.locked} aria-labelledby="unlock-taste">
+      <header>
+        <span className={styles.lock}><SocialIcon name="lock" size={20} /></span>
+        <div>
+          <h2 id="unlock-taste">Unlock your overall taste card</h2>
+          <p>Each artist counts once you rank {overallGoals.songsPerArtist} of their songs.</p>
+        </div>
+      </header>
+      <ul>
+        {goals.map(({ noun, target, left, href }) => {
+          const done = target - left;
+          const fill = (
+            <>
+              <span>
+                {left ? `Rank ${left} ${done ? "more " : ""}${noun}${left === 1 ? "" : "s"}` : `${target} ${noun}s ranked`}
+              </span>
+              <span className={styles.track} aria-hidden="true">
+                <span style={{ width: `${100 * done / target}%` }} />
+              </span>
+              <span className={styles.tally}>{done}/{target}</span>
+              <SocialIcon name={left ? "arrow" : "check"} size={16} />
+            </>
+          );
+          return (
+            <li key={noun}>
+              {left ? <Link href={href} prefetch={false}>{fill}</Link> : <div>{fill}</div>}
+            </li>
+          );
+        })}
+      </ul>
+      {nextArtist && (
+        <a href={openMusicPath(nextArtist.key, "rank")} className={styles.resume}>
+          <span>Rank {remaining} more {remaining === 1 ? "song" : "songs"} by {nextArtist.label}</span>
+          <SocialIcon name="arrow" />
+        </a>
+      )}
+    </section>
+  );
+}
 
 // If the extended lookup is unavailable the visible profile already has
 // one pick per list. Never infer screen identities from ambiguous titles.
@@ -27,14 +80,9 @@ function leaders(profile: RankingProfile) {
 // Only used inside ProfileView, after the profile route verifies access.
 // A public preview always recomputes from public inputs, even for its owner.
 export async function OverallTasteCard({ profile, publicView }: { profile: RankingProfile; publicView: boolean }) {
-  const { id, own, counts, editor } = profile;
-  if (Object.values(counts).filter(Boolean).length < 2) {
-    return own ? (
-      <p className="rounded-2xl border border-dashed border-white/20 px-4 py-3 text-center text-sm text-neutral-300">
-        Rank something in a second category to unlock your overall taste card.
-      </p>
-    ) : null;
-  }
+  const { id, own, editor } = profile;
+  const progress = overallUnlock(profile);
+  if (!progress.unlocked) return own && !publicView ? <TasteProgress progress={progress} /> : null;
   const visibleKeys = [...profile.general, ...profile.artists.slice(0, 5)].map(list => list.key);
   const inputs = await getTasteInputs(id, own, publicView, visibleKeys).catch((error: unknown) => {
     // Never log the query, bound parameters or account information.

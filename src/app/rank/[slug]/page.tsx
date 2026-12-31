@@ -223,7 +223,7 @@ export default async function RankArtistPage({
           Pick a winner or call a tie. You can preview a song or swap it for another
           if you don’t know it. Start without an account, then sign in to save your
           {" "}{artist.name} ranking, see your tier list and share your top 10 with friends.
-          {" "}Rank a second category to see how your music fits into your{" "}
+          {" "}See how your music, movies and TV shows come together on your{" "}
           <Link href="/taste-cards" className="text-(--accent-soft) hover:underline" prefetch={false}>
             overall SongRanker taste card
           </Link>.
