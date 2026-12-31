@@ -19,10 +19,16 @@ export default async function SignInPage({
   const path = from?.split("?")[0];
   let message =
     "Sign in to save your ranking and see your full list. Anything you’ve ranked so far comes with you.";
-  if (path === "/matchup/new") {
+  if (path === "/apple-music") {
+    message = "Sign in to rank your favorite artists and playlists from Apple Music.";
+  } else if (path === "/taste-cards/me") {
+    message = "Sign in to see your overall taste card or find out how many more favorites to rank.";
+  } else if (path === "/matchup/new") {
     message = "Sign in to send this matchup and get notified in Friends when someone answers.";
   } else if (path?.startsWith("/matchup/")) {
     message = "Sign in to answer this matchup. Only the sender will see your name and choice.";
+  } else if (path?.startsWith("/song/")) {
+    message = "Sign in to return to the song and rank it against your favorites.";
   } else if (path?.startsWith("/p/") || path?.startsWith("/u/")) {
     message = "Sign in to compare your rankings and send a friend request.";
   } else if (from?.startsWith("/share/")) {

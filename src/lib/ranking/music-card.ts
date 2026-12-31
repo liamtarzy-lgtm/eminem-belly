@@ -119,3 +119,22 @@ export function musicCard(
     })),
   };
 }
+
+export type ArtistPresentation = { result: Omit<FanType, "lens">; card: MusicCard | null };
+
+// The list, detail view and exported image are one snapshot. A later
+// catalog result replaces both the explanation and the card together.
+export function artistPresentation(rows: Picked[], artist: Artist, fan: FanType | null): ArtistPresentation | null {
+  const card = musicCard(rows, artist, fan);
+  if (fan) return { result: fan, card };
+  if (!card) return null;
+  // Keep the five-pick preview available before the full analysis unlocks.
+  const result: ArtistPresentation["result"] = {
+    type: card.type, description: card.description, accent: "blue",
+    examples: card.picks.slice(0, 3).map((pick, i) => ({
+      title: rows[i].song.title, display: pick.title, label: rows[i].song.album,
+      rank: rows[i].displayRank, art: pick.image,
+    })),
+  };
+  return { result, card };
+}

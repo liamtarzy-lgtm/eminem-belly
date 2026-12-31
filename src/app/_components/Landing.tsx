@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { getViewer } from "@/lib/session";
+import { appleMusicEnabled } from "@/lib/apple/developer";
 import { selectArtistForm } from "@/lib/ranking/actions";
 import { getPopularArtists } from "@/lib/popular";
 import { SITE_ALTERNATE_NAME, SITE_NAME, SITE_URL } from "@/lib/site";
@@ -25,7 +27,7 @@ const STEPS = [
 // What a first-time visitor sees: pick an artist and the first matchup
 // follows immediately — no account needed until they want to keep the list.
 export async function Landing() {
-  const artists = await getPopularArtists(12);
+  const [artists, viewer] = await Promise.all([getPopularArtists(12), getViewer()]);
   const jsonLd = {
     "@context": "https://schema.org",
     "@graph": [
@@ -86,6 +88,11 @@ export async function Landing() {
         <div className="mx-auto w-full max-w-md">
           <ArtistSearch />
         </div>
+        {viewer && !viewer.isGuest && appleMusicEnabled() && (
+          <Link href="/apple-music" prefetch={false} className="self-center rounded-full bg-(--surface-2) px-4 py-3 font-medium hover:text-(--accent-soft)">
+            Rank from Apple Music →
+          </Link>
+        )}
         <Link
           href="/artists"
           prefetch={false}

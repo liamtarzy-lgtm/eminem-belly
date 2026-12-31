@@ -18,7 +18,7 @@
   transform: rotate(-6deg);
 }
 .locked h2 { font-size: clamp(17px, 4.5vw, 20px); font-weight: 750; letter-spacing: -.03em; line-height: 1.2; }
-.locked header p { margin-top: 4px; color: #c8c6c2; font-size: 13px; line-height: 1.35; }
+.locked header p { margin-top: 4px; color: #f4e9c1; font-size: 14px; line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; }
 .locked li + li { border-top: 1px solid #ffffff12; }
 .locked li > * {
   display: grid;

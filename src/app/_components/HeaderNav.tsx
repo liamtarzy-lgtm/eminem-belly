@@ -93,7 +93,8 @@ export function HeaderSignIn() {
   const pathname = usePathname();
   const params = useSearchParams();
   const keepPage = pathname === "/list" || isScreenKind(pathname.slice(1)) || pathname.startsWith("/share/") ||
-    pathname.startsWith("/p/") || pathname.startsWith("/u/") || pathname.startsWith("/matchup/");
+    pathname.startsWith("/p/") || pathname.startsWith("/u/") || pathname.startsWith("/matchup/") ||
+    pathname.startsWith("/song/");
   const destination = pathname + (params.size ? `?${params}` : "");
   return (
     <Link

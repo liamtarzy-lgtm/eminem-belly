@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
 import { openMusicPath } from "@/lib/friends/links";
-import { overallGoals, overallUnlock } from "@/lib/friends/overall-unlock";
+import { overallGoals, overallUnlock, tasteCardHint } from "@/lib/friends/overall-unlock";
 import type { RankingProfile } from "@/lib/friends/profile";
 import { getTasteInputs } from "@/lib/friends/taste-inputs";
 import { throughline, type OverallTaste, type TastePick } from "@/lib/friends/throughline";
@@ -16,27 +17,25 @@ function TasteProgress({ progress }: { progress: ReturnType<typeof overallUnlock
   const { artistsLeft, moviesLeft, showsLeft, nextArtist } = progress;
   const remaining = nextArtist ? overallGoals.songsPerArtist - nextArtist.count : 0;
   const goals = [
-    { noun: "artist", target: overallGoals.artists, left: artistsLeft, href: "/artists" },
-    { noun: "movie", target: overallGoals.movies, left: moviesLeft, href: "/movies" },
-    { noun: "TV show", target: overallGoals.shows, left: showsLeft, href: "/shows" },
+    { label: `Artists · ${overallGoals.songsPerArtist} songs each`, target: overallGoals.artists, left: artistsLeft, href: "/artists" },
+    { label: "Movies", target: overallGoals.movies, left: moviesLeft, href: "/movies" },
+    { label: "TV shows", target: overallGoals.shows, left: showsLeft, href: "/shows" },
   ];
   return (
     <section className={styles.locked} aria-labelledby="unlock-taste">
       <header>
         <span className={styles.lock}><SocialIcon name="lock" size={20} /></span>
         <div>
-          <h2 id="unlock-taste">Unlock your overall taste card</h2>
-          <p>Each artist counts once you rank {overallGoals.songsPerArtist} of their songs.</p>
+          <h2 id="unlock-taste">Your overall taste card</h2>
+          <p>{tasteCardHint(progress)}</p>
         </div>
       </header>
       <ul>
-        {goals.map(({ noun, target, left, href }) => {
+        {goals.map(({ label, target, left, href }) => {
           const done = target - left;
           const fill = (
             <>
-              <span>
-                {left ? `Rank ${left} ${done ? "more " : ""}${noun}${left === 1 ? "" : "s"}` : `${target} ${noun}s ranked`}
-              </span>
+              <span>{label}</span>
               <span className={styles.track} aria-hidden="true">
                 <span style={{ width: `${100 * done / target}%` }} />
               </span>
@@ -45,7 +44,7 @@ function TasteProgress({ progress }: { progress: ReturnType<typeof overallUnlock
             </>
           );
           return (
-            <li key={noun}>
+            <li key={href}>
               {left ? <Link href={href} prefetch={false}>{fill}</Link> : <div>{fill}</div>}
             </li>
           );
@@ -53,7 +52,9 @@ function TasteProgress({ progress }: { progress: ReturnType<typeof overallUnlock
       </ul>
       {nextArtist && (
         <a href={openMusicPath(nextArtist.key, "rank")} className={styles.resume}>
-          <span>Rank {remaining} more {remaining === 1 ? "song" : "songs"} by {nextArtist.label}</span>
+          <span>{artistsLeft === 1
+            ? `Continue with ${nextArtist.label} · ${nextArtist.count}/${overallGoals.songsPerArtist} songs`
+            : `Rank ${remaining} more ${remaining === 1 ? "song" : "songs"} by ${nextArtist.label}`}</span>
           <SocialIcon name="arrow" />
         </a>
       )}
@@ -79,10 +80,25 @@ function leaders(profile: RankingProfile) {
 
 // Only used inside ProfileView, after the profile route verifies access.
 // A public preview always recomputes from public inputs, even for its owner.
-export async function OverallTasteCard({ profile, publicView }: { profile: RankingProfile; publicView: boolean }) {
-  const { id, own, editor } = profile;
+type CardProps = { profile: RankingProfile; publicView: boolean };
+
+export function OverallTasteCard({ profile, publicView }: CardProps) {
+  const owner = profile.own && !publicView;
   const progress = overallUnlock(profile);
-  if (!progress.unlocked) return own && !publicView ? <TasteProgress progress={progress} /> : null;
+  if (!progress.unlocked && !owner) return null;
+  const body = progress.unlocked ? (
+    <Suspense key={profile.id + (publicView ? "/public" : owner ? "/owner" : "/shared")}
+      fallback={owner ? <p role="status" className={styles.locked}>Finding the connections for your taste card…</p> : null}>
+      <UnlockedCard profile={profile} publicView={publicView} />
+    </Suspense>
+  ) : <TasteProgress progress={progress} />;
+  // The anchor must exist before the comparison finishes streaming.
+  return owner ? <div id="taste-card" className="scroll-mt-48 md:scroll-mt-36">{body}</div> : body;
+}
+
+async function UnlockedCard({ profile, publicView }: CardProps) {
+  const { id, editor } = profile;
+  const own = profile.own && !publicView;
   const visibleKeys = [...profile.general, ...profile.artists.slice(0, 5)].map(list => list.key);
   const inputs = await getTasteInputs(id, own, publicView, visibleKeys).catch((error: unknown) => {
     // Never log the query, bound parameters or account information.
@@ -91,11 +107,17 @@ export async function OverallTasteCard({ profile, publicView }: { profile: Ranki
     console.warn("Overall taste lookup failed", /^[A-Z_]{2,40}$/.test(code) ? code : "unavailable");
     return null;
   });
-  const card = throughline(inputs ?? leaders(profile));
-  if (!card) return null;
+  const full = inputs && throughline(inputs);
+  const card = full ?? (own || !inputs ? throughline(leaders(profile)) : null);
+  if (!card) return own ? (
+    <div className={styles.locked}>
+      Your taste card is unlocked, but couldn’t load.{" "}
+      <a href="/taste-cards/me" className="font-semibold text-[#ffe681]">Try again →</a>
+    </div>
+  ) : null;
   const limited = !!editor && (editor.audience !== "public" ||
     [...profile.artists, ...profile.general].some(list => (editor.audiences.get(list.key) ?? "public") !== "public"));
-  return <TasteStory card={card} own={own} limited={limited} summaryOnly={!inputs} />;
+  return <TasteStory card={card} own={own} limited={limited} summaryOnly={!full} />;
 }
 
 export function TasteStory({ card, demo = false, own = false, limited = false, summaryOnly = false }: {
@@ -107,7 +129,7 @@ export function TasteStory({ card, demo = false, own = false, limited = false, s
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
           <path d="m10 0 1.4 6.6L17 3l-3.6 5.6L20 10l-6.6 1.4L17 17l-5.6-3.6L10 20l-1.4-6.6L3 17l3.6-5.6L0 10l6.6-1.4L3 3l5.6 3.6Z" />
         </svg>
-        {demo ? "Example taste card" : own ? "Your overall taste" : "Overall taste"}
+        {demo ? "Example taste card" : own ? "Your overall taste card" : "Overall taste card"}
       </p>
       <h2>{card.type}</h2>
       <p className={styles.caption}>{card.description}</p>

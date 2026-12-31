@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  prepareAppleMusic, connectAppleMusic, disconnectAppleMusic, getReplay, getStorefront, appleRequest, MusicConnectionError,
+  prepareAppleMusic, connectAppleMusic, disconnectAppleMusic, getReplay, getStorefront, appleRequest, MusicConnectionError, ReplayUnavailableError,
 } from "@/lib/apple/client";
 import { pendingHandoff } from "@/lib/apple/return";
 import { pickAppleTrack, isMusicViewer, playlistRecordingCodes } from "@/lib/apple/actions";
@@ -12,28 +12,38 @@ import {
 } from "@/lib/apple/playlist";
 import { selectList } from "@/lib/ranking/actions";
 import type { MusicSource } from "./AppleMusicButton";
+import { Library } from "../apple-music/Library";
 import { useSongPicker } from "./useSongPicker";
 
 const primary = "w-full rounded-xl bg-(--accent) px-4 py-3 text-sm font-semibold text-white hover:bg-(--accent-soft) disabled:opacity-50";
 const input = "mt-1 w-full rounded-xl border border-(--border) bg-(--surface) p-3 text-base text-foreground";
-type Props = { accountId: string; source?: MusicSource; onClose: () => void };
+type Props = { accountId: string; source: MusicSource; onClose: () => void };
 
-export default function AppleMusicDialog({ accountId, source, onClose }: Props) {
+export function AppleMusicLibrary({ accountId }: { accountId: string }) {
+  return <MusicPanel accountId={accountId} />;
+}
+
+export default function AppleMusicDialog(props: Props) {
+  return <MusicPanel {...props} />;
+}
+
+function MusicPanel({ accountId, source, onClose }: Props | { accountId: string; source?: undefined; onClose?: undefined }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const changed = useRef(false);
   const router = useRouter();
   const [state, setState] = useState<"loading" | "ready" | "connected" | "failed">("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
-  function close() {
-    onClose();
-    if (changed.current) router.refresh();
-  }
+  const reload = useCallback(() => {
+    setError("");
+    setState("loading");
+    setAttempt(n => n + 1);
+  }, []);
 
   useEffect(() => {
-    const el = ref.current!;
+    const el = ref.current;
+    if (!el) return;
     el.showModal();
     return () => el.close();
   }, []);
@@ -60,7 +70,7 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
       window.removeEventListener("pageshow", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [state, busy, accountId]);
+  }, [state, busy, accountId, reload]);
 
   useEffect(() => {
     if (state !== "connected") return;
@@ -98,31 +108,19 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
     }
   }
 
-  function reload() {
-    setError("");
-    setState("loading");
-    setAttempt(n => n + 1);
-  }
-
-  return (
-    <dialog
-      data-song-dialog ref={ref} aria-labelledby="apple-music-title"
-      onCancel={event => {
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        if (!busy || state !== "connected") close();
-      }}
-      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-hidden rounded-2xl border border-(--border) bg-background text-left text-base text-foreground shadow-2xl backdrop:bg-black/80 open:flex open:flex-col"
-    >
-      <header className={`flex items-center justify-between gap-3 px-5 pt-4 ${state === "connected" ? "border-b border-(--border) pb-4" : ""}`}>
-        <h2 className="text-xl font-bold tracking-tight" id="apple-music-title">
-          {source ? "Create a playlist" : "Apple Music Replay"}
-        </h2>
-        <button type="button" disabled={busy && state === "connected"} aria-label="Close Apple Music" onClick={close}
-          className="grid size-9 place-items-center rounded-full bg-(--surface-2) text-xl disabled:opacity-50">×</button>
-      </header>
+  const content = (
+    <>
+      {source && (
+        <header className={`flex items-center justify-between gap-3 px-5 pt-4 ${state === "connected" ? "border-b border-(--border) pb-4" : ""}`}>
+          <h2 className="text-xl font-bold tracking-tight" id="apple-music-title">
+            Create a playlist
+          </h2>
+          <button type="button" disabled={busy && state === "connected"} aria-label="Close Apple Music" onClick={onClose}
+            className="grid size-9 place-items-center rounded-full bg-(--surface-2) text-xl disabled:opacity-50">×</button>
+        </header>
+      )}
       {state !== "connected" ? (
-        <section className="space-y-4 overflow-y-auto px-5 pt-2 pb-5">
+        <section className={source ? "space-y-4 overflow-y-auto px-5 pt-2 pb-5" : "space-y-4 rounded-2xl border border-(--border) bg-(--surface) p-5"}>
           {state === "failed" ? (
             <>
               <p role="alert" className="text-sm">Apple Music couldn’t load. Check your connection and sign-in.</p>
@@ -139,7 +137,7 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
                 <p className="text-sm leading-relaxed text-neutral-300">
                   {source
                     ? "Review your songs before saving a private playlist in Apple Music."
-                    : "Rank your most-played songs. Your Replay stays private."}
+                    : "Browse your top artists, playlists and Replay songs. You choose what to rank."}
                 </p>
               )}
               <button type="button" className={primary} disabled={state === "loading" || busy}
@@ -153,7 +151,11 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
         <>
           {source
             ? <Playlist source={source} accountId={accountId} onClose={onClose} setBusy={setBusy} reload={reload} />
-            : <Replay accountId={accountId} setBusy={setBusy} reload={reload} onRanked={() => { changed.current = true; }} />}
+            : (
+              <Library accountId={accountId} busy={busy} reload={reload}>
+                <Replay accountId={accountId} setBusy={setBusy} reload={reload} />
+              </Library>
+            )}
           <footer className="flex items-center justify-between border-t border-(--border) px-4 py-2 text-xs text-neutral-400">
             <span>Apple Music connected</span>
             <button type="button" disabled={busy} className="p-2 hover:text-foreground" onClick={() => changeConnection(false)}>Disconnect</button>
@@ -161,13 +163,27 @@ export default function AppleMusicDialog({ accountId, source, onClose }: Props) 
         </>
       )}
       {error && state === "connected" && <p role="alert" className="p-3 text-sm text-(--accent-soft)">{error}</p>}
+    </>
+  );
+  if (!source) return content;
+  return (
+    <dialog
+      data-song-dialog ref={ref} aria-labelledby="apple-music-title"
+      onCancel={event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!busy || state !== "connected") onClose?.();
+      }}
+      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-hidden rounded-2xl border border-(--border) bg-background text-left text-base text-foreground shadow-2xl backdrop:bg-black/80 open:flex open:flex-col"
+    >
+      {content}
     </dialog>
   );
 }
 
 type SectionProps = { accountId: string; setBusy: (busy: boolean) => void; reload: () => void };
 
-function Replay({ accountId, setBusy, reload, onRanked }: SectionProps & { onRanked: () => void }) {
+function Replay({ accountId, setBusy, reload }: SectionProps) {
   const router = useRouter();
   const [replay, setReplay] = useState<Awaited<ReturnType<typeof getReplay>>>();
   const [failed, setFailed] = useState(false);
@@ -181,13 +197,18 @@ function Replay({ accountId, setBusy, reload, onRanked }: SectionProps & { onRan
     const id = selected.current;
     setPlaced(ids => [...ids, id]);
     setLast({ key: result.listKey, label: result.scope });
-    onRanked();
+    router.refresh();
   }, "import");
   useEffect(() => {
     let active = true;
-    getReplay().then(data => { if (active) setReplay(data); }, () => { if (active) setFailed(true); });
+    getReplay().then(data => { if (active) setReplay(data); }, error => {
+      if (!active) return;
+      if (error instanceof MusicConnectionError) reload();
+      else if (error instanceof ReplayUnavailableError) setReplay({ year: "", songs: [] });
+      else setFailed(true);
+    });
     return () => { active = false; };
-  }, []);
+  }, [reload]);
 
   async function pick(id: string) {
     setBusy(true);
@@ -208,13 +229,13 @@ function Replay({ accountId, setBusy, reload, onRanked }: SectionProps & { onRan
 
   if (failed) return (
     <div className="space-y-3 p-5 text-sm">
-      <p role="alert">Replay couldn’t load. You can still try creating a playlist from your list.</p>
+      <p role="alert">Replay couldn’t load. Try again or browse your playlists.</p>
       <button className={primary} onClick={reload}>Try again</button>
     </div>
   );
   if (!replay) return <p role="status" className="p-6 text-center text-sm">Loading top songs…</p>;
   if (!replay.songs.length) return (
-    <p role="status" className="p-5 text-sm">Apple hasn’t returned any Replay songs yet. You can still create playlists from your rankings under Your list.</p>
+    <p role="status" className="p-5 text-sm">No Replay songs yet. Try the Playlists tab to rank songs in your library.</p>
   );
   const query = filter.trim().toLowerCase();
   const rows = replay.songs.map((song, index) => ({ song, index }))

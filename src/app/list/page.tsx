@@ -119,7 +119,7 @@ export default async function ListPage({
         {view !== "saved" && <FanType list={list} ranking={ranking} />}
       </header>
 
-      {view !== "saved" && (
+      {view !== "saved" && list.kind === "all" && (
         <TasteCard kind="songs" count={ranking.length} key={songListVersion(userId, list.key, ranking)} />
       )}
       <StatStrip stats={stats} />

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { auth, signOut } from "@/auth";
-import { profilePath } from "@/lib/friends/links";
+import { profilePath, tasteCardPath } from "@/lib/friends/links";
 import { profileIdentity } from "@/lib/friends/requests";
 import { profilePhotos } from "@/lib/friends/profile-settings";
 import { FriendAvatar } from "../friends/Person";
@@ -14,7 +14,14 @@ export async function HeaderUser() {
   const photos = await profilePhotos([id]);
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2 sm:gap-3">
+      <Link
+        href={tasteCardPath(id)}
+        prefetch={false}
+        className="inline-flex min-h-8 items-center gap-1 rounded-full border border-[#ffe681]/25 bg-[#ffe681]/8 px-2 text-xs font-semibold whitespace-nowrap text-[#ffe681] hover:bg-[#ffe681]/15 sm:px-3"
+      >
+        <span aria-hidden="true" className="max-[350px]:hidden">✦</span> Taste card
+      </Link>
       <Link
         href={profilePath(session.user.id)}
         prefetch={false}
@@ -23,7 +30,7 @@ export async function HeaderUser() {
         className="flex items-center gap-2 hover:text-(--accent-soft)"
       >
         <FriendAvatar name={name} image={photos.has(id) ? photos.get(id)! : image} size={28} />
-        <span className="hidden max-w-36 truncate text-sm sm:inline">{name}</span>
+        <span className="hidden max-w-36 truncate text-sm sm:max-md:inline lg:inline">{name}</span>
       </Link>
       <form
         action={async () => {

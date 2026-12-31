@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { overallUnlock } from "@/lib/friends/overall-unlock";
+import { overallUnlock, tasteCardHint } from "@/lib/friends/overall-unlock";
 
 function artists(...counts: number[]) {
   return counts.map((count, i) => ({
@@ -10,6 +10,26 @@ function artists(...counts: number[]) {
 
 const screens = { movies: 10, shows: 10 };
 const complete = artists(10, 10, 10, 10, 10);
+
+test("the teaser names the remaining songs for a fifth artist, ignoring completed goals", () => {
+  const lists = artists(25, 20, 15, 10, 6);
+  lists[4].label = "Muse";
+  const hint = () => tasteCardHint(overallUnlock({ artists: lists, counts: { movies: 11, shows: 20 } }));
+  assert.equal(hint(), "Rank 4 more songs by Muse to unlock your taste card.");
+  lists[4].count = 9;
+  assert.equal(hint(), "Rank 1 more song by Muse to unlock your taste card.");
+  lists[4].count = 10;
+  assert.match(hint(), /card is ready/);
+});
+
+test("teasers reflect each unfinished category and explain the per-artist minimum", () => {
+  const hint = (counts: typeof screens, lists = complete) => tasteCardHint(overallUnlock({ artists: lists, counts }));
+  assert.equal(hint({ movies: 9, shows: 7 }), "Rank 1 more movie and 3 more TV shows to unlock your taste card.");
+  assert.equal(hint({ movies: 10, shows: 9 }), "Rank 1 more TV show to unlock your taste card.");
+  assert.equal(hint({ movies: 0, shows: 0 }, []),
+    "Rank 5 artists (10 songs each), 10 movies, and 10 TV shows to unlock your taste card.");
+  assert.equal(hint(screens, artists(10, 10, 10, 10)), "Rank 10 songs by 1 more artist to unlock your taste card.");
+});
 
 test("a new profile starts with the full three goals and no artist suggestion", () => {
   assert.deepEqual(overallUnlock({ artists: [], counts: { movies: 0, shows: 0 } }), {

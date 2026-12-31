@@ -93,9 +93,9 @@ export default function TasteCardsPage() {
           ))}
         </div>
         <p className="leading-relaxed text-pretty text-neutral-300">
-          Sign in to save your rankings. Open <Link href="/friends" prefetch={false}
-            className="font-semibold text-(--accent-soft) hover:underline">Friends</Link> and choose <strong>Your profile</strong> to
-          track your progress. Once you unlock your card, tap <strong>Why these picks?</strong> for the details
+          <Link href="/taste-cards/me" prefetch={false}
+            className="font-semibold text-[#ffe681] hover:underline">Open your taste card</Link> to track your progress.
+          Once you unlock your card, tap <strong>Why these picks?</strong> for the details
           or <strong>Share card</strong> to save an image.
         </p>
         <p className="mt-4 border-t border-(--border) pt-4 text-sm leading-relaxed text-pretty text-neutral-400">

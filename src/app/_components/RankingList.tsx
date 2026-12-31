@@ -7,6 +7,7 @@ import { SongImage } from "./SongImage";
 import { Score } from "./ScoreBadge";
 import { PlayPreview } from "./PlayPreview";
 import { SaveButton } from "./SaveButton";
+import { ShareSongButton } from "./ShareSongButton";
 
 export function RankingList({
   items,
@@ -84,25 +85,28 @@ export function RankingList({
                 )}
               </div>
             </div>
-            <div className="shrink-0 sm:pr-1">
-              <Score score={score} size="md" />
-            </div>
-            <div className="flex shrink-0 items-center sm:gap-1">
-              <SaveButton
-                songId={song.id}
-                initialSaved={savedIds.has(song.id)}
-                size="sm"
-              />
-              <form action={recompareForm}>
-                <input type="hidden" name="songId" value={song.id} />
-                <button
-                  type="submit"
-                  aria-label="re-rank"
-                  className="flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-(--muted) transition hover:border-(--accent) hover:text-foreground"
-                >
-                  ↺
-                </button>
-              </form>
+            <div className="flex shrink-0 flex-col items-end min-[440px]:flex-row min-[440px]:items-center min-[440px]:gap-2 sm:gap-4">
+              <div className="pr-1">
+                <Score score={score} size="md" />
+              </div>
+              <div className="flex items-center sm:gap-1">
+                <SaveButton
+                  songId={song.id}
+                  initialSaved={savedIds.has(song.id)}
+                  size="sm"
+                />
+                <form action={recompareForm}>
+                  <input type="hidden" name="songId" value={song.id} />
+                  <button
+                    type="submit"
+                    aria-label="re-rank"
+                    className="flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-(--muted) transition hover:border-(--accent) hover:text-foreground"
+                  >
+                    ↺
+                  </button>
+                </form>
+                <ShareSongButton songId={song.id} title={song.title} artist={song.primaryArtist} />
+              </div>
             </div>
           </li>
         );

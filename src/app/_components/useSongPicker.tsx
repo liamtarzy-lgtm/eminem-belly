@@ -86,15 +86,25 @@ export function useSongPicker(
     });
   }
 
+  function begin(song: PickedTrack, destination?: SongDestination) {
+    if (pending) return;
+    trigger.current = document.activeElement as HTMLElement | null;
+    setMessage("");
+    setAnnouncement("");
+    if (destination) advance({ song, destination });
+    else setChoosing(song);
+  }
+
   return {
     pending,
     pick(song: PickedTrack, listKey?: string) {
-      if (pending) return;
-      trigger.current = document.activeElement as HTMLElement | null;
-      setMessage("");
-      setAnnouncement("");
-      if (listKey) advance({ song, destination: { kind: "browse", listKey } });
-      else setChoosing(song);
+      begin(song, listKey ? { kind: "browse", listKey } : undefined);
+    },
+    pickArtist(song: PickedTrack) {
+      begin(song, { kind: "artist" });
+    },
+    pickOverall(song: PickedTrack) {
+      begin(song, { kind: "overall" });
     },
     notice: announcement ? <span role="status" className="sr-only">{announcement}</span> : message && !comparison && !choosing && (
       <div role="status" className="pointer-events-none fixed bottom-5 left-1/2 z-50 w-max max-w-[85vw] -translate-x-1/2 rounded-xl border border-(--border) bg-(--surface-2) px-4 py-3 text-center text-sm text-foreground shadow-xl">

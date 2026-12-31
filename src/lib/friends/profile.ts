@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, count, countDistinct, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { parseListKey, type ListKey } from "@/lib/lists";
@@ -7,6 +8,7 @@ import { areFriends, getFriends } from "./data";
 import { getProfileMatches } from "./profile-matches";
 import { profilePhotos, readProfileSettings, sharedProfileOwner } from "./profile-settings";
 import { profileIdentity } from "./requests";
+import { overallUnlock } from "./overall-unlock";
 import { getVisibility, visibleList, visibleToFriends, type Audience } from "./visibility";
 
 const { users, artists, rankings, songs, screenTitles, screenRankings } = schema;
@@ -19,15 +21,44 @@ export type ProfileList = {
   first: string;
 };
 
-async function artistCounts(userId: string) {
-  const rows = await db
-    .select({ key: rankings.listKey, count: count() })
+// Both the Friends comparison and the owner's card teaser use these totals
+// within one request. Keep the ordering used by comparisons unchanged.
+const artistTotals = cache(async (userId: string) =>
+  db.select({ key: rankings.listKey, label: artists.name, count: count() })
     .from(rankings)
     .innerJoin(artists, eq(artists.id, sql`substr(${rankings.listKey}, 3)`))
     .where(eq(rankings.userId, userId))
     .groupBy(rankings.listKey)
-    .orderBy(desc(count()), rankings.listKey);
+    .orderBy(desc(count()), rankings.listKey)
+    .all(),
+);
+
+async function artistCounts(userId: string) {
+  const rows = await artistTotals(userId);
   return new Map(rows.map((row) => [row.key, row.count]));
+}
+
+// Only called with the session's own ID. No profile, favorites, or card
+// analysis is needed to show progress on the Friends page.
+export async function getOwnerTasteProgress(viewerId: string) {
+  if (!viewerId || viewerId.startsWith("guest_")) return null;
+  const [music, screen] = await Promise.all([
+    artistTotals(viewerId),
+    db.select({ kind: screenRankings.kind, count: count() }).from(screenRankings)
+      .where(and(eq(screenRankings.userId, viewerId), inArray(screenRankings.kind, ["movies", "shows"])))
+      .groupBy(screenRankings.kind),
+  ]);
+  const lists = music.flatMap(row => {
+    const key = parseListKey(row.key);
+    return key && key !== "all" && row.label ? [{ ...row, key }] : [];
+  });
+  return overallUnlock({
+    artists: lists.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "en", { sensitivity: "base" })),
+    counts: {
+      movies: screen.find(row => row.kind === "movies")?.count ?? 0,
+      shows: screen.find(row => row.kind === "shows")?.count ?? 0,
+    },
+  });
 }
 
 export async function getFriendSummaries(viewerId: string) {

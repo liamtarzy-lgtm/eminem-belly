@@ -33,6 +33,9 @@ const INCOMPLETE = "Apple Music hasn’t confirmed access yet.";
 const STORAGE_ERROR = "Allow website data for SongRanker to remember your Apple Music connection.";
 
 export class MusicConnectionError extends Error {}
+export class ReplayUnavailableError extends Error {
+  constructor() { super("Apple Music Replay is unavailable."); }
+}
 let configured: { music: Music; expires: number } | undefined;
 let session: { accountId: string; music: Music } | undefined;
 let preparing: { accountId: string; promise: Promise<boolean> } | undefined;
@@ -238,7 +241,7 @@ export async function disconnectAppleMusic(): Promise<void> {
 
 function connected() {
   if (!session?.music.isAuthorized || window.localStorage.getItem(OWNER) !== session.accountId) {
-    throw new Error(RECONNECT);
+    throw new MusicConnectionError(RECONNECT);
   }
   return session;
 }
@@ -268,24 +271,29 @@ export async function appleRequest(
     if (statusCode(result) >= 400) throw result;
   } catch (error) {
     const status = statusCode(error);
-    if (current !== session) throw new Error(RECONNECT);
+    if (current !== session) throw new MusicConnectionError(RECONNECT);
+    const replay = path.startsWith("/v1/me/music-summaries");
+    if (replay && (status === 404 || (status === 400 && params.views === "top-artists"))) {
+      throw new ReplayUnavailableError();
+    }
     if (status === 401 || status === 403) {
-      if (path.startsWith("/v1/me/music-summaries") && await verifyListener(current.music)) {
-        throw new Error("Apple Music Replay is unavailable.");
+      if (replay && await verifyListener(current.music)) {
+        if (current !== connected()) throw new MusicConnectionError(RECONNECT);
+        throw new ReplayUnavailableError();
       }
-      if (current !== session) throw new Error(RECONNECT);
+      if (current !== session) throw new MusicConnectionError(RECONNECT);
       configured = undefined;
       await disconnectAppleMusic().catch(() => undefined);
-      throw new Error(RECONNECT);
+      throw new MusicConnectionError(RECONNECT);
     }
     if (status === 429) throw new Error("Apple Music is busy. Please try again later.");
     throw new Error("Apple Music couldn’t complete the request. Please try again.");
   }
-  if (current !== connected()) throw new Error(RECONNECT);
+  if (current !== connected()) throw new MusicConnectionError(RECONNECT);
   return result?.data;
 }
 
-type Resource = {
+export type AppleResource = {
   id?: string;
   type?: string;
   attributes?: {
@@ -296,11 +304,12 @@ type Resource = {
     durationInMillis?: number;
     isrc?: string;
     artwork?: { url?: string };
+    playParams?: { catalogId?: string };
   };
-  relationships?: { song?: Page };
-  views?: { "top-songs"?: Page };
+  relationships?: { song?: Page; artist?: Page; catalog?: Page };
+  views?: { "top-songs"?: Page; "top-artists"?: Page };
 };
-type Page = { data?: Resource[]; next?: string };
+type Page = { data?: AppleResource[]; next?: string };
 
 export async function getStorefront(): Promise<string> {
   let id = connected().music.storefrontId;
@@ -312,7 +321,7 @@ export async function getStorefront(): Promise<string> {
   return id.toLowerCase();
 }
 
-function artworkUrl(template?: string) {
+export function artworkUrl(template?: string) {
   if (!template) return;
   try {
     const url = new URL(template.replace(/\{[wh]\}/g, "160").replace("{f}", "jpg"));
@@ -323,39 +332,50 @@ function artworkUrl(template?: string) {
   }
 }
 
-export async function getReplay(): Promise<{ year: string; songs: AppleTrack[] }> {
+export async function getReplayItems(kind: "song" | "artist") {
+  const view = `top-${kind}s` as const;
   const response = await appleRequest("/v1/me/music-summaries", {
     "filter[year]": "latest",
-    "include[song-period-summaries]": "song",
-    views: "top-songs",
+    [`include[${kind}-period-summaries]`]: kind,
+    views: view,
   }) as Page;
+  if (response == null) throw new ReplayUnavailableError();
   if (!Array.isArray(response?.data)) throw new Error("Apple Music couldn’t load Replay.");
   const summary = response.data[0];
   const value = String(summary?.attributes?.year ?? "");
   const year = /^\d{4}$/.test(value) ? value : "";
-  const songs: AppleTrack[] = [];
-  let page = summary?.views?.["top-songs"];
-  const seen = new Set<string>();
+  const items: AppleResource[] = [];
+  let page = summary?.views?.[view];
   const cursors = new Set<string>();
   while (Array.isArray(page?.data)) {
     for (const entry of page.data) {
-      // Replay rows have their own summary IDs, distinct from catalog song IDs.
-      const song = entry?.type === "songs" ? entry : entry?.relationships?.song?.data?.[0];
-      const id = song?.id;
-      const attrs = song?.attributes;
-      if (typeof id !== "string" || !/^[1-9]\d{0,14}$/.test(id) || seen.has(id)) continue;
-      if (typeof attrs?.name !== "string" || !attrs.name.trim() ||
-        typeof attrs.artistName !== "string" || !attrs.artistName.trim()) continue;
-      seen.add(id);
-      songs.push({
-        id, title: attrs.name, artist: attrs.artistName, album: attrs.albumName,
-        durationMs: attrs.durationInMillis, isrc: attrs.isrc, artwork: artworkUrl(attrs.artwork?.url),
-      });
+      // A period summary's own ID isn't a catalog ID.
+      const item = entry?.type === kind + "s" ? entry : entry?.relationships?.[kind]?.data?.[0];
+      if (item) items.push(item);
     }
     const next = page.next;
-    if (!next?.startsWith("/v1/me/music-summaries/") || cursors.has(next)) break;
+    if (typeof next !== "string" || !next.startsWith("/v1/me/music-summaries/") || cursors.has(next)) break;
+    const path = new URL(next, "https://api.music.apple.com").pathname;
+    if (!path.startsWith("/v1/me/music-summaries/") || !path.endsWith("/" + view)) break;
     cursors.add(next);
     page = await appleRequest(next) as Page;
+  }
+  return { year, items };
+}
+
+export async function getReplay(): Promise<{ year: string; songs: AppleTrack[] }> {
+  const { year, items } = await getReplayItems("song");
+  const songs: AppleTrack[] = [];
+  const seen = new Set<string>();
+  for (const { id, attributes: attrs } of items) {
+    if (typeof id !== "string" || !/^[1-9]\d{0,14}$/.test(id) || seen.has(id)) continue;
+    if (typeof attrs?.name !== "string" || !attrs.name.trim() ||
+      typeof attrs.artistName !== "string" || !attrs.artistName.trim()) continue;
+    seen.add(id);
+    songs.push({
+      id, title: attrs.name, artist: attrs.artistName, album: attrs.albumName,
+      durationMs: attrs.durationInMillis, isrc: attrs.isrc, artwork: artworkUrl(attrs.artwork?.url),
+    });
   }
   return { year, songs };
 }

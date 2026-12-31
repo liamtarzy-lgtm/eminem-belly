@@ -6,10 +6,12 @@ import { cache } from "react";
 import { SendMatchup } from "@/app/_components/SendMatchup";
 import { SignInButton } from "@/app/_components/SignInButton";
 import { getMatchup, getMatchupNotifications } from "@/lib/matchups/data";
+import { getMatchupArtists } from "@/lib/matchups/song-followup";
 import { matchupLabels } from "@/lib/matchups/types";
 import { screenNoun } from "@/lib/screen/types";
 import { getViewer } from "@/lib/session";
 import { MatchupCards } from "../MatchupCards";
+import { RankMatchupSongs } from "./RankMatchupSongs";
 import { ViewedReplies } from "./ViewedReplies";
 
 type Props = { params: Promise<{ token: string }> };
@@ -41,6 +43,9 @@ export default async function MatchupPage({ params }: Props) {
   const category = kind === "songs" ? "Song" : screenNoun(kind);
   const heading = own ? "Your matchup" : answer ? "Answer sent" : "Which would you pick?";
   const [left, right] = matchupLabels(...items);
+  const artists = accountId && !own && answer && kind === "songs"
+    ? await getMatchupArtists(accountId, items, answer)
+    : [];
 
   return (
     <div className="mx-auto my-auto w-full max-w-2xl px-4 py-7 text-center sm:px-6 sm:py-10">
@@ -62,13 +67,18 @@ export default async function MatchupPage({ params }: Props) {
           {!accountId && <SignInButton next={`/matchup/${token}`} label="Continue with Google" primary />}
         </MatchupCards>
       </div>
+      {accountId && artists.length > 0 && (
+        <RankMatchupSongs key={`${token}-${accountId}`} accountId={accountId} artists={artists} />
+      )}
       {own || answer ? (
         <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sm">
           <SendMatchup accountId={accountId} kind={kind} left={items[0]} right={items[1]}
             existingToken={own ? token : undefined} source={own ? "reshare" : "challenge_back"} />
-          <Link href={kind === "songs" ? "/" : `/${kind}`} className="font-semibold text-(--accent-soft) hover:underline">
-            Rank your own picks →
-          </Link>
+          {!artists.length && (
+            <Link href={kind === "songs" ? "/" : `/${kind}`} className="font-semibold text-(--accent-soft) hover:underline">
+              Rank your own picks →
+            </Link>
+          )}
         </div>
       ) : (
         <p className="mt-3 text-sm text-neutral-400">

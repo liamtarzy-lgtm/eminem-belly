@@ -34,6 +34,19 @@ export function BrowseSongs({ artist, catalog, onCatalog, disabled, onOpen, acco
     changed.current = true;
   });
 
+  // A shared song can open the catalog directly. Consume the fragment
+  // once, and only in the artist list that the recipient selected.
+  useEffect(() => {
+    if (window.location.hash !== `#browse-${artist.key}`) return;
+    const frame = requestAnimationFrame(() => {
+      if (!dialog.current || window.location.hash !== `#browse-${artist.key}`) return;
+      window.history.replaceState(null, "", location.pathname + location.search);
+      setOpen(true);
+      dialog.current.showModal();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [artist.key]);
+
   useEffect(() => {
     if (!open || ready || error) return;
     const controller = new AbortController();

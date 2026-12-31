@@ -5,6 +5,7 @@ import { getCurrentList } from "@/lib/lists";
 import { getViewer } from "@/lib/session";
 import { getRanking, withDisplayRanks } from "./queries";
 import { fanTarget, fanType } from "./fan-type";
+import { artistPresentation } from "./music-card";
 import { hasEditorialStyles } from "./fan-styles";
 import { requestCatalog, sampleFor } from "./fan-service";
 import { FanAnalysisError } from "./fan-model";
@@ -25,7 +26,7 @@ export async function deepenFanType(artistId: number) {
     const catalog = await requestCatalog(db.$client, list.artist, sample);
     if (!catalog) return { unavailable: "deferred" };
     const result = fanType(list.artist, ranked, sample, catalog);
-    return result;
+    return result && artistPresentation(ranked, list.artist, result);
   } catch (error) {
     return { unavailable: error instanceof FanAnalysisError ? error.code : "storage" };
   }

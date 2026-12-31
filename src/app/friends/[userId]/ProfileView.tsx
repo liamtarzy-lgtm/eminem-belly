@@ -1,8 +1,7 @@
 import { Impression } from "@/app/_components/Impression";
-import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { profileListPath, publicListPath, publicProfilePath } from "@/lib/friends/links";
+import { profileListPath, publicListPath, publicProfilePath, tasteCardPath } from "@/lib/friends/links";
 import type { ProfileList, RankingProfile } from "@/lib/friends/profile";
 import { isScreenKind, screenNoun } from "@/lib/screen/types";
 import { SocialIcon } from "../../_components/SocialIcon";
@@ -104,9 +103,15 @@ export function ProfileView({ profile, viewerId, token, action, publicView = fal
         </dl>
       </header>
 
-      <Suspense fallback={null} key={id + (publicView ? "/public" : own ? "/owner" : "/shared")}>
-        <OverallTasteCard profile={profile} publicView={publicView} />
-      </Suspense>
+      {publicView && viewerId === id && (
+        <div className="rounded-2xl border border-(--border) bg-(--surface) px-4 py-3 text-sm text-neutral-300">
+          This preview only shows public rankings. Your own card also counts private and unlisted lists.{" "}
+          <Link href={tasteCardPath(id)} prefetch={false} className="font-semibold text-[#ffe681] hover:underline">
+            Go to your taste card →
+          </Link>
+        </div>
+      )}
+      <OverallTasteCard profile={profile} publicView={publicView} />
       {listCount ? (
         <>
           {profile.overlap && <TasteComparison publicView={publicView} token={token} profile={profile} overlap={profile.overlap} />}
@@ -117,7 +122,7 @@ export function ProfileView({ profile, viewerId, token, action, publicView = fal
         </>
       ) : !own && (
         <section className="rounded-2xl border border-dashed border-(--border) px-6 py-10 text-center">
-          <h2 className="font-semibold">No rankings yet</h2>
+          <h2 className="font-semibold">{publicView ? "No public rankings yet" : "No rankings yet"}</h2>
           <p className="mt-1 text-sm text-neutral-400">No lists are visible here yet.</p>
         </section>
       )}

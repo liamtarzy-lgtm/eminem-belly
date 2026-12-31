@@ -5,6 +5,10 @@ export function profilePath(userId: string) {
   return `/friends/${encodeURIComponent(userId)}`;
 }
 
+export function tasteCardPath(userId: string) {
+  return `${profilePath(userId)}#taste-card`;
+}
+
 export function publicProfilePath(userId: string) {
   return `/u/${encodeURIComponent(userId)}`;
 }
@@ -32,7 +36,7 @@ export function rankingPath(userId: string, listKey?: string) {
 
 // Only carry the music selection across. A share's owner, invitation,
 // and top-ten display settings aren't part of the viewer's own list.
-export function openMusicPath(key: string | null, view: "rank" | "list" | "tiers" = "list") {
+export function openMusicPath(key: string | null, view: "rank" | "browse" | "list" | "tiers" = "list") {
   const params = new URLSearchParams();
   if (key) params.set("list", key);
   if (view !== "list") params.set("view", view);

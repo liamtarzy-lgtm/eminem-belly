@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { generateSQLiteDrizzleJson, generateSQLiteMigration } from "drizzle-kit/api";
-import { profileListPath, profilePath } from "@/lib/friends/links";
+import { openMusicPath, profileListPath, profilePath, tasteCardPath } from "@/lib/friends/links";
+import { overallUnlock } from "@/lib/friends/overall-unlock";
 
 test("profile links keep the selected list and route the owner to their own rankings", () => {
   const id = "a/b?c";
+  assert.equal(openMusicPath("a:13", "browse"), "/list/open?list=a%3A13&view=browse");
   assert.equal(profilePath(id), "/friends/a%2Fb%3Fc");
+  assert.equal(tasteCardPath(id), "/friends/a%2Fb%3Fc#taste-card");
   assert.equal(profileListPath(id, "a:13"), "/share/a%2Fb%3Fc?list=a%3A13");
   assert.equal(profileListPath(id, "all"), "/share/a%2Fb%3Fc?list=all");
   assert.equal(profileListPath(id, "a:13", true), "/list/open?list=a%3A13");
@@ -20,7 +23,7 @@ test("ranking profiles and friend summaries", async (t) => {
   process.env.DATABASE_URL = "file::memory:";
   delete process.env.TURSO_AUTH_TOKEN;
   const { db, schema } = await import("@/db");
-  const { getRankingProfile, getFriendSummaries, getSharedProfile } = await import("@/lib/friends/profile");
+  const { getRankingProfile, getFriendSummaries, getSharedProfile, getOwnerTasteProgress } = await import("@/lib/friends/profile");
   const { saveProfileSettings, setProfileSharing } = await import("@/lib/friends/profile-settings");
   const { removeFriend } = await import("@/lib/friends/data");
   t.after(() => db.$client.close());
@@ -81,6 +84,19 @@ test("ranking profiles and friend summaries", async (t) => {
     { userId: "liam", kind: "books", titleId: "1", position: 1, goodreadsRating: 4 },
     { userId: "me", kind: "movies", titleId: "1", position: 1 },
   ]);
+
+  await t.test("the Friends teaser matches the signed-in profile, including for an empty account", async () => {
+    for (const id of ["liam", "new", "me"]) {
+      const profile = await getRankingProfile(id, id);
+      assert.ok(profile);
+      const { nextArtist, ...progress } = overallUnlock(profile);
+      assert.deepEqual(await getOwnerTasteProgress(id), {
+        ...progress, nextArtist: nextArtist && { key: nextArtist.key, label: nextArtist.label, count: nextArtist.count },
+      });
+    }
+    assert.equal(await getOwnerTasteProgress("guest_123"), null);
+    assert.equal(await getOwnerTasteProgress(""), null);
+  });
 
   await t.test("anonymous, pending and unrelated viewers have no access", async () => {
     for (const id of ["", "pending", "stranger"]) {

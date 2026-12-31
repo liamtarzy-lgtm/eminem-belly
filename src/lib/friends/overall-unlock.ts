@@ -31,3 +31,22 @@ export function overallUnlock({ artists, counts }: {
     artistsLeft, moviesLeft, showsLeft, nextArtist,
   };
 }
+
+export function tasteCardHint(progress: ReturnType<typeof overallUnlock>) {
+  if (progress.unlocked) return "Your card is ready. See what connects your favorites.";
+  const { artistsLeft, moviesLeft, showsLeft, nextArtist } = progress;
+  const goals: string[] = [];
+  const remaining = (n: number, goal: number, noun: string) =>
+    `${n} ${n < goal ? "more " : ""}${noun}${n === 1 ? "" : "s"}`;
+  if (artistsLeft === 1 && nextArtist) {
+    const songs = overallGoals.songsPerArtist;
+    goals.push(`${remaining(songs - nextArtist.count, songs, "song")} by ${nextArtist.label}`);
+  } else if (artistsLeft === 1) {
+    goals.push(`${overallGoals.songsPerArtist} songs by 1 more artist`);
+  } else if (artistsLeft) {
+    goals.push(`${remaining(artistsLeft, overallGoals.artists, "artist")} (${overallGoals.songsPerArtist} songs each)`);
+  }
+  if (moviesLeft) goals.push(remaining(moviesLeft, overallGoals.movies, "movie"));
+  if (showsLeft) goals.push(remaining(showsLeft, overallGoals.shows, "TV show"));
+  return `Rank ${new Intl.ListFormat("en").format(goals)} to unlock your taste card.`;
+}

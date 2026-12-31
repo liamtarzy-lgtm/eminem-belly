@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { musicCard } from "@/lib/ranking/music-card";
+import { artistPresentation, musicCard } from "@/lib/ranking/music-card";
 import { fanType } from "@/lib/ranking/fan-type";
 import type { Picked } from "@/lib/ranking/fan-taste";
 
@@ -25,6 +25,23 @@ test("music cards require five placements, with one sample per lead artist on al
   assert.deepEqual(result.picks.map(pick => pick.credit), ["Song 1", "Song 3", "Song 4", "Song 6", "Song 7"]);
   assert.equal(result.picks[1].image, ranked[2].song.artUrl);
   assert.equal(result.picks[0].title, "A");
+});
+
+test("the artist row, details and share preview reflect one ranking and one fan result", () => {
+  const rows = songs(Array(20).fill(artist.name));
+  assert.equal(artistPresentation(rows.slice(0, 4), artist, null), null);
+  const early = artistPresentation(rows.slice(0, 5), artist, null);
+  assert.ok(early?.card);
+  assert.equal(early.result.type, early.card.type);
+  assert.equal(early.result.examples[0].display, early.card.picks[0].title);
+  const fan = fanType(artist, rows, []);
+  assert.ok(fan);
+  const fresh = artistPresentation(rows, artist, { ...fan, assisted: true, type: "Harmony lover" });
+  assert.ok(fresh?.card);
+  assert.equal(fresh.card.type, fresh.result.type);
+  assert.equal(fresh.card.type, "Harmony lover");
+  assert.equal(fresh.card.assisted, true);
+  assert.equal(fresh.card.total, 20);
 });
 
 test("an illustrated tie may represent its artist, without promoting a lower-ranked song", () => {

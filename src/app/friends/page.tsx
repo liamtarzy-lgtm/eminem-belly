@@ -4,8 +4,9 @@ import Link from "next/link";
 import { and, count, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getPendingInvites } from "@/lib/friends/data";
-import { profilePath } from "@/lib/friends/links";
-import { getFriendSummaries } from "@/lib/friends/profile";
+import { profilePath, tasteCardPath } from "@/lib/friends/links";
+import { getFriendSummaries, getOwnerTasteProgress } from "@/lib/friends/profile";
+import { tasteCardHint } from "@/lib/friends/overall-unlock";
 import { getFriendRequests, type PendingRequest } from "@/lib/friends/requests";
 import { visibleToFriends } from "@/lib/friends/visibility";
 import { getMatchupNotifications } from "@/lib/matchups/data";
@@ -56,12 +57,13 @@ async function inviteList(userId: string) {
 
 export default async function FriendsPage() {
   const userId = await requireAccountId("/friends");
-  const [friends, invites, list, requests, replies] = await Promise.all([
+  const [friends, invites, list, requests, replies, progress] = await Promise.all([
     getFriendSummaries(userId),
     getPendingInvites(userId),
     inviteList(userId),
     getFriendRequests(userId),
     getMatchupNotifications(userId),
+    getOwnerTasteProgress(userId).catch(() => null),
   ]);
 
   return (
@@ -82,6 +84,20 @@ export default async function FriendsPage() {
           Compare lists with friends. Private profiles, private lists, saved songs and Goodreads ratings stay hidden.
         </p>
       </header>
+
+      <Link href={tasteCardPath(userId)} prefetch={false}
+        className="flex items-center gap-3 rounded-2xl border border-[#ffe681]/25 bg-[#ffe681]/5 px-4 py-3 text-[#ffe681] hover:bg-[#ffe681]/10">
+        <span className="grid size-9 shrink-0 -rotate-6 place-items-center rounded-xl bg-[#ffe681] text-lg text-[#281535]" aria-hidden="true">
+          {progress && !progress.unlocked ? <SocialIcon name="lock" /> : "✦"}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold tracking-tight">Your overall taste card</span>
+          <span className="mt-0.5 block text-sm text-pretty text-neutral-300 wrap-anywhere">
+            {progress ? tasteCardHint(progress) : "View your card and progress on your profile."}
+          </span>
+        </span>
+        <SocialIcon name="arrow" />
+      </Link>
 
       <PeopleSearch key={userId} accountId={userId}>
         <MatchupAnswers accountId={userId} replies={replies} />

@@ -14,9 +14,10 @@ export async function GET(request: Request) {
     getSharedMusicList(keys.length === 1 ? keys[0] : null),
   ]);
   const view = params.get("view");
-  const rank = view === "rank";
+  const browse = view === "browse" && list.kind === "artist" && keys[0] === list.key;
+  const rank = view === "rank" || browse;
   const tiers = view === "tiers";
-  let destination = rank ? "/" : tiers ? "/list?view=tiers" : "/list";
+  let destination = browse ? `/#browse-${list.key}` : rank ? "/" : tiers ? "/list?view=tiers" : "/list";
   if (!viewer) {
     const next = openMusicPath(list.key, tiers ? "tiers" : "list");
     destination = rank
