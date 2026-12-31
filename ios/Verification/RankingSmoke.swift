@@ -1,0 +1,56 @@
+import XCTest
+
+final class RankingSmoke: XCTestCase {
+    @MainActor
+    func testRoundAndResume() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["RANKING_TEST_ID"] = UUID().uuidString
+        app.launch()
+
+        func tap(_ id: String) {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 6), "Missing \(id)\n\(app.debugDescription)")
+            button.tap()
+        }
+        func capture(_ name: String) {
+            let picture = XCTAttachment(screenshot: app.screenshot())
+            picture.name = name
+            picture.lifetime = .keepAlways
+            add(picture)
+        }
+
+        XCTAssertTrue(app.buttons["artist-13"].waitForExistence(timeout: 8))
+        capture("Pick an artist")
+        tap("artist-13")
+        XCTAssertTrue(app.buttons["challenger"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["undo"].isEnabled)
+        XCTAssertTrue(app.staticTexts["0 of 10 ranked"].exists)
+        capture("First comparison")
+        tap("tie")
+        XCTAssertTrue(app.buttons["opponent"].exists)
+        tap("undo")
+        tap("challenger")
+        tap("standings")
+        XCTAssertTrue(app.staticTexts["Your list so far"].waitForExistence(timeout: 4))
+        tap("Done")
+        app.terminate()
+        app.launch()
+        tap("resume-13")
+        XCTAssertTrue(app.staticTexts["2 of 10 ranked"].waitForExistence(timeout: 5))
+        // The second placed song is the midpoint. Losing to it appends the next song.
+        tap("opponent")
+        for _ in 0..<7 { tap("tie") }
+        XCTAssertTrue(app.buttons["share"].waitForExistence(timeout: 4))
+        capture("Ranking")
+        app.swipeUp()
+        tap("undo-last")
+        tap("tie")
+        XCTAssertTrue(app.buttons["share"].waitForExistence(timeout: 4))
+        app.swipeUp()
+        tap("Start over")
+        tap("Clear and restart")
+        XCTAssertTrue(app.buttons["challenger"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["undo"].isEnabled)
+    }
+}
