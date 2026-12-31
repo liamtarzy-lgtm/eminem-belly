@@ -17,7 +17,9 @@ export function Analytics() {
       last.current = key;
       track("page_view");
       const category = path.slice(1);
-      if (params.get("via") === "card" && (path === "/" || isScreenKind(category))) {
+      if (params.get("via") === "card" && path === "/taste-cards") {
+        track("taste_card_arrival", { source: "profile" });
+      } else if (params.get("via") === "card" && (path === "/" || isScreenKind(category))) {
         track("taste_card_arrival", { kind: isScreenKind(category) ? category : "songs" });
       }
       try {

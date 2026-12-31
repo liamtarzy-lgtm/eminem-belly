@@ -155,6 +155,10 @@ Production uses Vercel OIDC. Local and preview runs require an explicit server-o
 
 ## Social activity and taste cards
 
+The overall profile card uses at least two visible categories. It compares top placements in movies, TV, books, All songs and up to five of the most-ranked artists. Music contributes as a single category. Private and unlisted controls apply before scoring. An owner can preview and share a flattened image, with a warning if their view includes nonpublic lists. The calculation runs locally on the server using catalog metadata, editorial themes, existing validated labels and local predictions. Profile visits never create cache tables or start model calls. No additional migration or credentials are needed.
+
+The public `/taste-cards` walkthrough uses fixed example favorites and the same scorer. It reads no ranking data for its examples. Changing the demo movie has no effect on saved preferences.
+
 See [Social analytics](docs/analytics.md) for GA4 settings and the admin-only report. Build with `NEXT_PUBLIC_GA_ID` to collect analytics. Card generation works independently of that setting.
 
 A signed-in owner can request a movie, TV or book card after five placements. The server reads the current ranking and scores the top five locally, giving equal weight within a tie and including ties across the cutoff. A card preview can trigger one AI Gateway request for uncached catalog entries. The request contains up to ten titles and their years or authors in catalog ID order. The user’s identity, list order and Goodreads ratings stay out of the request. Uncatalogued imports use local signals only.

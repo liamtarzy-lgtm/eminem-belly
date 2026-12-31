@@ -26,7 +26,7 @@ const geistMono = Geist_Mono({
 
 const title = `${SITE_NAME} | Rank Songs, Movies, TV Shows & Books`;
 const description =
-  "Rank your favorite songs, movies, TV shows and books two at a time. Make a tier list, share your top 10 and compare picks with friends. Start free without an account.";
+  "Rank songs, movies, TV shows and books head to head on SongRanker. Make a tier list, compare favorites with friends and discover your overall taste card.";
 const bingVerification = process.env.BING_SITE_VERIFICATION?.trim();
 
 export const metadata: Metadata = {

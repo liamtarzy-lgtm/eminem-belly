@@ -56,7 +56,7 @@ const clues: [Tone, RegExp][] = [
   ["suspense", /\b(thriller|1984|spy|ticking|stranger things)\b/],
 ];
 
-function localTags(item: ScreenTitle): Tone[] {
+export function localTags(item: ScreenTitle): Tone[] {
   const tags = new Set<Tone>();
   for (const genre of item.genres) {
     const tag = genres.get(bookWords(genre));

@@ -7,7 +7,7 @@ import { getMusicCard } from "@/lib/ranking/music-card-action";
 import { getScreenTaste } from "@/lib/screen/taste-action";
 import { SITE_URL } from "@/lib/site";
 import { SocialIcon } from "../SocialIcon";
-import { category, drawCard, palettes, prepare } from "./art";
+import { category, drawCard, palettes, prepare, type OverallCardData } from "./art";
 
 function analysis(data: Prepared["data"]) {
   return data.assisted ? "assisted" : data.matched ? "local_model" : "catalog";
@@ -25,7 +25,24 @@ function makePreview(file: File, color: number): Preview {
 
 const nouns = { books: "books", movies: "movies", shows: "TV shows", songs: "songs" };
 
-export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
+type ListCard = { kind: Kind; count: number };
+type ProfileCard = { data: OverallCardData; privatePicks: boolean };
+
+export function TasteCard(props: ListCard) {
+  return <CardDialog {...props} />;
+}
+
+export function OverallCardButton({ data, privatePicks }: ProfileCard) {
+  // A changed ranking or privacy setting must discard the old preview.
+  return <CardDialog key={JSON.stringify([data, privatePicks])} kind="overall" data={data} privatePicks={privatePicks} />;
+}
+
+function CardDialog(props: ListCard | ({ kind: "overall" } & ProfileCard)) {
+  const { kind } = props;
+  const overall = kind === "overall";
+  const count = overall ? props.data.total : props.count;
+  const warn = overall && props.privatePicks;
+  const warningId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const revision = useRef(0);
@@ -37,7 +54,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
   const [preview, setPreview] = useState<Preview>();
   const options = palettes(kind);
   const name = kind === "shows" ? "TV" : category[kind].toLowerCase();
-  const fields = { kind, source: "taste_card" } as const;
+  const fields = overall ? { source: "profile" } as const : { kind, source: "taste_card" } as const;
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
 
@@ -50,7 +67,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
     try {
       let ready = existing;
       if (!ready) {
-        const data = kind === "songs" ? await getMusicCard() : await getScreenTaste(kind);
+        const data = overall ? props.data : kind === "songs" ? await getMusicCard() : await getScreenTaste(kind);
         if (!data) throw new Error("No eligible list");
         ready = await prepare(data);
       }
@@ -88,7 +105,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
       } else {
         // Share a flattened image and a generic invitation. Never include
         // profile details, private list URLs or the sign-in link.
-        const url = SITE_URL + (kind === "songs" ? "/" : "/" + kind) + "?via=card";
+        const url = SITE_URL + (overall ? "/taste-cards" : kind === "songs" ? "/" : "/" + kind) + "?via=card";
         await navigator.share({ files: [preview.file], text: "What’s your type? " + url });
       }
       track("share_completed", { ...fields, method });
@@ -101,8 +118,8 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
     }
   }
 
-  if (!count) return null;
-  if (count < 5) {
+  if (!overall && !count) return null;
+  if (!overall && count < 5) {
     return <p className="my-3 text-center text-xs text-neutral-400">
       Rank {5 - count} more to unlock your {name} card.
     </p>;
@@ -113,8 +130,13 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
   const disabled = pending || sharing;
   const button = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-2 text-sm font-bold disabled:opacity-50";
   return (
-    <div className="my-4 text-left">
-      <button type="button" aria-haspopup="dialog" onClick={open}
+    <div className={overall ? "inline-flex shrink-0 text-left" : "my-4 text-left"}>
+      {overall ? (
+        <button type="button" aria-haspopup="dialog" onClick={open}
+          className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#281535] px-3.5 text-sm font-bold whitespace-nowrap text-[#fff1b8] transition hover:bg-[#452558]">
+          <SocialIcon name="share" size={16} />Share card
+        </button>
+      ) : <button type="button" aria-haspopup="dialog" onClick={open}
         className="flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-2xl px-3.5 py-3 text-left transition hover:brightness-110"
         style={{ color: ink, backgroundColor: paper }}>
         <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52" className="shrink-0">
@@ -134,8 +156,8 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
         <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full" style={{ backgroundColor: ink, color: paper }}>
           <SocialIcon name="arrow" size={19} />
         </span>
-      </button>
-      {kind !== "songs" && <p className="mt-1.5 text-center text-xs text-neutral-400">
+      </button>}
+      {!overall && kind !== "songs" && <p className="mt-1.5 text-center text-xs text-neutral-400">
         AI may tag catalog titles from your favorites. Your name and ranking order stay out of the request.
       </p>}
       <dialog ref={dialog} data-song-dialog aria-labelledby={heading}
@@ -144,7 +166,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
         onClose={() => { revision.current++; setPending(false); }}>
         <div>
           <header className="mb-3 flex items-center justify-between">
-            <h2 id={heading} className="text-lg font-bold tracking-tight">Your {name} card</h2>
+            <h2 id={heading} className="text-lg font-bold tracking-tight">{overall ? "Overall taste card" : `Your ${name} card`}</h2>
             <button type="button" aria-label="Close card" className="grid size-9 place-items-center rounded-full bg-(--surface-2)" onClick={() => dialog.current?.close()}>
               <SocialIcon name="close" />
             </button>
@@ -153,7 +175,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
             <>
               {/* The preview and native share use the very same PNG. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={preview.url} alt={data.type + ". " + data.description + " Featured picks include " + data.picks.map(p => p.title).join(", ") + "."}
+              <img src={preview.url} alt={data.type + ". " + data.description + " Featured picks include " + data.picks.map(p => overall && p.credit ? p.title + " (" + p.credit + ")" : p.title).join(", ") + "."}
                 width={1080} height={1350} className="mx-auto w-full max-w-[min(100%,47dvh)] rounded-xl" />
               <div role="group" aria-label="Card color" className="my-3 flex justify-center gap-1.5">
                 {options.map((option, i) => (
@@ -165,13 +187,18 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
                   </button>
                 ))}
               </div>
+              {warn && <p id={warningId} className="mb-3 rounded-xl bg-amber-300/10 px-3 py-2 text-sm text-amber-100">
+                This image may include private or unlisted picks. Anyone you send it to can see everything on the card.
+              </p>}
               <div className="flex gap-2">
                 {(preview.canShare || preview.canCopy) && <button type="button" disabled={disabled} className={button + " bg-white text-black"}
+                  aria-describedby={warn ? warningId : undefined}
                   onClick={() => void send(preview.canShare ? "share" : "copy")}>
                   <SocialIcon name={preview.canShare ? "share" : "copy"} />
                   {preview.canShare ? "Share card" : "Copy image"}
                 </button>}
                 <a className={button + " border border-white/25 bg-(--surface-2)"} href={preview.url} download={preview.file.name}
+                  aria-describedby={warn ? warningId : undefined}
                   onClick={() => track("taste_card_saved", fields)}>
                   Save image
                 </a>
@@ -179,7 +206,7 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
               <p role="status" className="mt-3 text-center text-xs text-neutral-400">
                 {message || ((data.assisted ? "AI helped tag favorites. " : "") + "Only the card is shared. Your list settings stay the same.")}
               </p>
-              {kind !== "songs" && (
+              {!overall && kind !== "songs" && (
                 <details className="mt-2 text-center text-xs leading-relaxed text-neutral-400">
                   <summary className="cursor-pointer text-neutral-300">How this was made</summary>
                   <p className="mt-1">
@@ -194,14 +221,14 @@ export function TasteCard({ kind, count }: { kind: Kind; count: number }) {
             </>
           ) : failed ? (
             <div className="space-y-4 py-12 text-center">
-              <p role="alert">Couldn’t make this card. Check that you’re signed in and have five picks.</p>
+              <p role="alert">Couldn’t make this card.{!overall && " Check that you’re signed in and have five picks."}</p>
               <button type="button" className={button + " bg-white px-5 text-black"} onClick={() => void create(0)}>Try again</button>
             </div>
           ) : (
             <div role="status" className="grid aspect-[4/5] place-items-center rounded-2xl text-center font-bold" style={{ background: paper, color: ink }}>
               <div>
                 <span className="mb-4 block text-6xl motion-safe:animate-pulse" aria-hidden="true">✦</span>
-                Finding your type across {count} {nouns[kind]}…
+                {overall ? "Preparing your taste card…" : `Finding your type across ${count} ${nouns[kind]}…`}
               </div>
             </div>
           )}

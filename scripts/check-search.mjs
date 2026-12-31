@@ -7,7 +7,7 @@ const local = process.argv[2] === "--local";
 if (process.argv.length > (local ? 3 : 2)) throw Error("Usage: node scripts/check-search.mjs [--local]");
 const origin = local ? "http://127.0.0.1:3182" : production;
 // Only request public application pages. Never follow arbitrary links from XML or HTML.
-const allowed = /^\/(?:artists|movies|shows|books|games(?:\/guess-the-song|\/finish-the-bar)?|rank\/[a-z0-9-]+)?$/;
+const allowed = /^\/(?:artists|movies|shows|books|play|taste-cards|games(?:\/guess-the-song|\/finish-the-bar)?|rank\/[a-z0-9-]+)?$/;
 // Account URLs are discovered through the sitemap. Validate their shapes
 // without bulk-requesting people's pages or printing account IDs in logs.
 const rankingPage = /^\/(?:u\/(?!guest_)[\w-]+(?:\/(?:movies|shows|books))?|share\/(?!guest_)[\w-]+(?:\?list=(?:all|a%3A[1-9]\d*))?)$/;
@@ -62,7 +62,8 @@ async function inspect(path) {
         const data = JSON.parse(body);
         songs ||= songList(data);
         siteName ||= (data["@graph"] ?? [data]).some((entry) =>
-          entry["@type"] === "WebSite" && entry.name === "SongRanker" && entry.url === production + "/");
+          entry["@type"] === "WebSite" && entry.name === "SongRanker" && entry.url === production + "/" &&
+          entry.alternateName?.includes("songranker.com"));
       } catch {
         issue(path, "invalid JSON-LD");
       }
@@ -117,7 +118,7 @@ for (const [, loc] of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
   else paths.add(path);
 }
 const artists = [...paths].filter(path => path.startsWith("/rank/"));
-for (const path of ["/", "/artists", "/movies", "/shows", "/books", "/games", "/games/guess-the-song", "/games/finish-the-bar"]) {
+for (const path of ["/", "/artists", "/movies", "/shows", "/books", "/play", "/taste-cards", "/games", "/games/guess-the-song", "/games/finish-the-bar"]) {
   if (!paths.has(path)) issue("/sitemap.xml", `missing ${path}`);
 }
 if (!artists.length) issue("/sitemap.xml", "missing artist pages");

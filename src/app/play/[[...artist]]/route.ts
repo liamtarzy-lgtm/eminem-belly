@@ -114,6 +114,7 @@ export async function GET(request: Request, context: { params: Promise<{ artist?
   <meta property="og:title" content="${title} | ${SITE_NAME}">
   <meta property="og:description" content="${description}">
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="${SITE_NAME}">
   <meta property="og:url" content="${url}">
   <meta property="og:image" content="${artist ? artistImage(artist, "big") : SITE_OG_IMAGE.url}">
   <style>${commonStyles}${artist ? roundStyles : pickerStyles}</style>

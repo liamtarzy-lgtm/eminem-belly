@@ -1,6 +1,8 @@
 import { getImageProps } from "next/image";
 import type { Kind } from "@/lib/analytics/events";
 
+type CardKind = Kind | "overall";
+type Pick = { title: string; credit: string; image: string | null };
 export type TasteCardData = {
   type: string;
   description: string;
@@ -9,16 +11,18 @@ export type TasteCardData = {
   matched?: boolean;
   label?: string;
   total: number;
-  picks: { title: string; credit: string; image: string | null }[];
+  picks: (Pick & { kind?: Kind })[];
 };
+export type OverallCardData = Omit<TasteCardData, "picks"> & { picks: (Pick & { kind: Kind })[] };
 type Ink = { paper: string; ink: string; flare: string; sticker: string; label: string };
-const colors: Record<Kind, Ink> = {
+const colors: Record<CardKind, Ink> = {
+  overall: { paper: "#ffe681", ink: "#281535", flare: "#ff7057", sticker: "#281535", label: "#fff1b8" },
   shows: { paper: "#baa8ff", ink: "#17143f", flare: "#6441ff", sticker: "#e5ff62", label: "#17143f" },
   movies: { paper: "#ff713f", ink: "#270f20", flare: "#ffd440", sticker: "#391245", label: "#ffebaf" },
   songs: { paper: "#79eed3", ink: "#09263b", flare: "#2692ff", sticker: "#fcff68", label: "#0a3550" },
   books: { paper: "#ffaacc", ink: "#471035", flare: "#ff486c", sticker: "#fff598", label: "#471035" },
 };
-export function palettes(kind: Kind) {
+export function palettes(kind: CardKind) {
   return [
     { name: "Pop", ...colors[kind] },
     { name: "Midnight", paper: "#13111e", ink: "#fff9eb", flare: "#7049ff", sticker: "#ff684b", label: "#120e19" },
@@ -26,7 +30,7 @@ export function palettes(kind: Kind) {
   ];
 }
 
-export const category = { shows: "TV", movies: "Movie", songs: "Music", books: "Reader" };
+export const category = { shows: "TV", movies: "Movie", songs: "Music", books: "Reader", overall: "Overall" };
 const W = 1080, H = 1350;
 type Ctx = CanvasRenderingContext2D;
 type Cover = HTMLImageElement | null;
@@ -147,6 +151,26 @@ function sleeve(c: Ctx, item: TasteCardData["picks"][number], i: number, w: numb
   c.fillText(fit(c, item.credit.toUpperCase(), column), center, h * 0.94);
 }
 
+function drawCover(c: Ctx, item: Pick, image: Cover, i: number, w: number, h: number, offset: number) {
+  c.translate(-w / 2, -h / 2);
+  c.shadowColor = "#13072570";
+  c.shadowOffsetY = 14;
+  c.shadowBlur = 26;
+  c.fillStyle = "#fff8e6";
+  c.beginPath();
+  c.roundRect(-6, -6, w + 12, h + 12, 12);
+  c.fill();
+  c.shadowColor = "transparent";
+  c.beginPath();
+  c.roundRect(0, 0, w, h, 7);
+  c.clip();
+  if (image) {
+    const scale = Math.max(w / image.width, h / image.height);
+    const iw = image.width * scale, ih = image.height * scale;
+    c.drawImage(image, (w - iw) / 2, (h - ih) / 2, iw, ih);
+  } else sleeve(c, item, i, w, h, offset);
+}
+
 function collage(c: Ctx, data: TasteCardData, covers: Cover[], square: boolean) {
   // Furthest covers first, with the favorite in front. Keep ties unnumbered.
   const positions = [0, -1, 1, -2, 2];
@@ -158,35 +182,68 @@ function collage(c: Ctx, data: TasteCardData, covers: Cover[], square: boolean) 
     c.save();
     c.translate(W / 2 + offset * gap, 677 + 14 * d);
     c.rotate(offset * 0.154 - 0.035);
-    c.translate(-w / 2, -h / 2);
-    c.shadowColor = "#13072570";
-    c.shadowOffsetY = 14;
-    c.shadowBlur = 26;
-    c.fillStyle = "#fff8e6";
-    c.beginPath();
-    c.roundRect(-6, -6, w + 12, h + 12, 12);
-    c.fill();
-    c.shadowColor = "transparent";
-    c.beginPath();
-    c.roundRect(0, 0, w, h, 7);
-    c.clip();
-    const image = covers[i];
-    if (image) {
-      const scale = Math.max(w / image.width, h / image.height);
-      const iw = image.width * scale, ih = image.height * scale;
-      c.drawImage(image, (w - iw) / 2, (h - ih) / 2, iw, ih);
-    } else sleeve(c, data.picks[i], i, w, h, offset);
+    drawCover(c, data.picks[i], covers[i], i, w, h, offset);
     c.restore();
   }
 }
 
-export function drawCard(kind: Kind, {data, covers}: Awaited<ReturnType<typeof prepare>>, palette: number) {
+// Each medium gets equal space, with its own cover shape and caption.
+// No order across categories is implied by the layout.
+function overallPicks(c: Ctx, data: TasteCardData, covers: Cover[], { ink, sticker, label }: Ink) {
+  const column = Math.min(424, 986 / data.picks.length);
+  const width = column - 24;
+  c.textAlign = "center";
+  data.picks.forEach((item, i) => {
+    if (!item.kind) return;
+    const x = W / 2 + (i - (data.picks.length - 1) / 2) * column;
+    const music = item.kind === "songs";
+    const w = Math.min(music ? 316 : 220, column - 40);
+    const h = music ? w : w * 1.48;
+    c.save();
+    c.translate(x, 765 - h / 2);
+    c.rotate(i % 2 ? 0.065 : -0.065);
+    drawCover(c, item, covers[i], i, w, h, 0);
+    c.restore();
+
+    c.fillStyle = sticker;
+    c.beginPath();
+    c.roundRect(x - 65, 749, 130, 48, 24);
+    c.fill();
+    font(c, 24, 850, 1.8);
+    c.fillStyle = label;
+    c.fillText(item.kind === "books" ? "BOOK" : category[item.kind].toUpperCase(), x, 774);
+
+    c.fillStyle = ink;
+    let size = 36;
+    font(c, size, 820, -0.9);
+    while (size > 28 && wrap(c, item.title, width).length > 2) font(c, --size, 820, -0.8);
+    const names = wrap(c, item.title, width);
+    const lines = names.length > 1 ? [names[0], names.slice(1).join(" ")] : names;
+    lines.forEach((line, j) => c.fillText(fit(c, line, width), x, 838 + j * size));
+    font(c, 26, 600, -0.3);
+    c.fillText(fit(c, item.credit, width), x, 876 + (lines.length - 1) * size);
+  });
+
+  burst(c, W / 2, 965, 20, 4, ink, 0.24);
+  let size = 46;
+  font(c, size, 630, -0.9);
+  while (size > 26 && wrap(c, data.description, 950).length * size * 1.15 > 210) {
+    font(c, --size, 630, -0.8);
+  }
+  const lines = wrap(c, data.description, 950);
+  const limit = Math.floor(210 / (size * 1.15));
+  if (lines.length > limit) lines.splice(limit - 1, Infinity, lines.slice(limit - 1).join(" "));
+  lines.forEach((line, i) => c.fillText(fit(c, line, 950), W / 2, 1098 + (i - (lines.length - 1) / 2) * size * 1.15));
+}
+
+export function drawCard(kind: CardKind, {data, covers}: Awaited<ReturnType<typeof prepare>>, palette: number) {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const c = canvas.getContext("2d");
   if (!c) throw new Error("Canvas unavailable");
-  const {paper, ink, flare, sticker, label} = palettes(kind)[palette];
+  const theme = palettes(kind)[palette];
+  const { paper, ink, flare } = theme;
   c.fillStyle = paper;
   c.fillRect(0, 0, W, H);
   c.textBaseline = "middle";
@@ -196,21 +253,45 @@ export function drawCard(kind: Kind, {data, covers}: Awaited<ReturnType<typeof p
   c.lineWidth = 7;
   for (let i = 0; i < 32; i++) {
     c.beginPath();
-    c.ellipse(540, 672, 858 - i * 3, 126 + 2.2 * i, -0.22 + 0.014 * i, 0, Math.PI * 2);
+    if (kind === "overall") c.ellipse(540, 605, 858 - i * 3, 80 + 1.2 * i, -0.19 + 0.011 * i, 0, Math.PI * 2);
+    else c.ellipse(540, 672, 858 - i * 3, 126 + 2.2 * i, -0.22 + 0.014 * i, 0, Math.PI * 2);
     c.stroke();
   }
   c.fillStyle = ink;
   for (let i = 0; i < 3; i++) c.fillRect(62 + i * 14, 74 - i * 10, 10, 18 + i * 10);
   font(c, 43, 850, -2);
   c.fillText("SongRanker", 115, 73);
-  const heading = kind === "songs" && data.label && data.label !== "Music"
+  const heading = kind === "overall" ? "MY OVERALL TASTE" : kind === "songs" && data.label && data.label !== "Music"
     ? data.label.toUpperCase() + " FAN"
     : "MY " + category[kind].toUpperCase() + " TYPE";
   font(c, 27, 770, 1.8);
   c.textAlign = "right";
   c.fillText(fit(c, heading, 570), 1018, 75);
   headline(c, data.type);
-  collage(c, data, covers, kind === "songs");
+  if (kind === "overall") overallPicks(c, data, covers, theme);
+  else listPicks(c, data, covers, kind === "songs", theme);
+  c.fillRect(62, 1222, 956, 2);
+  c.textAlign = "left";
+  font(c, 31, 800, -0.8);
+  c.fillText("What’s your type?", 62, 1282);
+  c.textAlign = "right";
+  font(c, 29, 660, -0.5);
+  c.fillText("songranker.com" + (kind === "songs" || kind === "overall" ? "" : "/" + kind), 1018, 1282);
+  if (data.picks.some(p => p.image?.startsWith("https://static.tvmaze.com/"))) {
+    font(c, 17, 550);
+    c.fillText("Season art via TVmaze", 1018, 1315);
+  }
+  return new Promise<File>((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (!blob) reject(new Error("Image unavailable"));
+      else resolve(new File([blob], "songranker-" + kind + ".png", {type: "image/png"}));
+      canvas.width = canvas.height = 1;
+    }, "image/png");
+  });
+}
+
+function listPicks(c: Ctx, data: TasteCardData, covers: Cover[], square: boolean, { ink, sticker, label }: Ink) {
+  collage(c, data, covers, square);
 
   c.save();
   c.translate(902, 506);
@@ -242,22 +323,4 @@ export function drawCard(kind: Kind, {data, covers}: Awaited<ReturnType<typeof p
   while (names.length > 2 && c.measureText(names.join("  ✦  ")).width > 952) names = names.slice(0, -1);
   const titles = names.map(n => fit(c, n, names.length === 1 ? 952 : 450)).join("  ✦  ");
   c.fillText(titles, W / 2, 1170, 955);
-  c.fillRect(62, 1222, 956, 2);
-  c.textAlign = "left";
-  font(c, 31, 800, -0.8);
-  c.fillText("What’s your type?", 62, 1282);
-  c.textAlign = "right";
-  font(c, 29, 660, -0.5);
-  c.fillText("songranker.com" + (kind === "songs" ? "" : "/" + kind), 1018, 1282);
-  if (data.picks.some(p => p.image?.startsWith("https://static.tvmaze.com/"))) {
-    font(c, 17, 550);
-    c.fillText("Season art via TVmaze", 1018, 1315);
-  }
-  return new Promise<File>((resolve, reject) => {
-    canvas.toBlob(blob => {
-      if (!blob) reject(new Error("Image unavailable"));
-      else resolve(new File([blob], "songranker-" + kind + ".png", {type: "image/png"}));
-      canvas.width = canvas.height = 1;
-    }, "image/png");
-  });
 }

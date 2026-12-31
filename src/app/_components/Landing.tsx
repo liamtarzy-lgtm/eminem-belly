@@ -34,7 +34,8 @@ export async function Landing() {
         "@id": `${SITE_URL}/#website`,
         url: `${SITE_URL}/`,
         name: SITE_NAME,
-        alternateName: SITE_ALTERNATE_NAME,
+        alternateName: [new URL(SITE_URL).hostname, SITE_ALTERNATE_NAME],
+        inLanguage: "en",
         publisher: { "@id": `${SITE_URL}/#organization` },
       },
       {
@@ -42,18 +43,20 @@ export async function Landing() {
         "@id": `${SITE_URL}/#organization`,
         url: `${SITE_URL}/`,
         name: SITE_NAME,
-        alternateName: SITE_ALTERNATE_NAME,
+        alternateName: [new URL(SITE_URL).hostname, SITE_ALTERNATE_NAME],
         logo: `${SITE_URL}/apple-icon`,
       },
       {
         "@type": "WebApplication",
+        "@id": `${SITE_URL}/#app`,
         name: SITE_NAME,
         url: `${SITE_URL}/`,
         isPartOf: { "@id": `${SITE_URL}/#website` },
-        applicationCategory: "MusicApplication",
+        publisher: { "@id": `${SITE_URL}/#organization` },
+        applicationCategory: "EntertainmentApplication",
         operatingSystem: "Any",
         description:
-          "Compare songs, movies, TV shows and books head to head, build a tier list and share your top 10 with friends.",
+          "Rank songs, movies, TV shows and books head to head, create tier lists and find the connections between favorites on a SongRanker taste card.",
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       },
     ],
@@ -75,7 +78,10 @@ export async function Landing() {
         </h1>
         <p className="mx-auto max-w-xl text-pretty text-(--muted) sm:text-lg">
           What kind of fan are you? Pick an artist and rank five songs, then sign in
-          to see your list and make a taste card to share with friends.
+          to see your list and make a{" "}
+          <Link href="/taste-cards" prefetch={false} className="text-neutral-200 underline decoration-white/40 underline-offset-4 hover:text-white">
+            SongRanker taste card
+          </Link>.
         </p>
         <div className="mx-auto w-full max-w-md">
           <ArtistSearch />
@@ -141,7 +147,7 @@ export async function Landing() {
       )}
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-xl font-bold tracking-tight">How the song ranker works</h2>
+        <h2 className="text-xl font-bold tracking-tight">How SongRanker works</h2>
         <ol className="grid gap-3 sm:grid-cols-3">
           {STEPS.map((s) => (
             <li key={s.n} className="rounded-2xl border border-(--border) bg-(--surface) p-4">
@@ -151,6 +157,23 @@ export async function Landing() {
             </li>
           ))}
         </ol>
+        <p className="text-sm text-neutral-400">
+          Just want one round?{" "}
+          {/* Quick Play serves a standalone HTML document outside the React app. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/play" className="font-semibold text-(--accent-soft) hover:underline">Rank five songs in Quick Play</a> without signing in.
+        </p>
+      </section>
+
+      <section className="rounded-2xl border border-[#ffe681]/20 bg-[#ffe681]/5 p-5 sm:p-6">
+        <h2 className="text-xl font-bold tracking-tight text-balance">What connects Eminem, Breaking Bad and Fight Club?</h2>
+        <p className="mt-2 text-pretty text-neutral-300">
+          Each has an alter ego that starts calling the shots. On SongRanker.com, your profile looks for
+          connections like this across the music, movies, TV shows and books you rank highest.
+        </p>
+        <Link href="/taste-cards" prefetch={false} className="mt-3 inline-block font-semibold text-[#ffe681] hover:underline">
+          Try the interactive taste card →
+        </Link>
       </section>
 
       <section className="flex flex-col gap-3">

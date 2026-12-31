@@ -1,4 +1,5 @@
 import { Impression } from "@/app/_components/Impression";
+import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { profileListPath, publicListPath, publicProfilePath } from "@/lib/friends/links";
@@ -10,6 +11,7 @@ import { DisconnectButton } from "../DisconnectButton";
 import { FriendAvatar } from "../Person";
 import { EditProfile } from "./EditProfile";
 import { ShareProfile } from "./ShareProfile";
+import { OverallTasteCard } from "./OverallTasteCard";
 
 function total(n: number, unit: string) {
   return `${n.toLocaleString("en-US")} ${unit}${n === 1 ? "" : "s"}`;
@@ -104,6 +106,9 @@ export function ProfileView({ profile, viewerId, token, action, publicView = fal
 
       {listCount ? (
         <>
+          <Suspense fallback={null} key={id + (publicView ? "/public" : own ? "/owner" : "/shared")}>
+            <OverallTasteCard profile={profile} publicView={publicView} />
+          </Suspense>
           {profile.overlap && <TasteComparison publicView={publicView} token={token} profile={profile} overlap={profile.overlap} />}
           <div id="lists" className="flex scroll-mt-48 flex-col gap-6 md:scroll-mt-36">
             {general.length > 0 && <RankingLists publicView={publicView} token={token} title="Lists" profile={profile} lists={general} />}
