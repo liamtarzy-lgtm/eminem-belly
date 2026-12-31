@@ -57,6 +57,19 @@ export const accounts = sqliteTable(
   (t) => [primaryKey({ columns: [t.provider, t.providerAccountId] })],
 );
 
+// Short-lived codes become separate, revocable mobile sessions in place.
+// A null challenge denotes a redeemed session. Store only credential hashes.
+export const mobileSessions = sqliteTable(
+  "mobile_sessions",
+  {
+    digest: text("digest").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    challenge: text("challenge"),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [index("mobile_sessions_expiry_idx").on(t.expiresAt)],
+);
+
 // ─── App tables ────────────────────────────────────────────────────────
 
 // Private Apple Music comparisons never participate in public list queries.

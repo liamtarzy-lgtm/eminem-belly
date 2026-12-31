@@ -3,6 +3,7 @@ import SwiftUI
 struct RoundScreen: View {
     let artist: Artist
     @Environment(Library.self) private var library
+    @Environment(MobileAccount.self) private var account
     @State private var loaded: Artist?
     @State private var failure: String?
     @State private var attempts = 0
@@ -34,6 +35,16 @@ struct RoundScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.canvas)
         .navigationTitle(artist.name).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if account.signedIn {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(artist.name).font(.headline).lineLimit(1)
+                        Text("On this iPhone").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
         .task(id: attempts) {
             guard loaded == nil else { return }
             failure = nil
@@ -57,47 +68,12 @@ private struct Match: View {
     var body: some View {
         Group {
             if let top = ranking.challenger, let bottom = ranking.opponent {
-                GeometryReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 16) {
-                            progress
-                            Text("Which one’s better?")
-                                .font(.title.bold()).tracking(-0.9)
-                            VStack(spacing: 12) {
-                                card(top, choice: .challenger, size: proxy.size)
-                                card(bottom, choice: .opponent, size: proxy.size)
-                            }
-                            .overlay {
-                                Text("VS").font(.footnote.weight(.black).italic())
-                                    .frame(width: 42, height: 42)
-                                    .background(Color.canvas, in: Circle())
-                                    .overlay(Circle().stroke(.white.opacity(0.16)))
-                                    .allowsHitTesting(false)
-                            }
-                            HStack(spacing: 12) {
-                                Button {
-                                    update { $0.undo() }
-                                } label: {
-                                    Label("Undo", systemImage: "arrow.uturn.backward")
-                                        .frame(maxWidth: .infinity, minHeight: 46)
-                                }
-                                .disabled(!ranking.canUndo)
-                                .accessibilityIdentifier("undo")
-                                Button {
-                                    update { $0.choose(.tie) }
-                                } label: {
-                                    Label("Call it a tie", systemImage: "equal")
-                                        .frame(maxWidth: .infinity, minHeight: 46)
-                                        .background(Color.surface, in: Capsule())
-                                }
-                                .accessibilityIdentifier("tie")
-                            }
-                            .font(.subheadline.weight(.semibold))
-                        }
-                        .padding(.horizontal, 18).padding(.vertical, 12)
-                        .frame(minHeight: proxy.size.height)
-                    }.scrollBounceBehavior(.basedOnSize)
-                }
+                let group = ranking.groups.first { $0.first == bottom } ?? []
+                ComparisonBoard(
+                    artist: ranking.artist, target: ranking.artist.songs[top], opponent: ranking.artist.songs[bottom],
+                    opponentGroup: group, canUndo: ranking.canUndo,
+                    choose: { choice in update { $0.choose(choice) } }, undo: { update { $0.undo() } }
+                ) { progress }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -141,20 +117,76 @@ private struct Match: View {
         library.update(ranking)
         feedback += 1
     }
+}
 
-    private func card(_ index: Int, choice: Ranking.Choice, size: CGSize) -> some View {
-        let song = ranking.artist.songs[index]
+// Both modes use the same controls. Only a local round advances immediately.
+// Account matchups wait for the server to confirm the pick and return the next pair.
+struct ComparisonBoard<Progress: View>: View {
+    let artist: Artist
+    let target: Song
+    let opponent: Song
+    var opponentGroup: [Int] = []
+    let canUndo: Bool
+    let choose: (Ranking.Choice) -> Void
+    let undo: () -> Void
+    @ViewBuilder let progress: () -> Progress
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 16) {
+                    progress()
+                    Text("Which one’s better?")
+                        .font(.title.bold()).tracking(-0.9)
+                    VStack(spacing: 12) {
+                        card(target, choice: .challenger, size: proxy.size)
+                        card(opponent, choice: .opponent, size: proxy.size)
+                    }
+                    .overlay {
+                        Text("VS").font(.footnote.weight(.black).italic())
+                            .frame(width: 42, height: 42)
+                            .background(Color.canvas, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.16)))
+                            .allowsHitTesting(false)
+                    }
+                    HStack(spacing: 12) {
+                        Button {
+                            undo()
+                        } label: {
+                            Label("Undo", systemImage: "arrow.uturn.backward")
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                        }
+                        .disabled(!canUndo)
+                        .accessibilityIdentifier("undo")
+                        Button {
+                            choose(.tie)
+                        } label: {
+                            Label("Call it a tie", systemImage: "equal")
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                                .background(Color.surface, in: Capsule())
+                        }
+                        .accessibilityIdentifier("tie")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .frame(minHeight: proxy.size.height)
+            }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func card(_ song: Song, choice: Ranking.Choice, size: CGSize) -> some View {
         let subtitle: String
-        if let group = ranking.groups.first(where: { $0.first == index }), group.count > 1 {
-            subtitle = group.count == 2 ? "Tied with \(ranking.artist.songs[group[1]].title)"
-                : "Tied with \(group.count - 1) other songs"
+        if choice == .opponent, opponentGroup.count > 1 {
+            subtitle = opponentGroup.count == 2 ? "Tied with \(artist.songs[opponentGroup[1]].title)"
+                : "Tied with \(opponentGroup.count - 1) other songs"
         } else {
-            subtitle = song.album == song.title ? "Single" : song.album ?? ranking.artist.name
+            subtitle = song.album == song.title ? "Single" : song.album ?? artist.name
         }
         let side = min(160, max(84, (size.height - 420) / 2))
-        let color = choice == .challenger ? Color(hex: ranking.artist.color) : Color(red: 0.5, green: 0.62, blue: 0.97)
+        let color = choice == .challenger ? Color(hex: artist.color) : Color(red: 0.5, green: 0.62, blue: 0.97)
         return Button {
-            update { $0.choose(choice) }
+            choose(choice)
         } label: {
             VStack(spacing: 6) {
                 ZStack {

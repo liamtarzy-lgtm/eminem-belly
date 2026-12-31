@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct Home: View {
+    let openLists: () -> Void
+    @Environment(MobileAccount.self) private var account
     @Environment(Library.self) private var library
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
@@ -13,7 +15,8 @@ struct Home: View {
 
     private var artists: [Artist] {
         if term.isEmpty { return library.featured }
-        let local = library.rankings.map(\.artist) + library.featured
+        let saved = account.signedIn ? account.lists.filter { $0.id != 0 }.map(\.artist) : library.rankings.map(\.artist)
+        let local = library.featured + saved
         var seen = Set<Int>()
         return (local.filter { $0.name.localizedStandardContains(term) } + online).compactMap { artist in
             guard seen.insert(artist.id).inserted else { return nil }
@@ -24,7 +27,24 @@ struct Home: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Wordmark()
+                HStack {
+                    Wordmark()
+                    Spacer()
+                    if account.signedIn {
+                        Button(action: openLists) {
+                            Label("Account", systemImage: "person.crop.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 12).frame(minHeight: 44)
+                                .background(Color.surface, in: Capsule())
+                        }
+                        .accessibilityIdentifier("account")
+                    } else {
+                        SignInButton()
+                    }
+                }
+                if let error = account.error {
+                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Pick an artist")
                         .font(.largeTitle.bold()).tracking(-1.2)
@@ -47,7 +67,7 @@ struct Home: View {
                         .stroke(focused ? Color.coral : .white.opacity(0.08)))
                 }
 
-                if term.isEmpty, let recent = library.rankings.first(where: { !$0.complete }) {
+                if term.isEmpty, !account.signedIn, let recent = library.rankings.first(where: { !$0.complete }) {
                     ArtistRow(ranking: recent)
                 }
                 HStack {
@@ -56,7 +76,8 @@ struct Home: View {
                     if searching { ProgressView() }
                 }
                 if offline {
-                    Text("Online search is unavailable. You can still rank artists on this iPhone.")
+                    Text(account.signedIn ? "Artist search is unavailable. Try again in a moment." :
+                            "Online search is unavailable. You can still rank artists on this iPhone.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 if artists.isEmpty, !searching {
@@ -65,11 +86,11 @@ struct Home: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top),
                                               count: typeSize.isAccessibilitySize ? 2 : 3), spacing: 24) {
                         ForEach(artists) { artist in
-                            NavigationLink(value: artist) {
+                            NavigationLink(value: account.signedIn ? AccountRoute.rank(artist) : .local(artist)) {
                                 VStack(spacing: 10) {
                                     Portrait(artist: artist)
                                         .overlay(alignment: .bottomTrailing) {
-                                            if library.ranking(for: artist)?.complete == true {
+                                            if !account.signedIn, library.ranking(for: artist)?.complete == true {
                                                 Image(systemName: "checkmark.circle.fill")
                                                     .foregroundStyle(Color.canvas, Color.coral)
                                                     .font(.title2).background(Color.canvas, in: Circle())
@@ -113,6 +134,7 @@ struct Home: View {
 }
 
 struct SavedLists: View {
+    @Environment(MobileAccount.self) private var account
     @Environment(Library.self) private var library
     @State private var deleting: Artist?
 
@@ -120,8 +142,15 @@ struct SavedLists: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("My lists").font(.largeTitle.bold()).tracking(-1.2)
-                Text("Saved on this iPhone").font(.subheadline).foregroundStyle(.secondary)
-                if library.rankings.isEmpty {
+                AccountSection()
+                if !account.signedIn || !library.rankings.isEmpty {
+                    Text("On this iPhone").font(.headline).padding(.top, 6)
+                    if account.signedIn {
+                        Text("These guest lists stay on this device. Changes here won’t affect your account.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                if !account.signedIn, library.rankings.isEmpty {
                     ContentUnavailableView("No rankings yet", systemImage: "list.number",
                         description: Text("Pick an artist in Rank and make your first choice."))
                         .padding(.vertical, 60)
@@ -138,14 +167,14 @@ struct SavedLists: View {
                     Label("Open website rankings", systemImage: "arrow.up.right.square")
                         .font(.subheadline.weight(.semibold))
                 }.padding(.top, 10)
-                Text("Website accounts keep separate lists. Your picks here stay on this device.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
         }
         .background(Color.canvas)
-        .confirmationDialog("Delete this list?", isPresented: Binding(
+        .task { if account.signedIn, !account.loading { await account.refresh() } }
+        .refreshable { if account.signedIn { await account.refresh() } }
+        .confirmationDialog("Delete this list from this iPhone?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible, presenting: deleting) { artist in
             Button("Delete \(artist.name) list", role: .destructive) {
@@ -159,7 +188,7 @@ private struct ArtistRow: View {
     let ranking: Ranking
 
     var body: some View {
-        NavigationLink(value: ranking.artist) {
+        NavigationLink(value: AccountRoute.local(ranking.artist)) {
             HStack(spacing: 14) {
                 Portrait(artist: ranking.artist).frame(width: 54)
                 VStack(alignment: .leading, spacing: 5) {

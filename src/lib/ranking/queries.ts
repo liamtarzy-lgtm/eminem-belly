@@ -58,8 +58,9 @@ export async function getSongAtPosition(
   userId: string,
   listKey: ListKey,
   position: number,
+  client: Pick<typeof db, "select"> = db,
 ) {
-  return db
+  return client
     .select({ song: schema.songs, rankingId: schema.rankings.id })
     .from(schema.rankings)
     .innerJoin(schema.songs, eq(schema.songs.id, schema.rankings.songId))
@@ -79,11 +80,12 @@ export async function getSongInRangeExcluding(
   lowInclusive: number,
   highExclusive: number,
   excludeSongIds: number[],
+  client: Pick<typeof db, "select"> = db,
 ) {
   // Pick the "middle" position first; if that song is excluded, fall back to a
   // different position in the range that's not excluded.
   const mid = Math.floor((lowInclusive + highExclusive) / 2);
-  const midRow = await getSongAtPosition(userId, listKey, mid);
+  const midRow = await getSongAtPosition(userId, listKey, mid, client);
   if (midRow && !excludeSongIds.includes(midRow.song.id)) {
     return { ...midRow, position: mid };
   }
@@ -98,7 +100,7 @@ export async function getSongInRangeExcluding(
     conditions.push(notInArray(schema.rankings.songId, excludeSongIds));
   }
 
-  const candidates = await db
+  const candidates = await client
     .select({
       song: schema.songs,
       rankingId: schema.rankings.id,

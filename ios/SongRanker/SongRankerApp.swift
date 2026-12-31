@@ -3,22 +3,44 @@ import SwiftUI
 @main
 struct SongRankerApp: App {
     @State private var library = Library()
+    @State private var account = MobileAccount()
+    @Environment(\.scenePhase) private var phase
+    @State private var path = NavigationPath()
+    @State private var tab = Tab.rank
+
+    private enum Tab { case rank, lists }
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
-                TabView {
-                    Home()
+            NavigationStack(path: $path) {
+                TabView(selection: $tab) {
+                    Home { tab = .lists }
+                        .tag(Tab.rank)
                         .tabItem { Label("Rank", systemImage: "opticaldisc.fill") }
                     SavedLists()
+                        .tag(Tab.lists)
                         .tabItem { Label("My lists", systemImage: "list.number") }
                 }
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: Artist.self) { artist in
-                    RoundScreen(artist: artist)
+                .navigationDestination(for: AccountRoute.self) { route in
+                    switch route {
+                    case .local(let artist): RoundScreen(artist: artist)
+                    case .rank(let artist): AccountRound(artist: artist)
+                    case .list(let artist): AccountStandings(artist: artist, allowRanking: true)
+                    }
                 }
             }
             .environment(library)
+            .environment(account)
+            .onChange(of: account.signedIn) {
+                path = NavigationPath()
+                if account.signedIn { tab = .lists }
+            }
+            .onChange(of: phase, initial: true) {
+                if phase == .active, account.signedIn, !account.loading {
+                    Task { await account.refresh() }
+                }
+            }
             .preferredColorScheme(.dark)
             .tint(.coral)
             .alert("Couldn’t save your lists", isPresented: $library.saveFailed) {

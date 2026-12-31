@@ -19,7 +19,9 @@ export default async function SignInPage({
   const path = from?.split("?")[0];
   let message =
     "Sign in to save your ranking and see your full list. Anything you’ve ranked so far comes with you.";
-  if (path === "/apple-music") {
+  if (path === "/mobile/connect") {
+    message = "Use the same Google account you use on SongRanker to sync your song rankings with this iPhone.";
+  } else if (path === "/apple-music") {
     message = "Sign in to rank your favorite artists and playlists from Apple Music.";
   } else if (path === "/taste-cards/me") {
     message = "Sign in to see your overall taste card or find out how many more favorites to rank.";

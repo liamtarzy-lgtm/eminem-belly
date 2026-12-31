@@ -2,6 +2,52 @@ import XCTest
 
 final class RankingSmoke: XCTestCase {
     @MainActor
+    func testAccountAndLocalListsStaySeparate() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["RANKING_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["RANKING_TEST_ACCOUNT"] = "1"
+        app.launch()
+
+        func tap(_ id: String) {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 6), "Missing \(id)\n\(app.debugDescription)")
+            button.tap()
+        }
+        func back() {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+
+        tap("account")
+        XCTAssertTrue(app.staticTexts["Taylor"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["list-0"].exists)
+        tap("list-13")
+        XCTAssertTrue(app.staticTexts["2 songs ranked"].waitForExistence(timeout: 4))
+        tap("rank-online")
+        XCTAssertTrue(app.buttons["challenger"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.buttons["challenger"].label, "Choose Stan")
+        tap("challenger")
+        XCTAssertTrue(app.staticTexts["3 songs ranked"].waitForExistence(timeout: 4))
+        tap("undo-last")
+        XCTAssertTrue(app.buttons["challenger"].waitForExistence(timeout: 4))
+        tap("challenger")
+        XCTAssertTrue(app.staticTexts["3 songs ranked"].waitForExistence(timeout: 4))
+        back()
+        XCTAssertTrue(app.buttons["rank-online"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["3 songs ranked"].waitForExistence(timeout: 4))
+        back()
+        tap("sign-out")
+        tap("Sign out")
+        XCTAssertTrue(app.buttons["sign-in"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["list-13"].exists)
+        XCTAssertFalse(app.buttons["resume-13"].exists)
+        tap("sign-in")
+        XCTAssertTrue(app.buttons["Continue with Google"].waitForExistence(timeout: 4))
+        tap("Cancel")
+        XCTAssertTrue(app.buttons["sign-in"].exists)
+    }
+
+    @MainActor
     func testRoundAndResume() {
         continueAfterFailure = false
         let app = XCUIApplication()

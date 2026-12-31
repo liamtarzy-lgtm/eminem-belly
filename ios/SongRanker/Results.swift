@@ -46,7 +46,7 @@ struct Results: View {
                 if ranking.canUndo {
                     VStack(spacing: 0) {
                         ForEach(entries, id: \.index) { entry in
-                            row(rank: entry.rank, song: artist.songs[entry.index])
+                            SongRankRow(rank: entry.rank, song: artist.songs[entry.index], artist: artist)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -67,8 +67,14 @@ struct Results: View {
         .frame(maxWidth: .infinity)
         .background(Color.canvas)
     }
+}
 
-    private func row(rank: Int, song: Song) -> some View {
+struct SongRankRow: View {
+    let rank: Int
+    let song: Song
+    let artist: Artist
+
+    var body: some View {
         HStack(spacing: 12) {
             Text("\(rank)").font(.headline.monospacedDigit())
                 .foregroundStyle(rank == 1 ? Color.yellow : Color.secondary)
