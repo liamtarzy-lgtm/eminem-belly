@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { track } from "@/lib/analytics";
-import { changeSeason, removeTitle, rerankAllTitles } from "@/lib/screen/actions";
+import { changeSeason, moveRankedTitle, removeTitle, rerankAllTitles } from "@/lib/screen/actions";
 import type { TitlePage } from "@/lib/screen/paging";
 import { anthologyFor } from "@/lib/screen/seasons";
 import { inGenre } from "@/lib/screen/placement";
@@ -286,6 +286,16 @@ export function ScreenRanker({
             <TitleList
               kind={kind}
               items={items}
+              onMove={accountId && !genre && !pending && !running && !remaining ? (id, toIndex) => {
+                setEditing("");
+                setNote("");
+                setError("");
+                return moveRankedTitle({
+                  kind, accountId, id, toIndex,
+                  expectedIds: ranking.map((row) => row.id),
+                  expectedTies: ranking.map((row) => row.tieGroup ?? null),
+                });
+              } : undefined}
               edit={(item) =>
                 editing === item.id ? (
                   <div className="flex flex-col gap-1 text-right text-xs font-medium">

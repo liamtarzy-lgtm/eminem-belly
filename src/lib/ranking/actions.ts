@@ -28,7 +28,7 @@ import {
 import { ensureSong, nextCandidate } from "./candidates";
 import { getSongOptions, getSongRanks } from "./catalog";
 import { resolveSharedSong, type SharedSongRequest } from "./shared";
-import { reorderSong, placePickedSong, placeQueuedSong, type SongReorder } from "./reorder";
+import { moveSongInList, reorderSong, placePickedSong, placeQueuedSong, type SongReorder } from "./reorder";
 import { dequeueSongs, nextQueuedSong, resetSongList } from "./rerank";
 import { findSameSong, getListSongs, isSameSong } from "./same-song";
 import { pickSchema, resolvePick, type SongDestination } from "./pick";
@@ -349,6 +349,21 @@ async function ownSongList(accountId: string, listKey: string) {
 }
 
 const changedSongList = { error: "Your account or list changed. Refresh and try again." };
+
+export async function moveRankedSong(
+  accountId: string, listKey: ListKey, version: string, songId: number, toIndex: number,
+): Promise<{ error?: string }> {
+  const list = await ownSongList(accountId, listKey);
+  if (!list) return changedSongList;
+  const result = await moveSongInList(accountId, list.key, version, songId, toIndex);
+  if (result === "busy") return { error: "Finish or cancel your current comparison before moving songs." };
+  if (result === "stale") {
+    safeRevalidate("/list");
+    return { error: "Your list changed. Try moving the song again." };
+  }
+  safeRevalidate("/", "/list");
+  return {};
+}
 
 export async function rerankAllSongs(accountId: string, listKey: string, version: string) {
   const list = await ownSongList(accountId, listKey);

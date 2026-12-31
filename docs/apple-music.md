@@ -8,6 +8,8 @@ Connect the same Apple Music library on each device and sign in to the same Song
 
 Progress is private. SongRanker stores the playlist ID, ordered track IDs, ties, comparison steps and a version number for each account and playlist. Apple credentials, playlist names and artwork stay out of these records. Ranking doesn't edit the playlist or contribute to other rankings or taste cards.
 
+After ranking at least two songs, drag a ranked track or tap its handle to choose a position. Clear any search filter first. Moving a track out of a tie keeps the remaining tracks together. **Undo** restores the previous order.
+
 Opening an older browser-only ranking on its original device imports it into an empty account slot. Pending saves can retry when the listener returns. Two conflicting versions require a choice before one replaces the other.
 
 For existing databases run `node --import tsx scripts/migrate-apple-playlists.ts` with the target database environment. This creates the private progress table if needed. The first account lookup also handles a missing table. Run the script with `--env-file=.env.local` before the script path for local development.

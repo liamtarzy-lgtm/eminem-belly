@@ -3,17 +3,7 @@ import { appleRequest, getStorefront } from "./client";
 import { normalizeIsrc, recordingScore } from "./match";
 import type { PlaylistSong } from "./types";
 
-export function defaultPlaylistSize(total: number, saved = false) {
-  if (saved) return total;
-  // Suggest a quarter of the ranking, rounded to the nearest five.
-  const quarter = Math.round(total / 4 / 5) * 5;
-  return Math.min(total, 25, Math.max(10, quarter));
-}
-
-export function parsePlaylistSize(value: string, total: number) {
-  const count = Number(value);
-  return /^\d+$/.test(value) && count >= 1 && count <= total ? count : null;
-}
+export { defaultPlaylistSize, parsePlaylistSize } from "../playlist-size";
 
 const catalogId = /^[1-9]\d{0,14}$/;
 const batchSize = 100;

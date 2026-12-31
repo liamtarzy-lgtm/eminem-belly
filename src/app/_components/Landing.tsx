@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getViewer } from "@/lib/session";
 import { appleMusicEnabled } from "@/lib/apple/developer";
+import { spotifyConfig } from "@/lib/spotify/connection";
 import { selectArtistForm } from "@/lib/ranking/actions";
 import { getPopularArtists } from "@/lib/popular";
 import { SITE_ALTERNATE_NAME, SITE_NAME, SITE_URL } from "@/lib/site";
@@ -91,6 +92,11 @@ export async function Landing() {
         {viewer && !viewer.isGuest && appleMusicEnabled() && (
           <Link href="/apple-music" prefetch={false} className="self-center rounded-full bg-(--surface-2) px-4 py-3 font-medium hover:text-(--accent-soft)">
             Rank from Apple Music →
+          </Link>
+        )}
+        {viewer && !viewer.isGuest && spotifyConfig(viewer.userId) && (
+          <Link href="/spotify" prefetch={false} className="self-center rounded-full bg-(--surface-2) px-4 py-3 font-medium hover:text-(--accent-soft)">
+            Arrange a Spotify playlist →
           </Link>
         )}
         <Link

@@ -5,6 +5,18 @@ export type TitlePage = {
   nextOffset: number | null;
 };
 
+// Allow drops below a tie at the page boundary when possible. Imported libraries
+// can have thousands of books in one group, so bound the number of extra rows.
+export function rankedTitlePage<T extends { rank: number }>(rows: T[], limit: number, extra: number) {
+  let end = Math.min(limit, rows.length);
+  const cap = Math.min(limit + extra, rows.length);
+  while (end > 0 && end < cap && rows[end].rank === rows[end - 1].rank) end++;
+  return {
+    visible: end === rows.length ? rows : rows.slice(0, end),
+    partialTie: end > 0 && rows[end]?.rank === rows[end - 1].rank,
+  };
+}
+
 // The feed can shift between requests. Keep the order of the tiles already
 // on screen, and stop if the provider repeats a page or ignores the offset.
 export function appendTitlePage(current: TitlePage, page: TitlePage): TitlePage {

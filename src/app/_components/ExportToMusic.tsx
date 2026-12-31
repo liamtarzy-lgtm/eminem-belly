@@ -1,120 +1,69 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
+import { SocialIcon } from "./SocialIcon";
 
 type Item = { title: string; artist: string };
+type Destination = "Spotify" | "Apple Music" | "Text";
 
-export function ExportToMusic({ songs, manual = false }: { songs: Item[]; manual?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState<"plain" | "spotify-search" | null>(
-    null,
-  );
-
-  if (songs.length === 0) return null;
-
-  // Plain "Title - Artist" — the format TuneMyMusic / Soundiiz / SongShift
-  // accept under their "Plain text" / "Custom" import option.
-  const plainList = songs.map((s) => `${s.title} - ${s.artist}`).join("\n");
-
-  const copy = async (text: string, key: "plain" | "spotify-search") => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(key);
-      setTimeout(() => setCopied(null), 2000);
-    } catch {
-      // Clipboard blocked — user can still select + copy manually
-    }
-  };
+// The transfer service only receives songs the listener explicitly pastes.
+export function ExportToMusic({ songs, destination }: { songs: Item[]; destination: Destination }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [message, setMessage] = useState("");
+  const [count, setCount] = useState(String(songs.length));
+  const total = Number(count);
+  const valid = Number.isInteger(total) && total > 0 && total <= songs.length;
+  const text = valid ? songs.slice(0, total)
+    .map(s => `${s.title} - ${s.artist}`.replace(/[\r\n]+/g, " ")).join("\n") : "";
+  const plain = destination === "Text";
+  const target = destination === "Spotify" ? "spotify" : "apple-music";
 
   return (
-    <div className="rounded-xl border border-(--border) bg-(--surface)">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-      >
-        <div className="flex items-center gap-3">
-          <div className="text-2xl">🍎</div>
-          <div>
-            <div className="text-sm font-semibold">{manual ? "Copy saved songs as text" : "Export to Apple Music"}</div>
-            <div className="text-xs text-(--muted)">
-              {songs.length} saved song{songs.length === 1 ? "" : "s"} →
-              consolidated playlist
-            </div>
-          </div>
-        </div>
-        <div className="text-(--muted)">{open ? "▲" : "▼"}</div>
+    <>
+      <button type="button" aria-haspopup="dialog"
+        onClick={() => { setMessage(""); setCount(String(songs.length)); dialog.current?.showModal(); }}
+        className="inline-flex min-h-11 items-center justify-center gap-1.5 px-1 text-[13px] font-medium text-neutral-300 hover:text-foreground sm:text-sm">
+        {plain && <SocialIcon name="copy" size={14} />}
+        {plain ? "Copy list" : `Export to ${destination}`}
       </button>
-
-      {open && (
-        <div className="border-t border-(--border) p-4 sm:p-5 flex flex-col gap-4">
-          <div className="text-xs text-(--muted) leading-relaxed">
-            Copy your saved songs into a playlist
-            transfer service and choose Apple Music as the destination.
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-semibold uppercase tracking-wider text-(--muted)">
-                Your saved songs
-              </div>
-              <button
-                type="button"
-                onClick={() => copy(plainList, "plain")}
-                className="rounded-md border border-(--border) bg-(--surface-2) px-3 py-1 text-xs font-medium hover:border-(--accent-soft)"
-              >
-                {copied === "plain" ? "✓ copied" : "copy list"}
-              </button>
-            </div>
-            <textarea
-              readOnly
-              value={plainList}
-              className="h-40 w-full resize-none rounded-md border border-(--border) bg-(--background) p-3 font-mono text-xs leading-relaxed"
-              onClick={(e) => e.currentTarget.select()}
-            />
-          </div>
-
-          <div className="flex flex-col gap-2 rounded-lg border border-(--border) bg-(--background) p-4">
-            <div className="text-xs font-semibold uppercase tracking-wider text-(--accent-soft)">
-              How to import (free, ~2 min)
-            </div>
-            <ol className="ml-4 list-decimal text-sm leading-relaxed marker:text-(--muted)">
-              <li>
-                Tap <span className="font-medium">Copy list</span> above.
-              </li>
-              <li>
-                Open{" "}
-                <a
-                  href="https://www.tunemymusic.com/transfer"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-(--accent-soft) underline hover:text-foreground"
-                >
-                  TuneMyMusic.com
-                </a>{" "}
-                (free, supports up to 500 tracks per transfer).
-              </li>
-              <li>
-                <span className="font-medium">Source</span> → choose{" "}
-                <span className="font-medium">Plain text</span> → paste your list.
-              </li>
-              <li>
-                <span className="font-medium">Destination</span> → choose{" "}
-                <span className="font-medium">Apple Music</span> → sign in with
-                your Apple Music account.
-              </li>
-              <li>
-                Confirm. TuneMyMusic creates the playlist on your Apple Music
-                account.
-              </li>
-            </ol>
-            <div className="text-[11px] text-(--muted)">
-              Alternatives: Soundiiz, SongShift (iOS app). All accept the same
-              plain-text format.
-            </div>
-          </div>
+      <dialog ref={dialog} data-song-dialog aria-labelledby={heading}
+        className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md space-y-4 overflow-auto rounded-2xl border border-(--border) bg-(--surface) p-5 text-left text-sm text-foreground backdrop:bg-black/75">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id={heading} className="text-xl font-bold">{plain ? "Copy song list" : `Export to ${destination}`}</h2>
+          <button aria-label="Close" className="rounded-full bg-(--surface-2) p-2" onClick={() => dialog.current?.close()}>
+            <SocialIcon name="close" />
+          </button>
         </div>
-      )}
-    </div>
+        {!plain && <p className="leading-relaxed text-neutral-300">
+          Copy the list, then paste it into Tune My Music. Review the matches there and sign in to {destination} to create your playlist.
+        </p>}
+        <label className="flex items-center gap-2">
+          First
+          <input type="number" min={1} max={songs.length} inputMode="numeric" value={count}
+            onChange={e => { setCount(e.target.value); setMessage(""); }}
+            className="h-10 w-24 rounded-lg border border-(--border) bg-background px-3 text-base" />
+          of {songs.length} {songs.length === 1 ? "song" : "songs"}
+        </label>
+        <textarea readOnly aria-label="Songs in list order" value={text}
+          className="h-36 w-full resize-none rounded-lg border border-(--border) bg-background p-3 text-sm leading-relaxed"
+          onFocus={e => e.currentTarget.select()} />
+        <button type="button" disabled={!valid} onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setMessage("List copied.");
+          } catch {
+            setMessage("Select the text above and copy it manually.");
+          }
+        }} className="min-h-11 w-full rounded-lg bg-foreground font-semibold text-background disabled:opacity-50">
+          Copy songs
+        </button>
+        {message && <p role="status" className="text-center text-neutral-300">{message}</p>}
+        {!plain && (
+          <a className="block text-center font-semibold text-(--accent-soft) hover:underline" target="_blank" rel="noreferrer"
+            href={`https://www.tunemymusic.com/transfer/freetext-to-${target}`}>Open Tune My Music ↗</a>
+        )}
+      </dialog>
+    </>
   );
 }

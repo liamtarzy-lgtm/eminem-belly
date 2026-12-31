@@ -2,7 +2,7 @@ import type { SavedSongRow } from "@/lib/ranking/queries";
 import { SongImage } from "./SongImage";
 import { PlayPreview } from "./PlayPreview";
 import { SaveButton } from "./SaveButton";
-import { AppleMusicLink } from "./AppleMusicLink";
+import { MusicLinks } from "./MusicLinks";
 import { RankSongButton } from "./RankSongButton";
 
 export function SavedList({ items, accountId }: { items: SavedSongRow[]; accountId: string }) {
@@ -44,10 +44,10 @@ export function SavedList({ items, accountId }: { items: SavedSongRow[]; account
                 <span className="ml-2 text-(--muted)/70">· {song.album}</span>
               )}
             </div>
+            <MusicLinks song={song} />
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <RankSongButton accountId={accountId} songId={song.id} title={song.title} primaryArtist={song.primaryArtist} source="list" />
-            <AppleMusicLink title={song.title} artist={song.primaryArtist} />
             <SaveButton songId={song.id} initialSaved size="sm" />
           </div>
         </li>

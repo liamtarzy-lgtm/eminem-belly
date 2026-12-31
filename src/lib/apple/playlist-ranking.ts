@@ -18,6 +18,18 @@ export function cleanGroups(value: unknown, ids: string[]): Groups {
   return groups;
 }
 
+// A drop passes the whole destination tie. Keep the old groups for Undo
+// and never let an unranked track enter the list through a move.
+export function movePlaylistTrack(groups: Groups, target: string, to: number): Groups {
+  const ranked = groups.flat();
+  const from = ranked.indexOf(target);
+  if (from < 0 || from === to || !Number.isSafeInteger(to) || to < 0 || to >= ranked.length) return groups;
+  const destination = groups.findIndex(group => group.includes(ranked[to]));
+  const next = groups.map(group => group.filter(id => id !== target));
+  next.splice(destination + (to > from ? 1 : 0), 0, [target]);
+  return next.filter(group => group.length);
+}
+
 // Replay the choices against a fresh copy so undo and cancel leave the
 // saved order untouched, including the target's previous tie group.
 export function placement(

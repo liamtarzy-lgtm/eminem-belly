@@ -48,7 +48,7 @@ test("library import and guided reranking", async (t) => {
   delete process.env.TURSO_AUTH_TOKEN;
   const { db, schema } = await import("@/db");
   const { getOwnScreenRanking, getScreenRanking, startScreenRerank, getScreenQueue,
-    placeScreenTitle, removeScreenTitle } = await import("@/lib/screen/data");
+    moveScreenTitle, placeScreenTitle, removeScreenTitle } = await import("@/lib/screen/data");
   const { saveGoodreads } = await import("@/lib/books/import");
   const { screenTitles, users } = schema;
   t.after(() => db.$client.close());
@@ -78,6 +78,17 @@ test("library import and guided reranking", async (t) => {
     assert.equal((await getOwnScreenRanking("two", "books"))[0].goodreadsRating, 3);
     assert.equal((await list())[3].goodreadsRating, 2);
     assert.equal((await db.select().from(screenTitles)).length, 4);
+  });
+
+  await t.test("moving a book out of a tie preserves its stars and the remaining partners", async () => {
+    await saveGoodreads("one", [...sample, rated("Third", 5)]);
+    const rows = await list();
+    assert(await moveScreenTitle(
+      "one", "books", rows[1].id, 4, rows.map((row) => row.id), rows.map((row) => row.tieGroup ?? null),
+    ));
+    assert.deepEqual(withScreenRanks(await list()).map((row) => [row.title, row.rank, row.goodreadsRating]), [
+      ["Dune", 1, 5], ["Third", 1, 5], ["One More", 3, 4], ["Another", 4, 2], ["Fiction", 5, 5],
+    ]);
   });
 
   await t.test("profile covers are restricted to Goodreads book images and stars stay private", async () => {

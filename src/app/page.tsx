@@ -25,6 +25,7 @@ import { SaveButton } from "./_components/SaveButton";
 import { SendMatchup } from "./_components/SendMatchup";
 import { SearchAddSong } from "./_components/SearchAddSong";
 import { appleMusicEnabled } from "@/lib/apple/developer";
+import { spotifyConfig } from "@/lib/spotify/connection";
 import { Landing } from "./_components/Landing";
 import { ListAvatar } from "./_components/ListAvatar";
 import { VisibilityControl } from "./_components/VisibilityControl";
@@ -56,6 +57,7 @@ export default async function HomePage() {
         key={list.key}
         accountId={isGuest ? null : userId}
         appleMusic={appleMusicEnabled()}
+        spotify={!isGuest && !!spotifyConfig(userId)}
         artist={list.kind === "artist"
           ? { key: list.key, name: list.label, sessionId: step?.sessionId ?? null }
           : null}

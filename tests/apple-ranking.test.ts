@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanGroups, placement, type Choice } from "@/lib/apple/playlist-ranking";
+import { cleanGroups, movePlaylistTrack, placement, type Choice } from "@/lib/apple/playlist-ranking";
 
 test("stored playlist ranks retain valid ties and drop stale or duplicate entries", () => {
   const ids = ["a", "b", "b", "c", "new"];
@@ -33,6 +33,25 @@ test("re-ranking removes only the target and keeps earlier choices reversible", 
   assert.deepEqual(placement(groups, ids, "b", ["opponent", "target"]),
     { result: [["a", "c"], ["d", "e"], ["b"], ["f"]] });
   assert.deepEqual(groups, [["a", "b", "c"], ["d", "e"], ["f"]]);
+});
+
+test("manual playlist moves keep unranked tracks out and leave the previous order available for Undo", () => {
+  const groups = [["a", "b", "c"], ["d", "e"], ["f"]];
+  assert.deepEqual(movePlaylistTrack(groups, "b", 3), [["a", "c"], ["d", "e"], ["b"], ["f"]]);
+  assert.deepEqual(movePlaylistTrack(groups, "f", 1), [["f"], ["a", "b", "c"], ["d", "e"]]);
+  assert.deepEqual(movePlaylistTrack(groups, "c", 1), [["c"], ["a", "b"], ["d", "e"], ["f"]]);
+  assert.deepEqual(movePlaylistTrack(groups, "a", 5), [["b", "c"], ["d", "e"], ["f"], ["a"]]);
+  assert.equal(movePlaylistTrack(groups, "unranked", 0), groups);
+  for (const index of [-1, 0.5, 1, 6, NaN]) assert.equal(movePlaylistTrack(groups, "b", index), groups);
+  assert.deepEqual(groups, [["a", "b", "c"], ["d", "e"], ["f"]]);
+});
+
+test("moving to a tie across a playlist page boundary leaves the whole group together", () => {
+  const first = Array.from({ length: 49 }, (_, i) => [String(i)]);
+  const tie = ["49", "50", "51"];
+  const groups = [...first, tie, ["52"]];
+  assert.deepEqual(movePlaylistTrack(groups, "0", 49), [...first.slice(1), tie, ["0"], ["52"]]);
+  assert.deepEqual(movePlaylistTrack(groups, "52", 50), [...first, ["52"], tie]);
 });
 
 test("every insertion point is reachable within the binary comparison limit", () => {

@@ -196,8 +196,24 @@ export async function replaceShow(
   return updated.rowsAffected === 1;
 }
 
+// A drag may only move an existing row. The placement's atomic order check
+// verifies the entire snapshot, including membership and ties, before writing.
+export async function moveScreenTitle(
+  userId: string,
+  kind: ScreenKind,
+  id: string,
+  index: number,
+  expectedIds: string[],
+  expectedTies: (string | null)[],
+) {
+  const from = expectedIds.indexOf(id);
+  if (from < 0 || from === index) return false;
+  const title = await getSavedScreenTitle(kind, id);
+  return !!title && placeScreenTitle(userId, kind, title, index, expectedIds, expectedTies);
+}
+
 /**
- * Only call when a comparison is complete, with server-verified title data.
+ * Only call with a final position and server-verified title data.
  * index is zero-based in the full list with the target removed. Return false
  * if another tab changed that list while the user was deciding.
  */
@@ -243,7 +259,7 @@ export async function placeScreenTitle(
   // changes() gates subsequent writes on success. As in song ranking, stage
   // the moved interval at negative positions to avoid unique-index collisions.
   const [catalog] = await db.batch([
-    writeTitleIfCurrent(userId, kind, title, expected, "refresh"),
+    writeTitleIfCurrent(userId, kind, title, expected, previous === -1 ? "refresh" : "preserve"),
     db.run(sql`
       INSERT INTO ${ranks} (user_id, kind, title_id, position, tie_group, goodreads_rating)
       SELECT ${userId}, ${kind}, ${title.id}, ${-to}, ${tieGroup},

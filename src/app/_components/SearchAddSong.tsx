@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { track, trackPlacement } from "@/lib/analytics";
 import { pickSong, type SearchResult } from "@/lib/ranking/actions";
 import { BrowseSongs, type BrowseArtist } from "./BrowseSongs";
@@ -29,8 +30,8 @@ function mergeHits(local: SearchResult[], remote: SearchResult[]) {
   return [...local, ...remote.filter((song) => !keys.has(song.key) && !titles.has(recording(song)))];
 }
 
-export function SearchAddSong({ artist, accountId, appleMusic }: {
-  artist: BrowseArtist | null; accountId: string | null; appleMusic: boolean;
+export function SearchAddSong({ artist, accountId, appleMusic, spotify }: {
+  artist: BrowseArtist | null; accountId: string | null; appleMusic: boolean; spotify: boolean;
 }) {
   const placeholder = artist
     ? `Search for a song by ${artist.name}…`
@@ -141,8 +142,8 @@ export function SearchAddSong({ artist, accountId, appleMusic }: {
           </button>
         )}
       </div>
-      {(artist || (appleMusic && accountId)) && (
-        <div className="mt-0.5 flex min-w-0 items-center justify-center gap-2 sm:gap-4">
+      {(artist || ((appleMusic || spotify) && accountId)) && (
+        <div className="mt-0.5 flex min-w-0 flex-wrap items-center justify-center gap-x-2 sm:gap-x-4">
           {artist && (
             <BrowseSongs
               artist={artist}
@@ -156,6 +157,11 @@ export function SearchAddSong({ artist, accountId, appleMusic }: {
           {artist && appleMusic && accountId && <span aria-hidden className="h-3.5 w-px shrink-0 bg-(--border)" />}
           {appleMusic && accountId && (
             <AppleMusicButton key={accountId} accountId={accountId} disabled={isPending} onOpen={reset} />
+          )}
+          {spotify && accountId && (
+            <Link href="/spotify" prefetch={false} className="inline-flex min-h-11 items-center px-1 text-[13px] font-medium text-neutral-300 hover:text-foreground sm:text-sm">
+              Spotify
+            </Link>
           )}
         </div>
       )}

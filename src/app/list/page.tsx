@@ -20,9 +20,7 @@ import { StatStrip } from "../_components/StatStrip";
 import { FanType } from "../_components/FanType";
 import { TasteCard } from "../_components/taste/TasteCard";
 import { SavedList } from "../_components/SavedList";
-import { ExportToMusic } from "../_components/ExportToMusic";
 import { PlaylistButton } from "../_components/PlaylistButton";
-import { appleMusicEnabled } from "@/lib/apple/developer";
 import { TierList } from "../_components/TierList";
 import { ShareLinkButton } from "../_components/ShareLinkButton";
 import { VisibilityControl } from "../_components/VisibilityControl";
@@ -81,6 +79,7 @@ export default async function ListPage({
       nextQueuedSong(userId, list.key),
       getVisibility(userId, list.key),
     ]);
+  const version = songListVersion(userId, list.key, ranking, activeSession);
 
   return (
     <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-6 sm:py-8 flex flex-col gap-6">
@@ -134,13 +133,14 @@ export default async function ListPage({
           scope={list.label}
           count={ranking.length}
           remaining={queued?.remaining ?? 0}
-          version={songListVersion(userId, list.key, ranking, activeSession)}
+          version={version}
         />
       )}
 
       {view !== "albums" && (
         <PlaylistButton
           key={list.key + view}
+          listKey={list.key}
           accountId={userId}
           name={`SongRanker · ${view === "saved" ? "Saved songs" : list.label}`}
           songs={view === "saved" ? savedSongs : ranking}
@@ -176,7 +176,13 @@ export default async function ListPage({
               </span>
             )}
           </div>
-          <RankingList items={ranking} savedIds={savedIds} list={list} />
+          {!!activeSession?.questionsAsked && ranking.length > 1 && (
+            <p className="text-sm text-neutral-400">
+              <Link href="/" className="text-(--accent-soft) underline">Finish your comparison</Link> to move songs in this list.
+            </p>
+          )}
+          <RankingList items={ranking} savedIds={savedIds} list={list} accountId={userId}
+            version={activeSession?.questionsAsked ? null : version} />
         </section>
       )}
 
@@ -203,13 +209,6 @@ export default async function ListPage({
               </span>
             )}
           </div>
-          <ExportToMusic
-            manual={appleMusicEnabled()}
-            songs={savedSongs.map((s) => ({
-              title: s.song.title,
-              artist: s.song.primaryArtist,
-            }))}
-          />
           <SavedList items={savedSongs} accountId={userId} />
         </section>
       )}

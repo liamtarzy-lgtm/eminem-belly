@@ -27,6 +27,79 @@ after(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+test("manual moves pass whole ties, reconnect old peers and leave unrelated links intact", async () => {
+  const { db, schema } = await import("@/db");
+  const { getRanking, withDisplayRanks, getStats } = await import("@/lib/ranking/queries");
+  const { songListVersion } = await import("@/lib/ranking/rerank");
+  const { moveSongInList } = await import("@/lib/ranking/reorder");
+  const userId = "owner", listKey = "a:31";
+  await db.insert(schema.rankings).values([null, 3, 4, 3, 6, 5].map((tie, i) => ({
+    userId, listKey, songId: i + 1, position: i + 1, tiedWithSongId: tie,
+  })));
+  const mine = () => getRanking(userId, listKey);
+  const original = await mine();
+  const version = songListVersion(userId, listKey, original);
+  const move = async (songId: number, to: number) => {
+    const current = songListVersion(userId, listKey, await mine());
+    assert.equal(await moveSongInList(userId, listKey, current, songId, to), "ok");
+    const rows = withDisplayRanks(await mine());
+    assert.deepEqual(rows.map(row => row.position), [1, 2, 3, 4, 5, 6]);
+    return rows.map(row => [row.song.id, row.displayRank]);
+  };
+  assert.equal(await moveSongInList(userId, listKey, version, 3, 2), "ok");
+  assert.deepEqual(await mine(), original);
+  assert.deepEqual(await move(3, 4), [[1, 1], [2, 2], [4, 2], [5, 4], [6, 4], [3, 6]]);
+  assert.deepEqual((await mine()).map(row => row.tiedWithSongId), [null, null, 2, 6, 5, null]);
+  assert.equal(await moveSongInList(userId, listKey, version, 3, 0), "stale");
+  assert.deepEqual(await move(3, 4), [[1, 1], [2, 2], [4, 2], [3, 4], [5, 5], [6, 5]]);
+  assert.deepEqual(await move(2, 2), [[1, 1], [4, 2], [2, 3], [3, 4], [5, 5], [6, 5]]);
+  assert.deepEqual(await move(6, 0), [[6, 1], [1, 2], [4, 3], [2, 4], [3, 5], [5, 6]]);
+  assert.equal((await getStats(userId, listKey)).comparisons, 0);
+});
+
+test("manual moves reject bad destinations and stale accounts, lists, ties and comparisons", async () => {
+  const { db, schema } = await import("@/db");
+  const { getRanking, getActiveSession } = await import("@/lib/ranking/queries");
+  const { songListVersion } = await import("@/lib/ranking/rerank");
+  const { moveSongInList } = await import("@/lib/ranking/reorder");
+  const userId = "owner", listKey = "a:32";
+  for (const [user, key] of [[userId, listKey], ["reader", listKey], [userId, "a:33"]]) {
+    await db.insert(schema.rankings).values([1, 2, 3].map(id => ({
+      userId: user, listKey: key, songId: id, position: id,
+    })));
+  }
+  const mine = () => getRanking(userId, listKey);
+  const others = () => Promise.all([getRanking("reader", listKey), getRanking(userId, "a:33")]);
+  const before = await others();
+  const initial = await mine();
+  const version = songListVersion(userId, listKey, initial);
+  for (const [songId, to] of [[4, 0], [1, -1], [1, 0.5], [1, 3], [1, NaN]]) {
+    assert.equal(await moveSongInList(userId, listKey, version, songId, to), "stale");
+  }
+  assert.equal(await moveSongInList("reader", listKey, version, 3, 0), "stale");
+  assert.equal(await moveSongInList(userId, "a:33", version, 3, 0), "stale");
+  assert.deepEqual(await mine(), initial);
+  // This old, nonadjacent link must never turn into a tie after moving song 2.
+  await db.update(schema.rankings).set({ tiedWithSongId: 3 })
+    .where(eq(schema.rankings.id, initial[0].rankingId));
+  assert.equal(await moveSongInList(userId, listKey, version, 2, 2), "stale");
+  const [active] = await db.insert(schema.insertionSessions).values({
+    userId, listKey, targetSongId: 4, low: 1, high: 4, skippedOpponentIds: [1],
+  }).returning();
+  const current = songListVersion(userId, listKey, await mine(), active);
+  assert.equal(await moveSongInList(userId, listKey, current, 2, 2), "ok");
+  const moved = await mine();
+  assert.deepEqual(moved.map(r => [r.song.id, r.tiedWithSongId]), [[1, null], [3, null], [2, null]]);
+  assert.deepEqual(await getActiveSession(userId, listKey), active);
+  const [answered] = await db.update(schema.insertionSessions).set({ questionsAsked: 1, high: 2 })
+    .where(eq(schema.insertionSessions.id, active.id)).returning();
+  assert.equal(await moveSongInList(userId, listKey, songListVersion(userId, listKey, moved, active), 3, 0), "stale");
+  assert.equal(await moveSongInList(userId, listKey, songListVersion(userId, listKey, moved, answered), 3, 0), "busy");
+  assert.deepEqual(await getActiveSession(userId, listKey), answered);
+  assert.deepEqual(await mine(), moved);
+  assert.deepEqual(await others(), before);
+});
+
 test("re-ranking on a shared song list commits only a completed comparison", async () => {
   const { db, schema } = await import("@/db");
   const { getRanking, withDisplayRanks } = await import("@/lib/ranking/queries");

@@ -5,10 +5,12 @@ import { useEffect, useState } from "react";
 import { MusicConnectionError } from "@/lib/apple/client";
 import { getPlaylistTracks, type LibraryPlaylist, type PlaylistTrack } from "@/lib/apple/library";
 import { usePlaylistSync, type PlaylistSummary } from "./usePlaylistSync";
-import { compareTrack, type PlaylistProgress, type Choice, type Groups } from "@/lib/apple/playlist-ranking";
+import { compareTrack, movePlaylistTrack, type PlaylistProgress, type Choice, type Groups } from "@/lib/apple/playlist-ranking";
+import { SortableRanking, SortableRow } from "../_components/SortableRanking";
 
 const primary = "min-h-12 w-full rounded-xl bg-(--accent) px-4 py-3 text-sm font-semibold text-white hover:bg-red-700";
 const secondary = "min-h-11 px-3 text-sm font-semibold text-neutral-300 hover:text-white";
+const pageSize = 50;
 
 type PlaylistData = {
   tracks: Map<string, PlaylistTrack>;
@@ -111,7 +113,7 @@ function SavedRanking({ accountId, playlistId, active, data, onSaved }: SyncProp
       </div>}
       {!progress ? !issue && <p role="status" className="text-sm">Checking your saved ranking…</p> : (
         <fieldset disabled={busy || !!issue} className="min-w-0 space-y-3">
-          <RankTracks key={revision} data={data} progress={progress} save={save}
+          <RankTracks key={revision} data={data} progress={progress} save={save} locked={busy || !!issue}
             status={issue ? "Sync paused" : busy ? "Syncing…" : version ? "Saved to SongRanker" : "Saves to SongRanker"} />
         </fieldset>
       )}
@@ -119,15 +121,16 @@ function SavedRanking({ accountId, playlistId, active, data, onSaved }: SyncProp
   );
 }
 
-function RankTracks({ data, progress, save, status }: {
+function RankTracks({ data, progress, save, status, locked }: {
   data: PlaylistData; progress: PlaylistProgress; save: (progress: PlaylistProgress) => void; status: string;
+  locked: boolean;
 }) {
   const { tracks, ids, unavailable } = data;
   const { groups, draft: match } = progress;
   const [previous, setPrevious] = useState<Groups>();
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState("");
-  const [limit, setLimit] = useState(50);
+  const [limit, setLimit] = useState(pageSize);
 
   const ranks = new Map<string, number>();
   for (const group of groups) {
@@ -141,8 +144,15 @@ function RankTracks({ data, progress, save, status }: {
     return !query || `${song.title} ${song.artist}`.toLowerCase().includes(query);
   });
 
-  function advance(target: string, choices: Choice[] = []) {
-    const step = compareTrack(groups, ids, target, choices, match?.opponents[0] ?? match?.opponent);
+  // Only the unfiltered, ranked prefix is sortable. Finish a tie across
+  // the page boundary without mounting an arbitrarily large playlist.
+  let end = limit;
+  const cap = Math.min(limit + pageSize, ranks.size);
+  while (!query && end < cap && ranks.get(rows[end]) === ranks.get(rows[end - 1])) end++;
+  const movable = !query && ranks.size > 1 ? rows.slice(0, Math.min(end, ranks.size)) : [];
+  const rest = rows.slice(movable.length, end);
+
+  function saveStep(target: string, step: PlaylistProgress) {
     save(step);
     if (!step.draft) {
       setPrevious(groups);
@@ -151,7 +161,43 @@ function RankTracks({ data, progress, save, status }: {
       setMessage(`${tracks.get(target)!.title} · #${rank}`);
       setFilter("");
     }
+  }
+
+  function advance(target: string, choices: Choice[] = []) {
+    saveStep(target, compareTrack(groups, ids, target, choices, match?.opponents[0] ?? match?.opponent));
     window.scrollTo(0, 0);
+  }
+
+  async function move(id: string, to: number) {
+    if (locked) return {};
+    if (to === movable.length - 1 && ranks.get(rows[to + 1]) === ranks.get(rows[to])) {
+      return { error: "Select “Show more songs” to move below this tie." };
+    }
+    const next = movePlaylistTrack(groups, id, to);
+    if (next !== groups) {
+      if (to >= limit) setLimit(to + 1);
+      saveStep(id, { groups: next, draft: null });
+    }
+    return {};
+  }
+
+  function trackRow(id: string) {
+    const song = tracks.get(id)!;
+    const rank = ranks.get(id);
+    return (
+      <SortableRow key={id} id={id} className="flex items-center gap-2 py-2 sm:gap-3">
+        <span className="w-6 shrink-0 text-right font-mono text-sm text-neutral-400">{rank ?? "–"}</span>
+        <Cover song={song} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{song.title}</p>
+          <p className="truncate text-sm text-neutral-400">{song.artist}</p>
+        </div>
+        {(!rank || ids.length > 1) && <button className="min-h-11 shrink-0 px-1 text-sm font-semibold text-(--accent-soft) hover:underline"
+          onClick={() => advance(id)} aria-label={`${rank ? "Re-rank" : "Rank"} ${song.title} by ${song.artist}`}>
+          {rank ? "Re-rank" : "Rank"}
+        </button>}
+      </SortableRow>
+    );
   }
 
   return (
@@ -204,29 +250,21 @@ function RankTracks({ data, progress, save, status }: {
           ) : <p role="status" className="font-semibold">Playlist ranked!</p>}
           {ids.length > 8 && <input type="search" aria-label="Filter playlist songs" placeholder="Filter songs or artists"
             className="w-full rounded-xl border border-(--border) bg-(--surface) px-4 py-3 text-base"
-            value={filter} onChange={e => { setFilter(e.target.value); setLimit(50); }} />}
-          <ul className="divide-y divide-(--border)">
-            {rows.slice(0, limit).map(id => {
-              const song = tracks.get(id)!;
-              const rank = ranks.get(id);
-              return (
-                <li key={id} className="flex items-center gap-3 py-2">
-                  <span className="w-6 shrink-0 text-right font-mono text-sm text-neutral-400">{rank ?? "–"}</span>
-                  <Cover song={song} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{song.title}</p>
-                    <p className="truncate text-sm text-neutral-400">{song.artist}</p>
-                  </div>
-                  {(!rank || ids.length > 1) && <button className="min-h-11 shrink-0 px-1 text-sm font-semibold text-(--accent-soft) hover:underline"
-                    onClick={() => advance(id)} aria-label={`${rank ? "Re-rank" : "Rank"} ${song.title} by ${song.artist}`}>
-                    {rank ? "Re-rank" : "Rank"}
-                  </button>}
-                </li>
-              );
-            })}
-          </ul>
+            value={filter} onChange={e => { setFilter(e.target.value); setLimit(pageSize); }} />}
+          {!!movable.length && (
+            <SortableRanking
+              ids={movable}
+              labels={movable.map(id => `${tracks.get(id)!.title} by ${tracks.get(id)!.artist}`)}
+              ties={movable.map(id => ranks.get(id)!)}
+              onMove={move}
+              className="divide-y divide-(--border)"
+            >
+              {movable.map(trackRow)}
+            </SortableRanking>
+          )}
+          {!!rest.length && <ul className="divide-y divide-(--border)">{rest.map(trackRow)}</ul>}
           {!rows.length && <p className="text-center text-sm text-neutral-400">No matching songs</p>}
-          {rows.length > limit && <button className={secondary} onClick={() => setLimit(n => n + 50)}>Show more songs</button>}
+          {rows.length > end && <button className={secondary} onClick={() => setLimit(end + pageSize)}>Show more songs</button>}
         </>
       )}
     </>

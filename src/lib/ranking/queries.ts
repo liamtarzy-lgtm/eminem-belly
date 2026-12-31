@@ -1,5 +1,5 @@
 import { db, schema } from "@/db";
-import { and, asc, desc, eq, inArray, like, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { rankToScore } from "@/lib/score";
 import type { ListKey } from "@/lib/lists";
 
@@ -38,23 +38,20 @@ export async function getRanking(
 // share the same display rank — matches Beli's "too tough" semantics.
 export type RankedSongWithDisplay = RankedSong & { displayRank: number };
 
+export function songDisplayRanks(items: { song: { id: number }; tiedWithSongId: number | null }[]) {
+  let rank = 0;
+  return items.map((row, i) => {
+    const prev = items[i - 1];
+    if (!prev || (row.tiedWithSongId !== prev.song.id && prev.tiedWithSongId !== row.song.id)) {
+      rank = i + 1;
+    }
+    return rank;
+  });
+}
+
 export function withDisplayRanks(items: RankedSong[]): RankedSongWithDisplay[] {
-  const out: RankedSongWithDisplay[] = [];
-  let prevDisplayRank = 0;
-  let prevSongId: number | null = null;
-  let prevTied: number | null = null;
-  for (let i = 0; i < items.length; i++) {
-    const r = items[i];
-    const tiedToPrev =
-      prevSongId !== null &&
-      (r.tiedWithSongId === prevSongId || prevTied === r.song.id);
-    const displayRank = tiedToPrev ? prevDisplayRank : i + 1;
-    out.push({ ...r, displayRank });
-    prevDisplayRank = displayRank;
-    prevSongId = r.song.id;
-    prevTied = r.tiedWithSongId;
-  }
-  return out;
+  const ranks = songDisplayRanks(items);
+  return items.map((item, i) => ({ ...item, displayRank: ranks[i] }));
 }
 
 export async function getSongAtPosition(

@@ -4,8 +4,9 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { ListKey } from "@/lib/lists";
-import { getSongById } from "./queries";
-import { dequeueSongs } from "./rerank";
+import { moveDestination } from "@/lib/move";
+import { getSongById, songDisplayRanks } from "./queries";
+import { dequeueSongs, songListSnapshot, songListVersion } from "./rerank";
 
 const { rankings, insertionSessions, comparisons } = schema;
 const draftSchema = z.object({
@@ -14,6 +15,62 @@ const draftSchema = z.object({
 });
 export type SongReorder = z.infer<typeof draftSchema>;
 const unavailable = { kind: "unavailable" } as const;
+
+// Stage only changed rows at negative positions to avoid unique-index
+// collisions. A single bound JSON value also works for long lists.
+async function applyMoves(
+  tx: Pick<typeof db, "run">, userId: string, listKey: ListKey,
+  moves: { id: number; position: number; tie: number | null }[],
+) {
+  if (!moves.length) return;
+  const patch = JSON.stringify(moves);
+  await tx.run(sql`UPDATE rankings SET position = -position
+    WHERE user_id = ${userId} AND list_key = ${listKey}
+    AND song_id IN (SELECT value ->> 'id' FROM json_each(${patch}))`);
+  await tx.run(sql`UPDATE rankings SET position = value ->> 'position',
+    tied_with_song_id = value ->> 'tie', updated_at = unixepoch()
+    FROM json_each(${patch})
+    WHERE user_id = ${userId} AND list_key = ${listKey} AND song_id = value ->> 'id'`);
+}
+
+export async function moveSongInList(
+  userId: string, listKey: ListKey, version: string, songId: number, toIndex: number,
+) {
+  if (!Number.isSafeInteger(songId) || !Number.isSafeInteger(toIndex) || toIndex < 0) return "stale";
+  return db.transaction(async tx => {
+    const { rows, active } = await songListSnapshot(tx, userId, listKey);
+    const from = rows.findIndex(row => row.song.id === songId);
+    if (from < 0 || toIndex >= rows.length || songListVersion(userId, listKey, rows, active) !== version) {
+      return "stale";
+    }
+    if (from === toIndex) return "ok";
+    // The first question spans the full list. After an answer, the search
+    // bounds depend on this exact order. Never discard an unfinished choice.
+    if (active?.questionsAsked) return "busy";
+
+    const ranks = songDisplayRanks(rows);
+    const to = moveDestination(ranks, from, toIndex);
+    // Give the moved song a distinct group. Reconnect its former peers even
+    // when the song removed from the middle was their only link.
+    const order = rows.map((row, i) => ({ ...row, group: i === from ? 0 : ranks[i] }));
+    const [target] = order.splice(from, 1);
+    order.splice(to, 0, target);
+    const moves = order.flatMap(({ song, group, position, tiedWithSongId }, i) => {
+      const prev = order[i - 1];
+      const next = order[i + 1];
+      let tie = tiedWithSongId;
+      if (group === ranks[from]) tie = prev?.group === group ? prev.song.id : null;
+      // A stale link must not create a tie when two songs become neighbors.
+      else if (group === 0 || tie === songId ||
+        (prev?.song.id === tie && prev.group !== group) ||
+        (next?.song.id === tie && next.group !== group)) tie = null;
+      if (position === i + 1 && tie === tiedWithSongId) return [];
+      return [{ id: song.id, position: i + 1, tie }];
+    });
+    await applyMoves(tx, userId, listKey, moves);
+    return "ok";
+  });
+}
 
 // A shared re-rank must never reinsert a song removed in another tab.
 export async function reorderSong(
@@ -147,18 +204,7 @@ async function placeSong(
     if (current) {
       await tx.update(insertionSessions).set({ status: "abandoned", completedAt: now }).where(active);
     }
-    // Stage only changed rows at negative positions to avoid unique-index
-    // collisions. A single bound JSON value also works for long lists.
-    if (moves.length) {
-      const patch = JSON.stringify(moves);
-      await tx.run(sql`UPDATE rankings SET position = -position
-        WHERE user_id = ${userId} AND list_key = ${listKey}
-        AND song_id IN (SELECT value ->> 'id' FROM json_each(${patch}))`);
-      await tx.run(sql`UPDATE rankings SET position = value ->> 'position',
-        tied_with_song_id = value ->> 'tie', updated_at = unixepoch()
-        FROM json_each(${patch})
-        WHERE user_id = ${userId} AND list_key = ${listKey} AND song_id = value ->> 'id'`);
-    }
+    await applyMoves(tx, userId, listKey, moves);
     if (!original) {
       const additions = pairSongId ? order : [target];
       await tx.insert(rankings).values(additions.map(row => ({

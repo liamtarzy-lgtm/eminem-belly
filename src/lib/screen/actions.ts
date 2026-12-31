@@ -11,6 +11,7 @@ import {
   getSavedScreenTitle,
   getScreenRanking,
   getScreenQueue,
+  moveScreenTitle,
   startScreenRerank,
   placeScreenTitle,
   removeScreenTitle,
@@ -109,6 +110,24 @@ export async function rankTitle(
   );
   revalidatePath(`/${kind}`);
   return saved ? { rank: result.rank, tied: !!result.tiedWith } : changedList;
+}
+
+const move = target.extend({
+  ...snapshot.shape,
+  accountId: z.string(),
+  toIndex: z.int().nonnegative(),
+});
+
+export async function moveRankedTitle(input: z.infer<typeof move>): Promise<{ error?: string }> {
+  const parsed = move.safeParse(input);
+  if (!parsed.success) return changedList;
+  const { accountId, kind, id, toIndex, expectedIds, expectedTies } = parsed.data;
+  const viewer = await getViewer();
+  if (!viewer || viewer.isGuest || viewer.userId !== accountId) return changedAccount;
+  const saved = await moveScreenTitle(viewer.userId, kind, id, toIndex, expectedIds, expectedTies);
+  if (!saved) return changedList;
+  revalidatePath(`/${kind}`);
+  return {};
 }
 
 const seasonChange = target.omit({ kind: true }).extend({

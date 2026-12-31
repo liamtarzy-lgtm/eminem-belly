@@ -58,19 +58,24 @@ export function dequeueSongs(userId: string, listKey: ListKey, ids: number[], cl
     .where(and(queued(userId, listKey), inArray(insertionSessions.targetSongId, ids)));
 }
 
-export async function resetSongList(userId: string, listKey: ListKey, version: string) {
+// Read the list and insertion progress together under the caller's write lock.
+// A second tab might have changed a tie, answered another matchup, or already
+// started a fresh list since the viewer opened their ranking.
+export async function songListSnapshot(tx: Pick<typeof db, "select">, userId: string, listKey: ListKey) {
   const inList = and(eq(rankings.userId, userId), eq(rankings.listKey, listKey));
   const sessions = and(eq(insertionSessions.userId, userId), eq(insertionSessions.listKey, listKey));
+  const rows = await tx.select({
+    rankingId: rankings.id, position: rankings.position, tiedWithSongId: rankings.tiedWithSongId,
+    song: { id: rankings.songId },
+  }).from(rankings).where(inList).orderBy(asc(rankings.position));
+  const active = await tx.select().from(insertionSessions)
+    .where(and(sessions, eq(insertionSessions.status, "active"))).get();
+  return { rows, active, inList, sessions };
+}
 
-  // Recheck the confirmation under the write lock. A second tab might have
-  // changed a tie, answered another matchup, or already started a fresh list.
+export async function resetSongList(userId: string, listKey: ListKey, version: string) {
   return db.transaction(async tx => {
-    const rows = await tx.select({
-      rankingId: rankings.id, position: rankings.position, tiedWithSongId: rankings.tiedWithSongId,
-      song: { id: rankings.songId },
-    }).from(rankings).where(inList).orderBy(asc(rankings.position));
-    const active = await tx.select().from(insertionSessions)
-      .where(and(sessions, eq(insertionSessions.status, "active"))).get();
+    const { rows, active, inList, sessions } = await songListSnapshot(tx, userId, listKey);
     if (rows.length < 2 || songListVersion(userId, listKey, rows, active) !== version) return false;
     if (await tx.select({ id: insertionSessions.id }).from(insertionSessions)
       .where(queued(userId, listKey)).get()) return false;

@@ -1,5 +1,7 @@
 # SongRanker
 
+On a personal ranking, drag the six-dot handle or tap it to enter a position. Keyboard users can pick up and drop a row with Space, move with the arrow keys and cancel with Escape. See [Spotify](docs/spotify.md) and [Apple Music](docs/apple-music.md) for playlist setup.
+
 See [Social analytics](docs/analytics.md) to measure repeat matchups, compare return rates and find where people drop out of sharing.
 
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).

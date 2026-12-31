@@ -23,7 +23,7 @@ test("TV and movie rankings", async (t) => {
   delete process.env.TURSO_AUTH_TOKEN;
   const { db, schema } = await import("@/db");
   const { users, screenTitles, screenRankings } = schema;
-  const { getScreenRanking, placeScreenTitle, removeScreenTitle, replaceShow } = await import(
+  const { getScreenRanking, moveScreenTitle, placeScreenTitle, removeScreenTitle, replaceShow } = await import(
     "@/lib/screen/data"
   );
   const { claimGuest } = await import("@/lib/guest");
@@ -129,6 +129,29 @@ test("TV and movie rankings", async (t) => {
     assert.equal(await placeScreenTitle("a", "movies", title("3"), 0, [other, id]), false);
     await order("a", "movies", [id, other]);
     assert.equal((await db.select().from(screenTitles)).length, 2);
+  });
+
+  await t.test("manual moves only change current rows and never split another tie", async () => {
+    const kind = "movies";
+    const ids = ["tt0000001", "tt0000002", "tt0000003", "tt0000004"];
+    for (const [i, id] of ids.entries()) assert(await put("a", kind, id, i, i === 2 ? ids[1] : undefined));
+    const outside = "tt0000005";
+    assert(await put("b", kind, outside, 0));
+    const ties = (await getScreenRanking("a", kind)).map((row) => row.tieGroup ?? null);
+    const move = (id: string, index: number) => moveScreenTitle("a", kind, id, index, ids, ties);
+    assert.equal(await move(outside, 1), false);
+    assert.equal(await move(ids[1], 1), false);
+    assert.equal(await move(ids[3], 2), false);
+    assert.equal(await move(ids[0], 4), false);
+    assert.equal(await moveScreenTitle("b", kind, ids[3], 0, ids, ties), false);
+    assert.equal(await moveScreenTitle("a", kind, ids[3], 0, ids, ids.map(() => null)), false);
+    await order("a", kind, ids);
+    await order("b", kind, [outside]);
+    assert.deepEqual(await display("a", kind), [1, 2, 2, 4]);
+    assert(await move(ids[3], 0));
+    assert.equal(await move(ids[1], 3), false, "reject a second move from a stale list");
+    await order("a", kind, [ids[3], ...ids.slice(0, 3)]);
+    assert.deepEqual(await display("a", kind), [1, 2, 3, 3]);
   });
 
   const series = "tt5673782";

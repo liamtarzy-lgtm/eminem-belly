@@ -2,12 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET } from "@/app/api/screen/route";
 import { initialPicks } from "@/lib/screen/catalog";
-import { appendTitlePage, type TitlePage } from "@/lib/screen/paging";
+import { appendTitlePage, rankedTitlePage, type TitlePage } from "@/lib/screen/paging";
 import type { ScreenTitle } from "@/lib/screen/types";
 
 const page = (params: string) => GET(new Request("https://example.org/api/screen?" + params));
 const movie = (i: number) => ({
   type: "movie", id: `tt${1000000 + i}`, name: `Movie ${i}`, genres: ["Action"], year: 2010,
+});
+
+test("sortable book pages finish short ties and flag longer ties that continue offscreen", () => {
+  const rows = [1, 2, 2, 2, 5].map((rank) => ({ rank }));
+  assert.deepEqual(rankedTitlePage(rows, 2, 2), { visible: rows.slice(0, 4), partialTie: false });
+  assert.deepEqual(rankedTitlePage(rows, 2, 1), { visible: rows.slice(0, 3), partialTie: true });
+  assert.deepEqual(rankedTitlePage(rows, 2, 0).visible, rows.slice(0, 2));
+  assert.deepEqual(rankedTitlePage(rows, 6, 2), { visible: rows, partialTie: false });
+  assert.deepEqual(rankedTitlePage([], 0, 0), { visible: [], partialTie: false });
 });
 
 test("popular picks advance by Cinemeta windows, independent of starters, duplicates or short pages", async (t) => {
