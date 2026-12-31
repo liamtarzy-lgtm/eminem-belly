@@ -174,6 +174,56 @@ test("fallback copy for unfamiliar books can use dates or a recurring author wit
   assert.equal(tasteCard("books", books, new Map())?.type, "Author Loyalist");
 });
 
+function unfamiliarBooks(): ScreenTitle[] {
+  return titles().map((item, i) => ({
+    ...item, id: "OL" + (100 + i) + "W", title: "Volume " + i, genres: [], author: "Writer " + i,
+  }));
+}
+
+test("one literary classic or unrelated single matches leave the book card bibliographic", () => {
+  const rows = unfamiliarBooks();
+  rows[0] = { ...rows[0], title: "The Great Gatsby", author: "F. Scott Fitzgerald", year: 1925 };
+  const tags: TasteTags = new Map();
+  for (const origin of ["local", "mixed"]) {
+    if (origin === "mixed") tags.set(rows[1].id, ["puzzle"]);
+    const card = tasteCard("books", rows, tags)!;
+    assert.equal(card.type, "Literary Time Traveler");
+    assert.equal(card.matched, false);
+    assert.equal(card.assisted, false);
+  }
+  rows[1] = { ...rows[0], id: rows[1].id };
+  assert.equal(tasteCard("books", rows, new Map())?.type, "Author Loyalist");
+});
+
+test("only tones with repeated support contribute to a book card and its attribution", () => {
+  const rows = unfamiliarBooks();
+  rows[1].author = rows[2].author = "Jane Austen";
+  const card = tasteCard("books", rows, new Map([[rows[0].id, ["wit"]]]))!;
+  assert.equal(card.type, "Slow Burn Romantic");
+  assert.equal(card.matched, true);
+  assert.equal(card.assisted, false);
+  const tags: TasteTags = new Map([[rows[0].id, ["wit"]], [rows[3].id, ["wit"]], [rows[4].id, ["wit"]]]);
+  const mixed = tasteCard("books", rows, tags)!;
+  assert.equal(mixed.type, "The Banter Fan");
+  assert.equal(mixed.assisted, true);
+  assert.equal(mixed.matched, true);
+});
+
+test("book support shares fifth-place points without depending on tie order", () => {
+  const rows = unfamiliarBooks();
+  rows[4].tieGroup = rows[5].tieGroup = "boundary";
+  const tags: TasteTags = new Map([[rows[4].id, ["wonder"]], [rows[5].id, ["wonder"]]]);
+  assert.equal(tasteCard("books", rows, tags)?.type, "The Book Club Host");
+  tags.delete(rows[4].id);
+  tags.set(rows[2].id, ["wonder"]);
+  for (const order of [rows, [...rows.slice(0, 4), rows[5], rows[4]]]) {
+    const card = tasteCard("books", order, tags)!;
+    assert.equal(card.type, "World Hopper");
+    assert.equal(card.assisted, true);
+    assert.equal(card.matched, false);
+  }
+});
+
 test("owners get a safe explanation when remote tagging is deferred", async t => {
   const {client, requests} = gateway(t);
   const ranked = titles();

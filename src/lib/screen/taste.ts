@@ -1,4 +1,4 @@
-import { bookWords } from "@/lib/books/identity";
+import { bookKey, bookWords } from "@/lib/books/identity";
 import { localTasteTags } from "./taste-local";
 import { seasonOptions } from "./seasons";
 import type { ScreenKind, ScreenTitle } from "./types";
@@ -111,22 +111,31 @@ function fallback(kind: ScreenKind, items: ScreenTitle[]) {
 export function tasteCard(kind: ScreenKind, ranking: ScreenTitle[], tags: TasteTags) {
   if (ranking.length < 5) return null;
   const top = favorites(ranking);
-  const scores = new Map<Tone, number>();
-  let assisted = false;
-  let matched = false;
+  const scores = new Map<Tone, { points: number; books: Set<string>; assisted: boolean; matched: boolean }>();
   for (const { item, weight } of top) {
     const known = tags.get(item.id);
     const predicted = known?.length ? known : localTasteTags(item);
     const labels = predicted.length ? predicted : localTags(item);
-    if (known?.length) assisted = true;
-    else if (predicted.length) matched = true;
-    for (const tag of labels) scores.set(tag, (scores.get(tag) ?? 0) + weight / labels.length);
+    for (const tag of labels) {
+      const score = scores.get(tag) ?? { points: 0, books: new Set<string>(), assisted: false, matched: false };
+      score.points += weight / labels.length;
+      if (kind === "books") score.books.add(bookKey(item));
+      if (known?.length) score.assisted = true;
+      else if (predicted.length) score.matched = true;
+      scores.set(tag, score);
+    }
   }
+  // A book tone needs two distinct works and a fifth of the 15 available
+  // points. Several books sharing the fifth slot still share just one point.
+  const supported = [...scores].filter(([, score]) =>
+    kind !== "books" || (score.books.size >= 2 && score.points >= 3 - 1e-8));
   // Stable secondary ordering makes tied rankings independent of storage order.
-  const [first, second] = [...scores].sort(([a, x], [b, y]) =>
-    Math.abs(y - x) > 1e-8 ? y - x : tones.indexOf(a) - tones.indexOf(b));
-  const pair = first && second && second[1] >= first[1] * 0.65
+  const [first, second] = supported.sort(([a, x], [b, y]) =>
+    Math.abs(y.points - x.points) > 1e-8 ? y.points - x.points : tones.indexOf(a) - tones.indexOf(b));
+  const pair = first && second && second[1].points >= first[1].points * 0.65
     ? mixed[[first[0], second[0]].sort().join("+")] : null;
+  const assisted = Boolean(first?.[1].assisted || (pair && second[1].assisted));
+  const matched = Boolean(first?.[1].matched || (pair && second[1].matched));
   const [type, description] = pair ?? (first ? cards[first[0]] : fallback(kind, top.map(row => row.item)));
   const picks = ranking.slice(0, 5).map(item => ({
     title: kind === "shows" && item.id.includes(":s")
