@@ -18,7 +18,13 @@ export async function OverallTasteCard({ profile, publicView }: { profile: Ranki
       </p>
     ) : null;
   }
-  const inputs = await getTasteInputs(id, own, publicView).catch(() => null);
+  const inputs = await getTasteInputs(id, own, publicView).catch((error: unknown) => {
+    // Never log the query, bound parameters or account information.
+    const cause = error instanceof Error ? error.cause : null;
+    const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : "";
+    console.warn("Overall taste lookup failed", /^[A-Z_]{2,40}$/.test(code) ? code : "unavailable");
+    return null;
+  });
   if (!inputs) return null;
   const card = throughline(inputs);
   if (!card) return null;

@@ -92,6 +92,9 @@ export async function getTasteInputs(ownerId: string, own: boolean, publicOnly: 
 
   // Mirror withDisplayRanks and withScreenRanks. Share each tie's available
   // points (5, 4, 3, 2, 1) evenly across all peers, even across fifth place.
+  // Omit oversized ties as a whole. All songs decides a recording's placement
+  // even when it falls below fifth on that visible list. For artist names,
+  // use CASE because hosted libSQL requires GROUP BY before HAVING.
   const rows = await db.all<Row>(sql`
     WITH music AS (
       SELECT list_key, song_id, position, tied_with_song_id FROM ${rankings}
@@ -131,9 +134,8 @@ export async function getTasteInputs(ownerId: string, own: boolean, publicOnly: 
     LEFT JOIN ${songs} s ON f.kind = 'songs' AND s.id = f.item
     LEFT JOIN ${screenTitles} t ON t.kind = f.kind AND t.id = f.item
     LEFT JOIN ${artists} a ON f.kind = 'songs' AND a.id = CASE WHEN f.list_key <> 'all' THEN substr(f.list_key, 3)
-      ELSE (SELECT min(id) FROM ${artists} WHERE name = s.primary_artist COLLATE NOCASE HAVING count(*) = 1) END
-    -- Skip oversized ties as a whole. All songs decides a recording's placement
-    -- even when it falls below fifth on that visible list.
+      ELSE (SELECT CASE WHEN count(*) = 1 THEN min(id) END FROM ${artists}
+            WHERE name = s.primary_artist COLLATE NOCASE) END
     WHERE f.size <= 50 AND (f.kind <> 'songs' OR f.list_key = 'all' OR f.item NOT IN (
       SELECT song_id FROM music WHERE list_key = 'all'
     ))

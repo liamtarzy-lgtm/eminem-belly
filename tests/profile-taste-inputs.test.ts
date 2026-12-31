@@ -113,6 +113,16 @@ test("the overall taste card draws only from rankings visible on this profile", 
     assert.deepEqual(await getTasteInputs("owner", false, true), baseline);
   });
 
+  await t.test("an All songs credit gets an artist identity only with a unique catalog match", async () => {
+    const getBand = async () => (await getTasteInputs("owner", true, false)).find(p => p.title === "Song 3");
+    assert.equal((await getBand())?.artistId, 200);
+    await db.insert(schema.artists).values({ id: 3, name: "BAND", deezerArtistId: 201 });
+    const ambiguous = await getBand();
+    assert.equal(ambiguous?.credit, "Band");
+    assert.equal(ambiguous?.artistId, undefined);
+    assert.equal(ambiguous?.traits, undefined);
+  });
+
   await t.test("a private profile hides every pick outside its own view", async () => {
     await db.insert(schema.rankingVisibility).values({ userId: "owner", scope: "profile", audience: "private" });
     assert.deepEqual(await getTasteInputs("owner", false, false), []);
