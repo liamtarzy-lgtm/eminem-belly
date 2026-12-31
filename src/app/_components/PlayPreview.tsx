@@ -7,7 +7,7 @@ import { track } from "@/lib/analytics";
 // metadata so a sibling NowPlaying indicator can label the current track.
 type Current = {
   audio: HTMLAudioElement;
-  meta: { songId: number; title: string; artist: string };
+  meta: { songId: number; title: string; artist: string; onCard: boolean };
 };
 let current: Current | null = null;
 const subscribers = new Set<() => void>();
@@ -43,6 +43,8 @@ type Props = {
   title: string;
   artist: string;
   size?: "sm" | "md";
+  /** Matchup cards show playback beside the pause control, away from voting. */
+  onCard?: boolean;
   className?: string;
 };
 
@@ -53,6 +55,7 @@ export function PlayPreview({
   title,
   artist,
   size = "md",
+  onCard = false,
   className = "",
 }: Props) {
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -101,6 +104,7 @@ export function PlayPreview({
   if (!hasPreview) return null;
 
   const dim = size === "sm" ? "h-7 w-7 text-xs" : "h-10 w-10 text-base sm:h-12 sm:w-12";
+  const label = playing ? "Pause preview" : "Play 30s preview";
 
   const toggle = (e: React.MouseEvent | React.PointerEvent) => {
     e.preventDefault();
@@ -124,7 +128,7 @@ export function PlayPreview({
       .play()
       .then(() => {
         track("preview_played", { kind: "songs" });
-        current = { audio, meta: { songId: songId ?? -(deezerId ?? 0), title, artist } };
+        current = { audio, meta: { songId: songId ?? -(deezerId ?? 0), title, artist, onCard } };
         setLoading(false);
         notifyAll();
       })
@@ -150,10 +154,19 @@ export function PlayPreview({
         type="button"
         onClick={toggle}
         onPointerDown={(e) => e.stopPropagation()}
-        aria-label={playing ? "Pause preview" : "Play 30s preview"}
+        aria-label={onCard ? `${label} for ${title}${artist ? ` by ${artist}` : ""}` : label}
         className={`${className} ${dim} flex items-center justify-center rounded-full border border-white/30 bg-black/65 text-white shadow-lg backdrop-blur transition hover:scale-110 hover:bg-black/85 active:scale-95`}
       >
         <span aria-hidden>{icon}</span>
+        {onCard && playing && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 right-full mr-1.5 flex -translate-y-1/2 items-center gap-1 rounded-full border border-white/15 bg-black/85 px-2 py-1 text-[10px] font-semibold tracking-wide text-white shadow-sm select-none sm:px-2.5 sm:text-xs"
+          >
+            <span className="size-1.5 rounded-full bg-(--accent-soft) motion-safe:animate-pulse" />
+            Playing
+          </span>
+        )}
       </button>
     </>
   );

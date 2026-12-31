@@ -16,7 +16,7 @@ export function NowPlaying() {
     stopPlayback();
   }, [pathname]);
 
-  if (!meta) return null;
+  if (!meta || meta.onCard) return null;
   return (
     <div className="pointer-events-auto fixed bottom-4 left-1/2 z-30 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-(--accent)/30 bg-(--surface)/95 px-4 py-2 shadow-2xl backdrop-blur">
       <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.18em] text-(--accent-soft)">

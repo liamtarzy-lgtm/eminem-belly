@@ -81,6 +81,7 @@ export function SongMatch({ accountId, match, showScope, remaining, pending, err
                 {song.album && <span className="mt-0.5 line-clamp-2 text-xs text-neutral-400">{song.album}</span>}
               </button>
               <PlayPreview
+                onCard
                 songId={song.id}
                 title={song.title}
                 artist={song.primaryArtist}

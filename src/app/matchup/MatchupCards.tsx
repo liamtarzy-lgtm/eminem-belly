@@ -123,6 +123,7 @@ export function MatchupCards({ kind, items, answer, respond, children }: Props) 
               ) : <div className={style}>{card}</div>}
               {kind === "songs" ? (
                 <PlayPreview
+                  onCard
                   songId={Number(item.id)} hasPreview={item.hasPreview} title={item.title}
                   artist={item.subtitle ?? ""} size="sm" className="absolute top-5 right-5 sm:top-7 sm:right-7"
                 />

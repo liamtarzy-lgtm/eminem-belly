@@ -341,6 +341,8 @@ function ChoiceCard({
       <div className="absolute right-3 top-3 z-10 flex flex-col items-center gap-2 sm:right-4 sm:top-4">
         <PlayPreview
           key={`play-${song.id}`}
+          onCard
+          className="relative"
           songId={song.id}
           hasPreview={!!(song.previewUrl || song.deezerTrackId)}
           title={song.title}
