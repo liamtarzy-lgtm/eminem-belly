@@ -85,6 +85,19 @@ test("the overall taste card draws only from rankings visible on this profile", 
     assert.ok(songs.slice(4).every(p => Math.abs(p.weight - 1 / 3) < 1e-8));
   });
 
+  await t.test("the actual profile route passes list keys and rechecks stale visibility", async () => {
+    const { getRankingProfile } = await import("@/lib/friends/profile");
+    const { throughline } = await import("@/lib/friends/throughline");
+    const profile = await getRankingProfile("owner", "owner");
+    assert.ok(profile);
+    const keys = [...profile.general, ...profile.artists.slice(0, 5)].map(l => l.key);
+    const inputs = await getTasteInputs("owner", true, false, keys);
+    assert.ok(throughline(inputs));
+    assert.equal(new Set(inputs.map(p => p.kind)).size, 4);
+    const publicPicks = await getTasteInputs("owner", true, true, keys);
+    assert.ok(publicPicks.every(p => p.kind !== "shows" && p.credit !== "Eminem"));
+  });
+
   await t.test("only a visible All songs placement can overrule an artist favorite", async () => {
     await db.insert(schema.rankings).values([3, 4, 5, 6, 7, 1].map((songId, i) =>
       ({ userId: "other", listKey: "all", songId, position: i + 1 })));

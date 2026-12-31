@@ -1,10 +1,11 @@
 import "server-only";
-import { sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { songKey } from "@/lib/deezer";
 import { fanCatalogVersion, parseFanCatalog } from "@/lib/ranking/fan-catalog";
 import { displayTitle, recordingInfo } from "@/lib/ranking/fan-records";
 import { fanStyles, fanTraits, hasEditorialStyles } from "@/lib/ranking/fan-styles";
+import { isScreenKind } from "@/lib/screen/types";
 import { seasonOptions } from "@/lib/screen/seasons";
 import { tones } from "@/lib/screen/taste";
 import type { TastePick } from "./throughline";
@@ -12,7 +13,7 @@ import { visibleList } from "./visibility";
 
 type Row = Pick<TastePick, "kind" | "id" | "title" | "image" | "credit" | "rank" | "weight" | "year"> & {
   listKey: string;
-  genres: string | null;
+  genres: string[];
   artistId: number | null;
   artistImage: string | null;
   trackId: number | null;
@@ -81,66 +82,86 @@ async function songTags(rows: Row[]) {
   return tags;
 }
 
-// The caller authorizes profile access. Filter *before* choosing artists,
-// resolving ties or assigning weights, including on the owner's public preview.
-export async function getTasteInputs(ownerId: string, own: boolean, publicOnly: boolean): Promise<TastePick[]> {
-  if (!ownerId || ownerId.startsWith("guest_")) return [];
-  const { rankings, screenRankings, songs, artists, screenTitles } = schema;
-  const ownerView = own && !publicOnly;
-  const music = ownerView ? sql`1` : visibleList(ownerId, rankings.listKey, publicOnly);
-  const screens = ownerView ? sql`1` : visibleList(ownerId, screenRankings.kind, publicOnly);
+type Placed = Omit<Row, "rank" | "weight"> & {
+  tie: string | null;
+  inAll?: boolean;
+};
 
-  // Mirror withDisplayRanks and withScreenRanks. Share each tie's available
-  // points (5, 4, 3, 2, 1) evenly across all peers, even across fifth place.
-  // Omit oversized ties as a whole. All songs decides a recording's placement
-  // even when it falls below fifth on that visible list. For artist names,
-  // use CASE because hosted libSQL requires GROUP BY before HAVING.
-  const rows = await db.all<Row>(sql`
-    WITH music AS (
-      SELECT list_key, song_id, position, tied_with_song_id FROM ${rankings}
-      WHERE user_id = ${ownerId} AND ${music}
-    ), leaders AS (
-      SELECT list_key FROM music JOIN ${artists} a ON a.id = substr(list_key, 3)
-      WHERE list_key = 'a:' || a.id
-      GROUP BY list_key ORDER BY count(*) DESC, list_key LIMIT 5
-    ), placements(kind, list_key, item, position, tied_song, tie_group) AS (
-      SELECT 'songs', list_key, song_id, position, tied_with_song_id, NULL FROM music
-      WHERE list_key = 'all' OR list_key IN (SELECT list_key FROM leaders)
-      UNION ALL
-      SELECT kind, kind, title_id, position, NULL, nullif(tie_group, '') FROM ${screenRankings}
-      WHERE user_id = ${ownerId} AND ${screens}
-    ), neighbors AS (
-      SELECT kind, list_key, item, row_number() OVER list AS n,
-             tied_song = lag(item) OVER list OR item = lag(tied_song) OVER list
-               OR tie_group = lag(tie_group) OVER list AS tied
-      FROM placements WINDOW list AS (PARTITION BY list_key ORDER BY position)
-    ), ranked AS (
-      SELECT *, max(CASE WHEN tied THEN NULL ELSE n END) OVER (
-        PARTITION BY list_key ORDER BY n
-      ) AS display_rank FROM neighbors
-    ), favorites AS (
-      SELECT *, avg(max(0, 6 - n)) OVER peers AS weight, count(*) OVER peers AS size
-      FROM ranked WHERE display_rank <= 5
-      WINDOW peers AS (PARTITION BY list_key, display_rank)
-    )
-    SELECT f.kind, f.list_key AS listKey, cast(f.item AS text) AS id, f.display_rank AS rank, f.weight,
-           coalesce(s.title, t.title) AS title, coalesce(s.art_url, t.poster) AS image, t.year, t.genres,
-           CASE WHEN f.kind = 'books' THEN coalesce(t.author, '')
-                WHEN f.kind = 'songs' THEN coalesce(a.name, s.primary_artist)
-                ELSE cast(coalesce(t.year, '') AS text) END AS credit,
-           a.deezer_artist_id AS artistId, a.picture_url AS artistImage,
-           s.deezer_track_id AS trackId, s.album, s.release_date AS releaseDate
-    FROM favorites f
-    LEFT JOIN ${songs} s ON f.kind = 'songs' AND s.id = f.item
-    LEFT JOIN ${screenTitles} t ON t.kind = f.kind AND t.id = f.item
-    LEFT JOIN ${artists} a ON f.kind = 'songs' AND a.id = CASE WHEN f.list_key <> 'all' THEN substr(f.list_key, 3)
-      ELSE (SELECT CASE WHEN count(*) = 1 THEN min(id) END FROM ${artists}
-            WHERE name = s.primary_artist COLLATE NOCASE) END
-    WHERE f.size <= 50 AND (f.kind <> 'songs' OR f.list_key = 'all' OR f.item NOT IN (
-      SELECT song_id FROM music WHERE list_key = 'all'
-    ))
-    ORDER BY f.list_key = 'all' DESC, f.weight DESC, f.list_key, f.item
-  `);
+function topFive(items: Placed[]) {
+  const picks: Row[] = [];
+  for (let i = 0; i < Math.min(5, items.length);) {
+    let end = i + 1;
+    while (end < items.length) {
+      const a = items[end - 1], b = items[end];
+      const tied = a.kind === "songs" ? a.tie === b.id || b.tie === a.id : a.tie && a.tie === b.tie;
+      if (!tied) break;
+      end++;
+    }
+    // At most 55 rows are read per list. A group larger than 50 can never
+    // be mistaken for a complete tie, even if it starts in fifth place.
+    if (end - i <= 50) {
+      let points = 0;
+      for (let j = i; j < Math.min(5, end); j++) points += 5 - j;
+      for (const item of items.slice(i, end)) {
+        if (!item.inAll) picks.push({ ...item, rank: i + 1, weight: points / (end - i) });
+      }
+    }
+    i = end;
+  }
+  return picks;
+}
+
+// Repeat the access check on the rows themselves. A stale list key must
+// never cause a newly hidden list to leak into the card.
+async function readList(ownerId: string, own: boolean, publicOnly: boolean, key: string): Promise<Placed[]> {
+  const { rankings: r, screenRankings: sr, songs: s, artists: a, screenTitles: t } = schema;
+  if (isScreenKind(key)) {
+    const rows = await db.select({
+      id: t.id, title: t.title, image: t.poster, year: t.year, author: t.author,
+      genres: t.genres, tie: sr.tieGroup,
+    }).from(sr).innerJoin(t, and(eq(t.kind, sr.kind), eq(t.id, sr.titleId)))
+      .where(and(eq(sr.userId, ownerId), eq(sr.kind, key), own ? undefined : visibleList(ownerId, sr.kind, publicOnly)))
+      .orderBy(sr.position).limit(55);
+    return rows.map(row => ({
+      ...row, listKey: key, kind: key, credit: key === "books" ? row.author ?? "" : String(row.year ?? ""),
+      artistId: null, artistImage: null, trackId: null, album: null, releaseDate: null,
+    }));
+  }
+  const visible = own ? undefined : visibleList(ownerId, r.listKey, publicOnly);
+  const all = db.select({ id: r.songId }).from(r)
+    .where(and(eq(r.userId, ownerId), eq(r.listKey, "all"), visible));
+  const rows = await db.select({
+    songId: s.id, title: s.title, credit: s.primaryArtist, image: s.artUrl, artistName: a.name,
+    artistId: a.deezerArtistId, artistImage: a.pictureUrl, trackId: s.deezerTrackId,
+    album: s.album, releaseDate: s.releaseDate, tied: r.tiedWithSongId,
+    inAll: key === "all" ? sql<number>`0` : inArray(r.songId, all),
+  }).from(r).innerJoin(s, eq(r.songId, s.id))
+    .leftJoin(a, key === "all"
+      ? eq(a.id, sql`(SELECT CASE WHEN count(*) = 1 THEN min(id) END FROM ${a} WHERE name = ${s.primaryArtist} COLLATE NOCASE)`)
+      : eq(a.id, Number(key.slice(2))))
+    .where(and(eq(r.userId, ownerId), eq(r.listKey, key), visible)).orderBy(r.position).limit(55);
+  return rows.map(row => ({
+    ...row, kind: "songs", id: String(row.songId), credit: row.artistName ?? row.credit, listKey: key,
+    tie: row.tied === null ? null : String(row.tied), inAll: Boolean(row.inAll), year: null, genres: [],
+  }));
+}
+
+// Reuse the verified profile's list selection. Other server callers can
+// discover the same most-ranked visible artists without a profile fetch.
+export async function getTasteInputs(ownerId: string, own: boolean, publicOnly: boolean, visibleKeys?: string[]): Promise<TastePick[]> {
+  if (!ownerId || ownerId.startsWith("guest_")) return [];
+  const ownerView = own && !publicOnly;
+  let keys = visibleKeys;
+  if (!keys) {
+    const { rankings: r, artists: a } = schema;
+    const leaders = await db.select({ key: r.listKey }).from(r)
+      .innerJoin(a, eq(r.listKey, sql`'a:' || ${a.id}`))
+      .where(and(eq(r.userId, ownerId), ownerView ? undefined : visibleList(ownerId, r.listKey, publicOnly)))
+      .groupBy(r.listKey).orderBy(desc(count()), r.listKey).limit(5);
+    keys = ["all", "movies", "shows", "books", ...leaders.map(l => l.key)];
+  }
+  const lists = await Promise.all(keys.map(key => readList(ownerId, ownerView, publicOnly, key)));
+  const rows = lists.flatMap(topFive);
 
   // Prefer the All songs placement when a recording also leads an artist
   // list. Give the artist lists together at most one top five's worth of votes.
@@ -157,7 +178,7 @@ export async function getTasteInputs(ownerId: string, own: boolean, publicOnly: 
   return picks.map(r => {
     const { kind, id, rank, image, credit, weight } = r;
     if (kind !== "songs") {
-      const values = parse(r.genres);
+      const values = r.genres;
       const genres = Array.isArray(values) ? values.filter(value => typeof value === "string") : [];
       const item = { id, title: r.title, poster: image, year: r.year, genres };
       const season = kind === "shows" && id.includes(":s") ? seasonOptions(item).find(s => s.id === id) : null;

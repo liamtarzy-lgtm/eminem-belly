@@ -1,11 +1,28 @@
 import Image from "next/image";
 import type { RankingProfile } from "@/lib/friends/profile";
 import { getTasteInputs } from "@/lib/friends/taste-inputs";
-import { throughline, type OverallTaste } from "@/lib/friends/throughline";
+import { throughline, type OverallTaste, type TastePick } from "@/lib/friends/throughline";
+import { isScreenKind } from "@/lib/screen/types";
 import { OverallCardButton } from "../../_components/taste/TasteCard";
 import styles from "./OverallTasteCard.module.css";
 
 const media = { songs: "Music", movies: "Movie", shows: "TV", books: "Book" };
+
+// If the extended lookup is unavailable the visible profile already has
+// one pick per list. Never infer screen identities from ambiguous titles.
+function leaders(profile: RankingProfile) {
+  const picks: TastePick[] = [];
+  const lists = [...profile.general, ...profile.artists.slice(0, 5)];
+  for (const { first, key, label, pictureUrl } of lists) {
+    if (!first) continue;
+    const [title, byline] = first.split(" · ");
+    const kind = isScreenKind(key) ? key : "songs";
+    const credit = kind === "songs" && key !== "all" ? label : byline ?? "";
+    if (picks.some(p => p.kind === kind && p.title === title && p.credit === credit)) continue;
+    picks.push({ kind, id: key, image: pictureUrl, title, credit, genres: [], year: null, rank: 1, weight: 5 });
+  }
+  return picks;
+}
 
 // Only used inside ProfileView, after the profile route verifies access.
 // A public preview always recomputes from public inputs, even for its owner.
@@ -18,23 +35,23 @@ export async function OverallTasteCard({ profile, publicView }: { profile: Ranki
       </p>
     ) : null;
   }
-  const inputs = await getTasteInputs(id, own, publicView).catch((error: unknown) => {
+  const visibleKeys = [...profile.general, ...profile.artists.slice(0, 5)].map(list => list.key);
+  const inputs = await getTasteInputs(id, own, publicView, visibleKeys).catch((error: unknown) => {
     // Never log the query, bound parameters or account information.
     const cause = error instanceof Error ? error.cause : null;
     const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : "";
     console.warn("Overall taste lookup failed", /^[A-Z_]{2,40}$/.test(code) ? code : "unavailable");
     return null;
   });
-  if (!inputs) return null;
-  const card = throughline(inputs);
+  const card = throughline(inputs ?? leaders(profile));
   if (!card) return null;
   const limited = !!editor && (editor.audience !== "public" ||
     [...profile.artists, ...profile.general].some(list => (editor.audiences.get(list.key) ?? "public") !== "public"));
-  return <TasteStory card={card} own={own} limited={limited} />;
+  return <TasteStory card={card} own={own} limited={limited} summaryOnly={!inputs} />;
 }
 
-export function TasteStory({ card, demo = false, own = false, limited = false }: {
-  card: OverallTaste; demo?: boolean; own?: boolean; limited?: boolean;
+export function TasteStory({ card, demo = false, own = false, limited = false, summaryOnly = false }: {
+  card: OverallTaste; demo?: boolean; own?: boolean; limited?: boolean; summaryOnly?: boolean;
 }) {
   return (
     <section className={styles.card} aria-label="Overall taste card">
@@ -79,7 +96,8 @@ export function TasteStory({ card, demo = false, own = false, limited = false }:
             ))}
           </ul>
           <p className="mt-3 text-xs leading-relaxed">
-            SongRanker compares favorites near the top of each list, giving each category equal weight.
+            {summaryOnly ? "This card uses just the first pick shown on each list while the full comparison is unavailable."
+              : `Based on ${card.total} favorites near the top of these rankings. Each category has equal weight.`}
             {card.assisted && " AI helped tag some of the works."}
             {card.matched && " SongRanker matched some picks to similar works in its catalog."}
             {limited && " This view includes private or unlisted rankings. Visitors only see connections drawn from lists they can view."}
